@@ -45,7 +45,7 @@ from .pagetypes._registry import (
     validate_registry,
     workspace_guidance_fields,
 )
-from .render import build_ref_context, escape_markdown, render_page_parts, render_workspace_links
+from .render import build_ref_context, escape_markdown, render_page_parts
 from .render_html import md2html, render_markdown_source_html, render_page_html
 from .render_listing import render_board_html, render_nav_html, render_rows_html
 from .serialize import page_to_dict
@@ -344,7 +344,7 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
         if page_type is None:
             raise PastaError(f"Page '{pageId}' has unregistered type '{page.type}'.")
         show_archived = True if archived == "true" else False
-        nav = md2html.render(render_workspace_links(STORE.tree(workspace_id, show_archived), show_archived, show_meta=False, escape_plain_text=True))
+        nav = render_nav_html(STORE.tree(workspace_id, show_archived), show_archived)
         # ?markdown=true shows the page's Markdown exactly as renderPage returns it, as source text.
         markdown_view = markdown == "true"
         if markdown_view:

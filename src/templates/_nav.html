@@ -5,8 +5,6 @@
 <style>
     #layout { display: flex; align-items: flex-start; }
     #sidebar { flex: 0 0 16rem; padding-right: 1rem; font-size: 0.9rem; }
-    #sidebar ul { list-style: disc; padding-left: 0.9rem; margin: 0.3rem 0; }
-    #sidebar li::marker { font-size: 0.7em; }
     #main { flex: 1 1 auto; padding-left: 1.5rem; border-left: 1px solid #8886;
         min-width: 0; min-height: 1000px; }
 
@@ -28,15 +26,10 @@
 {% block bodyclass %}page{% endblock %}
 
 {% block content %}
+{% include "_topline.html" %}
 <div id="layout">
     <nav id="sidebar">
         <a href="/{{ workspace_id }}{% if show_archived %}?archived=true{% endif %}"><strong>Workspace</strong></a>
-        {# The toggle keeps the raw Markdown view, as its switch link keeps the archived one. #}
-        {% if show_archived %}
-        <a style="float:right" href="{{ request.url.path }}{% if markdown_view %}?markdown=true{% endif %}">Hide archived</a>
-        {% else %}
-        <a style="float:right" href="{{ request.url.path }}?{% if markdown_view %}markdown=true&amp;{% endif %}archived=true">Show archived</a>
-        {% endif %}
         {{ nav | safe }}
     </nav>
     <main id="main">

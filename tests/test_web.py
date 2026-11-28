@@ -107,6 +107,28 @@ def test_the_workspace_rows_group_a_toc_and_leave_the_stored_order_alone(client,
     assert [child["id"] for child in before["nodes"][0]["children"]] == [closed.id, draft.id]
 
 
+def test_the_page_view_opens_with_the_same_top_line_without_a_view_switch(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "P").page
+    text = client.get(f"/{workspace.id}/page/{page.id}").text
+    assert _in_order(_topline(text), ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+                     'id="markdown-switch"', 'id="ac-open"')
+    assert 'id="view-switch"' not in text
+    assert text.index('<nav id="topline"') < text.index('<div id="layout">')
+    sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
+    assert "archived</a>" not in sidebar and "float:right" not in sidebar
+
+
+def test_the_page_view_nav_shows_a_dot_and_the_title_with_type_and_status_in_its_tooltip(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-flow", "Flow page").page
+    text = client.get(f"/{workspace.id}/page/{page.id}").text
+    sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
+    assert '<div class="row-tree compact">' in sidebar
+    assert f'href="/{workspace.id}/page/{page.id}" title="test-flow · draft"' in sidebar
+    assert '<span class="dot" data-category="todo" aria-hidden="true"></span>' in sidebar
+
+
 def test_page_view_renders_body_and_sidebar(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
@@ -126,7 +148,7 @@ def test_sidebar_workspace_link_keeps_the_archived_view(client):
     part = workspace.id.removeprefix("ws:")
     workspace_link = '<a href="/{}"><strong>Workspace</strong></a>'
     shown = client.get(f"/ws:{part}/page/{page.id}?archived=true").text
-    assert f'<a href="/{workspace.id}/page/{page.id}?archived=true">' in shown   # tree links keep it
+    assert f'href="/{workspace.id}/page/{page.id}?archived=true"' in shown   # tree links keep it
     assert workspace_link.format(f"{workspace.id}?archived=true") in shown
     hidden = client.get(f"/ws:{part}/page/{page.id}").text
     assert workspace_link.format(workspace.id) in hidden
@@ -816,7 +838,7 @@ def test_page_view_renders_the_structured_body(client):
     assert "<dt>note</dt><dd><p>a note</p></dd>" in response.text
     assert '<nav class="page-contents"' in response.text
     assert "The body." in response.text                 # the prose field still reaches the page
-    assert 'id="sidebar"' in response.text              # the Markdown-rendered nav is untouched
+    assert 'id="sidebar"' in response.text              # the nav sidebar layout
 
 
 # --- Raw Markdown view (?markdown=true) ------------------------------------------
@@ -881,7 +903,9 @@ def test_the_page_view_links_to_its_raw_markdown_before_the_activity(client):
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
     text = client.get(path).text
     assert f'<a id="markdown-switch" href="{path}?markdown=true">Raw markdown</a>' in text
-    assert text.index('id="markdown-switch"') < text.index('class="ac-sep"') < text.index('id="ac-open"')
+    line = _topline(text)
+    switch = line.index('id="markdown-switch"')
+    assert switch < line.index('class="ac-sep"', switch) < line.index('id="ac-open"')
 
 
 def test_the_raw_markdown_link_keeps_the_archived_view(client):
