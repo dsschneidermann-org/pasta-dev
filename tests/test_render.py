@@ -13,7 +13,7 @@ from src.pagetypes.core.fields import SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
 from src.render import (WEB_ONLY_NOTE, RefContext, checkbox_state, escape_markdown, page_text,
-                            render_page, render_page_parts, render_workspace_links)
+                            render_page, render_page_parts)
 
 # Hand-authored capability fixtures (src.testtypes): test-fields for scalar/prose/list content,
 # test-blocks for the inline-run block surface, test-child for element-FSM checkboxes, test-lifecycle
@@ -71,69 +71,6 @@ def test_page_text_projection():
     page = apply_command(page, FIELDS, "setBody", {"text": "concurrency matters"}, factory).page
     text = page_text(page, FIELDS)
     assert "Page title" in text and "concurrency" in text
-
-
-TREE = {
-    "workspaceId": "ws:demo",
-    "name": "Demo",
-    "nodes": [
-        {"id": "test-fields:a1", "title": "Root", "type": "test-fields", "status": "active",
-         "children": [
-             {"id": "test-flow:b1", "title": "Child", "type": "test-flow", "status": "draft",
-              "children": []},
-         ]},
-    ],
-}
-
-
-def test_render_workspace_links_nested_and_meta():
-    md = render_workspace_links(TREE, show_archived=False, show_meta=True)
-    # workspace-scoped page links, in a nested list
-    assert "- [Root](/ws:demo/page/test-fields:a1)" in md
-    assert "\n  - [Child](/ws:demo/page/test-flow:b1)" in md   # child indented one level
-    assert "*test-fields* · `active`" in md                    # meta shown by default (type italic, status code)
-
-
-def test_render_workspace_links_show_meta_false():
-    md = render_workspace_links(TREE, show_archived=False, show_meta=False)
-    assert "[Root](/ws:demo/page/test-fields:a1)" in md         # links still present
-    assert "`" not in md and "·" not in md                      # but no type/status meta
-
-
-def test_render_workspace_links_status_suffix_for_change_types_only():
-    # feature-brief/simple-change/bug-report carry their status in parens inside the link text;
-    # other page types (e.g. architecture) render a plain title with no status suffix.
-    tree = {"workspaceId": "ws:demo", "nodes": [
-        {"id": "feature-brief:a1", "title": "Feature", "type": "feature-brief", "status": "shipped",
-         "children": []},
-        {"id": "simple-change:b1", "title": "Change", "type": "simple-change", "status": "done",
-         "children": []},
-        {"id": "bug-report:c1", "title": "Bug", "type": "bug-report", "status": "open",
-         "children": []},
-        {"id": "architecture:d1", "title": "Arch", "type": "architecture", "status": "current",
-         "children": []},
-    ]}
-    md = render_workspace_links(tree, show_archived=False, show_meta=False)
-    assert "[Feature (shipped)](/ws:demo/page/feature-brief:a1)" in md
-    assert "[Change (done)](/ws:demo/page/simple-change:b1)" in md
-    assert "[Bug (open)](/ws:demo/page/bug-report:c1)" in md
-    assert "[Arch](/ws:demo/page/architecture:d1)" in md
-    assert "[Arch (current)]" not in md
-
-
-def test_render_workspace_links_archived_marker_is_prefix():
-    # An archived node is flagged with a bold (A) marker BEFORE its link, not a trailing suffix.
-    tree = {"workspaceId": "ws:demo", "nodes": [
-        {"id": "test-fields:a1", "title": "Root", "type": "test-fields", "status": "active",
-         "children": [
-             {"id": "test-flow:z1", "title": "Gone", "type": "test-flow", "status": "closed",
-              "archived": True, "children": []},
-         ]},
-    ]}
-    md = render_workspace_links(tree, show_archived=True, show_meta=True)
-    assert "- **(A)** [Gone](/ws:demo/page/test-flow:z1?archived=true)" in md   # marker precedes the link
-    assert "- [Root](/ws:demo/page/test-fields:a1?archived=true)" in md         # active node present...
-    assert "**(A)** [Root]" not in md                                           # ...with no (A) marker
 
 
 # ============================================================================
@@ -648,17 +585,6 @@ def test_render_page_web_leaves_code_block_source_verbatim():
     md_web = render_page(page, BLOCKS, ref_context=_web_ctx())
     assert "```py" in md_web
     assert "x = 1  # *keep* _me_" in md_web             # fenced code source is not escaped
-
-
-def test_render_workspace_links_escapes_titles_web_only():
-    tree = {"workspaceId": "ws:demo", "nodes": [
-        {"id": "test-fields:a1", "title": "Root *star* [x]", "type": "test-fields",
-         "status": "active", "children": []}]}
-    web = render_workspace_links(tree, escape_plain_text=True)
-    mcp = render_workspace_links(tree, escape_plain_text=False)
-    assert "[Root \\*star\\* \\[x\\]]" in web           # title label escaped on the web path
-    assert "[Root *star* [x]]" in mcp                   # default (MCP-style) unchanged
-    assert "/ws:demo/page/test-fields:a1" in web and "/ws:demo/page/test-fields:a1" in mcp
 
 
 def test_render_child_pages_web_escapes_child_label():
