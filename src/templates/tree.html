@@ -3,16 +3,11 @@
 {% block title %}{{ workspace_name }}{% endblock %}
 
 {% block content %}
-{{d}}
-    {% if show_archived %}
-    <a href="{{ request.url.path }}">Hide archived</a>
-    {% else %}
-    <a href="{{ request.url.path }}?archived=true">Show archived</a>
-    {% endif %}
-    · <a href="/{{ workspace_id }}/timeline">Timeline</a>
-    · <a href="/{{ workspace_id }}/guidance">Guidance</a>
-    <span class="ac-sep">·</span> {% include "_activity_open.html" %}
-
+    {% include "_topline.html" %}
     {% include "_activity.html" %}
-    {{ body | safe }}
+    <div id="workspace-rows" class="workspace-view">{{ rows | safe }}</div>
+    <div id="workspace-board" class="workspace-view">{{ board | safe }}</div>
+    <script>
+{% include '_workspace_view.js' %}
+    </script>
 {% endblock %}

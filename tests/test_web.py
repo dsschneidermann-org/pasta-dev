@@ -54,6 +54,59 @@ def test_tree_route_links_pages_workspace_scoped(client):
     assert f"/{workspace.id}/page/{page.id}" in response.text   # workspace-scoped /page link
 
 
+def _topline(page_html: str) -> str:
+    start = page_html.index('<nav id="topline" class="topline" aria-label="Views">')
+    return page_html[start:page_html.index("</nav>", start)]
+
+
+def _in_order(text: str, *marks: str) -> bool:
+    positions = [text.index(mark) for mark in marks]
+    return positions == sorted(positions)
+
+
+def _rows_view(page_html: str) -> str:
+    return page_html[page_html.index('<div id="workspace-rows" class="workspace-view">'):
+                     page_html.index('<div id="workspace-board"')]
+
+
+def test_the_workspace_page_opens_with_the_one_top_line_and_its_view_switch_first(client):
+    workspace = server.STORE.create_workspace("demo")
+    text = client.get(f"/{workspace.id}").text
+    line = _topline(text)
+    assert _in_order(line, 'id="view-switch"', ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+                     'id="ac-open"')
+    assert ">Show board</span>" in line and ">Show rows</span>" in line
+    assert 'id="markdown-switch"' not in line
+    assert text.index("<hr />") < text.index('<nav id="topline"') < text.index('<section id="activity"')
+
+
+def test_the_workspace_page_sends_both_views_and_the_view_script(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-flow", "Flow page").page
+    text = client.get(f"/{workspace.id}").text
+    board = text[text.index('<div id="workspace-board" class="workspace-view">'):]
+    assert '<div class="row-tree">' in _rows_view(text)
+    assert f'href="/{workspace.id}/page/{page.id}"' in _rows_view(text)
+    assert '<section class="toc-board">' in board and '<li class="card" data-category="todo">' in board
+    assert "function initWorkspaceView()" in text
+
+
+def test_the_workspace_rows_group_a_toc_and_leave_the_stored_order_alone(client, production_mode):
+    workspace = server.STORE.create_workspace("demo")
+    toc = server.STORE.create_page(workspace.id, "toc", "Features").page
+    closed = server.STORE.create_page(workspace.id, "simple-change", "Closed one", toc.id).page
+    server.STORE.set_page_status(workspace.id, closed.id, "closed")
+    draft = server.STORE.create_page(workspace.id, "simple-change", "Draft one", toc.id).page
+    before = server.STORE.tree(workspace.id)
+    # The activity above the views names the same pages, so the order is read inside the rows view.
+    rows = _rows_view(client.get(f"/{workspace.id}").text)
+    assert f'id="rows-group-{toc.id}-todo" data-category="todo" data-morph-keep="open" open>' in rows
+    assert f'id="rows-group-{toc.id}-ended" data-category="ended" data-morph-keep="open">' in rows
+    assert rows.index("Draft one") < rows.index("Closed one")
+    assert server.STORE.tree(workspace.id) == before
+    assert [child["id"] for child in before["nodes"][0]["children"]] == [closed.id, draft.id]
+
+
 def test_page_view_renders_body_and_sidebar(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
@@ -1122,7 +1175,7 @@ def test_timeline_of_an_unknown_workspace_is_an_error_page(client):
 def test_workspace_tree_links_to_its_guidance_next_to_the_timeline(client):
     workspace = server.STORE.create_workspace("demo")
     response = client.get(f"/{workspace.id}")
-    assert re.search(rf'href="/{workspace.id}/timeline">Timeline</a>\s*·\s*'
+    assert re.search(rf'href="/{workspace.id}/timeline">Timeline</a>\s*<span class="ac-sep">·</span>\s*'
                      rf'<a href="/{workspace.id}/guidance">Guidance</a>', response.text)
 
 

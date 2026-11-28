@@ -47,6 +47,7 @@ from .pagetypes._registry import (
 )
 from .render import build_ref_context, escape_markdown, render_page_parts, render_workspace_links
 from .render_html import md2html, render_markdown_source_html, render_page_html
+from .render_listing import render_board_html, render_nav_html, render_rows_html
 from .serialize import page_to_dict
 from .source_link import read_remote_url, to_source_link
 from .store import Store
@@ -266,7 +267,8 @@ async def route_tree(request: Request, workspaceIdPart: str, archived: str | Non
         workspace = STORE.load_workspace(workspace_id)
         show_archived = True if archived == "true" else False
         pages_tree = STORE.tree(workspace_id, show_archived)
-        body = md2html.render(render_workspace_links(pages_tree, show_archived, show_meta=True, escape_plain_text=True))
+        rows = render_rows_html(pages_tree, show_archived)
+        board = render_board_html(pages_tree, show_archived)
         activity_digest, (entries, events) = _activity_items(workspace_id)
         activity = build_activity_timeline(entries, events, workspace, None, time.time())
         return templates.TemplateResponse(
@@ -276,7 +278,10 @@ async def route_tree(request: Request, workspaceIdPart: str, archived: str | Non
                 "workspace_id": workspace_id,
                 "workspace_name": workspace.name,
                 "show_archived": show_archived,
-                "body": body,
+                "rows": rows,
+                "board": board,
+                # Offers the switch between the two views on the top line.
+                "workspace_views": True,
                 # The whole workspace's last day of activity, drawn at the top of the index.
                 "activity": activity,
                 "activity_scope": "",

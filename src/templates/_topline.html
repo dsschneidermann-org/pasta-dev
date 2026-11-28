@@ -1,0 +1,23 @@
+{# The one top line of the workspace page and the page view: their view links in the same place, order and size. #}
+<nav id="topline" class="topline" aria-label="Views">
+    {% if workspace_views %}
+    <a href="#" id="view-switch" class="view-switch" role="button"><span class="view-switch-board">Show board</span><span class="view-switch-rows">Show rows</span></a>
+    <span class="ac-sep">·</span>
+    {% endif %}
+    {% if show_archived %}
+    <a href="{{ request.url.path }}{% if markdown_view %}?markdown=true{% endif %}">Hide archived</a>
+    {% else %}
+    <a href="{{ request.url.path }}?{% if markdown_view %}markdown=true&amp;{% endif %}archived=true">Show archived</a>
+    {% endif %}
+    <span class="ac-sep">·</span> <a href="/{{ workspace_id }}/timeline">Timeline</a>
+    <span class="ac-sep">·</span> <a href="/{{ workspace_id }}/guidance">Guidance</a>
+    {% if markdown_view is defined %}
+    <span class="ac-sep">·</span>
+    {% if markdown_view %}
+    <a id="markdown-switch" href="{{ request.url.path }}{% if show_archived %}?archived=true{% endif %}">Rendered page</a>
+    {% else %}
+    <a id="markdown-switch" href="{{ request.url.path }}?markdown=true{% if show_archived %}&amp;archived=true{% endif %}">Raw markdown</a>
+    {% endif %}
+    {% endif %}
+    <span class="ac-sep">·</span> {% include "_activity_open.html" %}
+</nav>
