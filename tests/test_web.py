@@ -11,6 +11,8 @@ production types are documentable - a fixture has no doc to link to.
 import html
 import json
 import re
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -325,6 +327,73 @@ def test_the_view_toggle_state_is_kept_out_of_the_morph(client):
     assert 'id="view-body" data-morph-keep="class"' in text
     assert 'id="model-view" data-morph-keep="src hidden"' in text
     assert 'modelView.getAttribute("src") !== modelView.dataset.src' in text
+
+
+_NODE = shutil.which("node")
+
+
+def _run_workspace_view(stored=None, storage_throws=False, clicks=0):
+    """Run _workspace_view.js under node against a stub root element and localStorage, click its switch
+    `clicks` times, and return the root's classes and the stored view."""
+    script = (Path(server.__file__).parent / "templates" / "_workspace_view.js").read_text(encoding="utf-8")
+    harness = f"""
+const classes = new Set();
+const root = {{classList: {{add: c => classes.add(c), contains: c => classes.has(c),
+                            toggle: (c, on) => on ? classes.add(c) : classes.delete(c)}}}};
+const listeners = [];
+const store = {{}};
+const stored = {json.dumps(stored)};
+if (stored !== null) store["workspace-view"] = stored;
+const storage = {json.dumps(storage_throws)}
+  ? {{getItem() {{ throw new Error("blocked"); }}, setItem() {{ throw new Error("blocked"); }}}}
+  : {{getItem: key => (key in store ? store[key] : null), setItem: (key, value) => {{ store[key] = String(value); }}}};
+// Defined rather than assigned, since a node with web storage enabled has a localStorage of its own.
+for (const [name, value] of Object.entries({{window: {{}}, Element: class {{}}, localStorage: storage,
+    document: {{documentElement: root, addEventListener: (type, listener) => listeners.push(listener)}}}})) {{
+  Object.defineProperty(globalThis, name, {{value, configurable: true, writable: true}});
+}}
+{script}
+const link = new Element();
+link.closest = selector => (selector === "#view-switch" ? link : null);
+for (let i = 0; i < {clicks}; i++) listeners.forEach(listener => listener({{target: link, preventDefault() {{}}}}));
+console.log(JSON.stringify({{classes: [...classes].sort(), stored: store["workspace-view"] ?? null}}));
+"""
+    # Fed on stdin rather than as an -e argument, which would depend on the command line's quoting.
+    result = subprocess.run([_NODE, "-"], input=harness, capture_output=True, text=True, encoding="utf-8",
+                            check=True)
+    return json.loads(result.stdout)
+
+
+needs_node = pytest.mark.skipif(_NODE is None, reason="node is not installed")
+
+
+@needs_node
+def test_the_workspace_view_shows_rows_with_no_stored_choice():
+    assert _run_workspace_view() == {"classes": ["workspace-views"], "stored": None}
+
+
+@needs_node
+def test_the_workspace_view_restores_a_stored_board():
+    assert _run_workspace_view("board")["classes"] == ["workspace-view-board", "workspace-views"]
+
+
+@needs_node
+def test_the_workspace_view_shows_rows_for_any_other_stored_value():
+    assert _run_workspace_view("cards")["classes"] == ["workspace-views"]
+
+
+@needs_node
+def test_the_workspace_view_switch_flips_the_view_and_remembers_it():
+    assert _run_workspace_view(clicks=1) == {"classes": ["workspace-view-board", "workspace-views"],
+                                             "stored": "board"}
+    assert _run_workspace_view(clicks=2) == {"classes": ["workspace-views"], "stored": "rows"}
+
+
+@needs_node
+def test_the_workspace_view_works_without_storage():
+    assert _run_workspace_view(storage_throws=True) == {"classes": ["workspace-views"], "stored": None}
+    assert _run_workspace_view(storage_throws=True, clicks=1)["classes"] == ["workspace-view-board",
+                                                                             "workspace-views"]
 
 
 def _shipped_feature_log(workspace_id: str) -> None:
