@@ -11,7 +11,7 @@ import html
 from typing import Any
 
 from .pagetypes._registry import get_page_type
-from .render_html import status_chip_html, type_tag_html
+from .render_html import status_chip_html, type_status_html, type_tag_html
 from .status_category import CATEGORY_LABELS, CATEGORY_ORDER, ENDED, category_of, has_lifecycle
 
 _NO_PAGES = '<p class="empty">No pages.</p>'
@@ -114,5 +114,61 @@ def render_nav_html(tree: dict[str, Any], show_archived: bool = False) -> str:
     return _tree_html(tree, show_archived, compact=True)
 
 
+def _count(count: int, noun: str) -> str:
+    return f"{count} {noun if count == 1 else noun + 's'}"
+
+
+def _descendants(node: dict[str, Any]) -> int:
+    return sum(1 + _descendants(child) for child in node["children"])
+
+
+def _card(workspace_id: str, node: dict[str, Any], show_archived: bool) -> str:
+    category = _category(node)
+    beneath = _descendants(node)
+    below = f'<span class="card-below">{_count(beneath, "page")} beneath</span>' if beneath else ""
+    title = _escape(node["title"])
+    return (f'<li class="card" data-category="{category}">'
+            f'<p class="card-meta">{type_status_html(node["type"], node["status"], category)}</p>'
+            f'<h4 class="card-title" title="{title}">{_flag(node)}'
+            f'<a href="{_href(workspace_id, node, show_archived)}">{title}</a></h4>{below}</li>')
+
+
+def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any]], show_archived: bool,
+           reference: bool) -> str:
+    """One board: `heading` titles it, and `pages` are its cards - a column per category, or one grid
+    for a reference toc."""
+    def cards(members: list[dict[str, Any]]) -> str:
+        return f'<ul class="cards">{"".join(_card(workspace_id, page, show_archived) for page in members)}</ul>'
+
+    if not pages:
+        summary, body = "", f'<div class="board">{_NO_PAGES}</div>'
+    elif reference:
+        summary = f'<span class="board-count">{_count(len(pages), "page")}</span>'
+        body = f'<div class="board board-reference">{cards(pages)}</div>'
+    else:
+        groups = _groups(pages)
+        summary = " · ".join(f'<span class="board-count" data-category="{category}">'
+                              f'{len(members)} {CATEGORY_LABELS[category].lower()}</span>'
+                              for category, members in groups)
+        columns = "".join(f'<section class="board-col" data-category="{category}"><h3 class="board-col-title">'
+                          f'<span class="dot" data-category="{category}" aria-hidden="true"></span>'
+                          f'{CATEGORY_LABELS[category]} <span class="count">{len(members)}</span></h3>'
+                          f"{cards(members)}</section>"
+                          for category, members in groups)
+        body = f'<div class="board">{columns}</div>'
+    return (f'<section class="toc-board"><h2 class="toc-board-title">{_flag(heading)}'
+            f'<a href="{_href(workspace_id, heading, show_archived)}">{_escape(heading["title"])}</a>'
+            f'<span class="board-summary">{summary}</span></h2>{body}</section>')
+
+
 def render_board_html(tree: dict[str, Any], show_archived: bool = False) -> str:
-    raise NotImplementedError
+    """The workspace page's board view: a board per top-level toc, with a column per category of its
+    pages, or one grid for a reference toc. A top-level page that is no toc gets a board of its own."""
+    nodes = tree.get("nodes", [])
+    if not nodes:
+        return _NO_PAGES
+    workspace_id = str(tree.get("workspaceId"))
+    return "".join(
+        _board(workspace_id, node, node["children"], show_archived, _is_reference_toc(node)) if _is_toc(node)
+        else _board(workspace_id, node, [node], show_archived, reference=False)
+        for node in nodes)
