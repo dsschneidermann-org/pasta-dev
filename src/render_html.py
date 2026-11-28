@@ -69,7 +69,7 @@ def type_tag_html(page_type: str) -> str:
 
 
 def status_chip_html(status: str, category: str) -> str:
-    """A page's status, as a chip coloured by its category (src/status_category.py)."""
+    """A page's status, as a chip coloured by its status category."""
     return f'<span class="tag-status" data-category="{_escape(category)}">{_escape(status)}</span>'
 
 

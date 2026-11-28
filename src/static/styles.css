@@ -192,7 +192,7 @@ body.dark {
 .ac-legend-toggle { margin-left: auto; }
 .ac-empty { color: var(--text-muted); }
 
-/* Status categories (src/status_category.py): one colour token per category. */
+/* Status categories: one colour token per category. */
 [data-category="todo"] { --category: var(--status-todo); }
 [data-category="progress"] { --category: var(--status-progress); }
 [data-category="ended"] { --category: var(--status-ended); }

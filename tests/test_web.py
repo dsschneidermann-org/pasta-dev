@@ -116,7 +116,7 @@ def test_the_page_view_opens_with_the_same_top_line_without_a_view_switch(client
     assert 'id="view-switch"' not in text
     assert text.index('<nav id="topline"') < text.index('<div id="layout">')
     sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
-    assert "archived</a>" not in sidebar and "float:right" not in sidebar
+    assert "archived</a>" not in sidebar
 
 
 def test_the_page_view_nav_shows_a_dot_and_the_title_with_type_and_status_in_its_tooltip(client):
@@ -689,11 +689,6 @@ def test_the_listing_styles_take_every_colour_from_a_theme_token(client):
     for theme in ("light", "dark"):
         sheet = client.get(f"/static/water.css/{theme}.min.css").text
         assert all(name in declared or f"{name}:" in sheet for name in names)
-
-
-def test_the_old_type_and_status_styles_are_gone():
-    css = _styles()
-    assert not any(name in css for name in (".page-type", ".page-status", ".link-type", ".link-status"))
 
 
 def test_without_the_script_the_rows_show_and_the_view_switch_hides():

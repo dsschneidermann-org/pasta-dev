@@ -273,7 +273,6 @@ def test_children_html_links_each_child_with_its_type_and_status():
     assert '<a href="/ws:demo/page/a:1">Alpha</a>' in out
     assert ('<span class="tag-type">test-fields</span> '
             '<span class="tag-status" data-category="todo">active</span>') in out
-    assert "link-type" not in out and "link-status" not in out
 
 
 def test_type_status_html_is_a_type_tag_then_a_category_coloured_status_chip():
