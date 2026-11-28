@@ -11,7 +11,8 @@ from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
 from src.render import WEB_ONLY_NOTE, RefContext
 from src.render_html import (_children_html, _field_html, _list_html, _references_html,
-                             _text_html, element_view, render_markdown_source_html, render_page_html)
+                             _text_html, element_view, render_markdown_source_html, render_page_html,
+                             type_status_html)
 
 CHILD = get_page_type("test-child")
 FIELDS = get_page_type("test-fields")
@@ -270,8 +271,29 @@ def test_empty_blocks_field_renders_the_none_fallback():
 def test_children_html_links_each_child_with_its_type_and_status():
     out = _children_html(_page(child_ids=["a:1"]), _context())
     assert '<a href="/ws:demo/page/a:1">Alpha</a>' in out
-    assert '<span class="link-type">test-fields&nbsp;·</span>' in out
-    assert '<span class="link-status">active</span>' in out
+    assert ('<span class="tag-type">test-fields</span> '
+            '<span class="tag-status" data-category="todo">active</span>') in out
+    assert "link-type" not in out and "link-status" not in out
+
+
+def test_type_status_html_is_a_type_tag_then_a_category_coloured_status_chip():
+    assert (type_status_html("feature-brief", "building", "progress")
+            == '<span class="tag-type">feature-brief</span> '
+               '<span class="tag-status" data-category="progress">building</span>')
+
+
+def test_type_status_html_escapes_its_type_and_status():
+    out = type_status_html("<t>", '"s"', "todo")
+    assert "&lt;t&gt;" in out and "&quot;s&quot;" in out and "<t>" not in out
+
+
+def test_a_page_link_colours_its_chip_by_the_target_s_category():
+    context = RefContext(workspace_id="ws:demo", titles={"f:1": "Flow"}, types={"f:1": "test-flow"},
+                         statuses={"f:1": "open"}, show_archived=False, archived_ids=frozenset(),
+                         escape_plain_text=True)
+    out = _children_html(_page(child_ids=["f:1"]), context)
+    assert ('<a href="/ws:demo/page/f:1">Flow</a> <span class="tag-type">test-flow</span> '
+            '<span class="tag-status" data-category="progress">open</span>') in out
 
 
 _FLAGGED_BETA = '<strong class="archived-flag">(A)</strong> <a href="/ws:demo/page/b:2{query}">Beta</a>'
@@ -320,8 +342,8 @@ def test_render_page_html_emits_header_sections_and_both_link_lists():
     page = apply_command(page, FIELDS, "addItem", {"text": "Item text."}, factory).page
     out = render_page_html(page, FIELDS)
     assert '<h1 class="page-title">Page title</h1>' in out
-    assert '<span class="page-type">test-fields&nbsp;·&nbsp;</span>' in out
-    assert '<span class="page-status">active</span>' in out
+    assert ('<p class="page-meta"><span class="tag-type">test-fields</span> '
+            '<span class="tag-status" data-category="todo">active</span>') in out
     assert 'id="section-basics"' in out and 'id="section-items"' in out
     assert 'id="section-references"' in out and 'id="section-children"' in out
     assert "Item text." in out and "<p>The body.</p>" in out
