@@ -147,13 +147,13 @@ def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any
         body = f'<div class="board board-reference">{cards(pages)}</div>'
     else:
         groups = _groups(pages)
-        summary = " · ".join(f'<span class="board-count" data-category="{category}">'
-                              f'{len(members)} {CATEGORY_LABELS[category].lower()}</span>'
+        summary = " · ".join((f'<span class="board-count" data-category="{category}">'
+                               f'{len(members)} {CATEGORY_LABELS[category].lower()}</span>')
                               for category, members in groups)
-        columns = "".join(f'<section class="board-col" data-category="{category}"><h3 class="board-col-title">'
-                          f'<span class="dot" data-category="{category}" aria-hidden="true"></span>'
-                          f'{CATEGORY_LABELS[category]} <span class="count">{len(members)}</span></h3>'
-                          f"{cards(members)}</section>"
+        columns = "".join((f'<section class="board-col" data-category="{category}"><h3 class="board-col-title">'
+                           f'<span class="dot" data-category="{category}" aria-hidden="true"></span>'
+                           f'{CATEGORY_LABELS[category]} <span class="count">{len(members)}</span></h3>'
+                           f"{cards(members)}</section>")
                           for category, members in groups)
         body = f'<div class="board">{columns}</div>'
     return (f'<section class="toc-board"><h2 class="toc-board-title">{_flag(heading)}'
