@@ -517,6 +517,49 @@ def test_activity_colours_are_theme_tokens_defined_for_both_themes():
     assert not re.search(r"#[0-9a-fA-F]{3,6}\b", section)
 
 
+def _styles() -> str:
+    return (Path(server.__file__).parent / "static" / "styles.css").read_text(encoding="utf-8")
+
+
+def _theme_block(css: str, theme: str) -> str:
+    block = css[css.index(f"body.{theme} {{"):]
+    return block[:block.index("}")]
+
+
+def test_the_status_tokens_are_defined_for_both_themes():
+    css = _styles()
+    for theme in ("light", "dark"):
+        block = _theme_block(css, theme)
+        assert all(f"--status-{category}:" in block for category in ("todo", "progress", "ended"))
+
+
+def test_the_listing_styles_take_every_colour_from_a_theme_token(client):
+    css = _styles()
+    section = re.sub(r"/\*.*?\*/", "", css[css.index("/* Status categories"):], flags=re.S)
+    values = re.findall(r"(?:^|[;{\s])(?:color|background|border(?:-left)?|outline)\s*:\s*([^;}]+)", section)
+    assert values and all("var(--" in value or value.strip() in ("none", "transparent", "inherit", "0")
+                          for value in values)
+    names = {name for value in values for name in re.findall(r"var\((--[a-z-]+)", value)}
+    declared = {"--category"} | {name for theme in ("light", "dark")
+                                 for name in re.findall(r"(--[a-z-]+):", _theme_block(css, theme))}
+    for theme in ("light", "dark"):
+        sheet = client.get(f"/static/water.css/{theme}.min.css").text
+        assert all(name in declared or f"{name}:" in sheet for name in names)
+
+
+def test_the_old_type_and_status_styles_are_gone():
+    css = _styles()
+    assert not any(name in css for name in (".page-type", ".page-status", ".link-type", ".link-status"))
+
+
+def test_without_the_script_the_rows_show_and_the_view_switch_hides():
+    css = _styles()
+    assert "#workspace-board { display: none; }" in css
+    assert ".view-switch, .view-switch + .ac-sep { display: none; }" in css
+    assert ":root.workspace-view-board #workspace-board { display: block; }" in css
+    assert ":root.workspace-view-board #workspace-rows { display: none; }" in css
+
+
 def _activity_section(html: str) -> str:
     return html[html.index('<section id="activity"'):html.index("</section>")]
 

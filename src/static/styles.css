@@ -29,6 +29,9 @@ body.light {
   --line-simple-change: #1baf7a;
   --line-page: #8a63c9;
   --line-workspace: #6b7785;
+  --status-todo: #5f6b7a;
+  --status-progress: #b45309;
+  --status-ended: #15803d;
 }
 body.dark {
   --text-error: #cf6679;
@@ -38,6 +41,9 @@ body.dark {
   --line-simple-change: #199e70;
   --line-page: #a184e0;
   --line-workspace: #8d99a6;
+  --status-todo: #9aa7b6;
+  --status-progress: #f0a43a;
+  --status-ended: #4ec27a;
 }
 
 /* Floating back-to-top link in the page shell, on every view. */
@@ -55,9 +61,6 @@ body.dark {
 .pasta-page .page-head { margin-bottom: 1rem; }
 .pasta-page .page-title { margin: 0 0 0.2rem; }
 .pasta-page .page-meta { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
-.pasta-page .page-type { font-style: italic; }
-.pasta-page .page-status { font-family: monospace; color: var(--code);
-    background: var(--background-alt); border-radius: 3px; padding: 0.05rem 0.2rem; }
 
 .pasta-page .page-contents { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem;
     padding: 0.6rem 0.8rem; margin-bottom: 1.8rem; font-size: 0.85rem;
@@ -102,17 +105,14 @@ body.dark {
 .pasta-page a.element-index:hover { color: var(--links); }
 .pasta-page .element-title { margin: 0; font-size: 1rem; flex: 1 1 auto; min-width: 0; }
 /* An element titled by a page reads as a link; its annotations stay annotation-sized. */
-.pasta-page .element-title .link-type,
-.pasta-page .element-title .link-status { font-size: 0.75rem; font-weight: normal; }
+.pasta-page .element-title .tag-type,
+.pasta-page .element-title .tag-status { font-size: 0.75rem; font-weight: normal; }
 .pasta-page .element-status { font-family: monospace; font-size: 0.75rem;
     background: var(--background-alt); border-radius: 999px; padding: 0.1rem 0.5rem; }
 .pasta-page .element-head + .field-rows { margin-top: 0.55rem; }
 
 .pasta-page .link-list { list-style: none; margin: 0; padding: 0; }
 .pasta-page .link-list li { margin: 0.25rem 0; }
-.pasta-page .link-type { font-style: italic; color: var(--text-muted); }
-.pasta-page .link-status { font-family: monospace; color: var(--code);
-    background: var(--background-alt); border-radius: 3px; padding: 0 0.2rem; }
 .pasta-page .link-role { color: var(--text-muted); }
 
 /* The ?markdown=true view: the agent Markdown as source text. Long lines wrap on screen without
@@ -191,3 +191,95 @@ body.dark {
 .ac-symbol:hover { background: none; color: var(--text-main); }
 .ac-legend-toggle { margin-left: auto; }
 .ac-empty { color: var(--text-muted); }
+
+/* Status categories (src/status_category.py): one colour token per category. */
+[data-category="todo"] { --category: var(--status-todo); }
+[data-category="progress"] { --category: var(--status-progress); }
+[data-category="ended"] { --category: var(--status-ended); }
+
+/* The one styling of a page's type and status, on every view. */
+.tag-type { font-size: 0.75rem; font-style: italic; color: var(--text-muted); }
+.tag-status { font-family: monospace; font-size: 0.75rem; line-height: 1.5; padding: 0 0.4rem;
+    border-radius: 999px; border: 1px solid var(--category, var(--border));
+    color: var(--category, var(--text-muted)); white-space: nowrap; }
+.tag-status[data-category="progress"] { background: var(--background-alt); font-weight: 700; }
+.tag-blank { visibility: hidden; }
+
+/* A category dot: hollow to do, half-filled in progress, filled ended - a shape as well as a colour. */
+.dot { display: inline-block; box-sizing: border-box; flex: 0 0 auto; width: 0.6rem; height: 0.6rem;
+    border-radius: 50%; border: 2px solid var(--category, var(--border)); }
+.dot[data-category="progress"] { background: linear-gradient(90deg, var(--category) 50%, transparent 50%); }
+.dot[data-category="ended"] { background: var(--category); }
+.dot-blank { visibility: hidden; }
+
+/* The one top line of the workspace page and the page view. */
+.topline { margin: 0 0 0.5rem; font-size: 1rem; }
+.topline .ac-open { font-size: inherit; }
+.view-switch, .view-switch + .ac-sep { display: none; }
+:root.workspace-views .view-switch, :root.workspace-views .view-switch + .ac-sep { display: inline; }
+:root.workspace-view-board .view-switch-board, :root:not(.workspace-view-board) .view-switch-rows { display: none; }
+#workspace-board { display: none; }
+:root.workspace-view-board #workspace-board { display: block; }
+:root.workspace-view-board #workspace-rows { display: none; }
+
+/* Rows: the whole row is the click target and the title reads as text. */
+.row-tree ul.rows { list-style: none; margin: 0; padding: 0; }
+.row-tree ul.rows ul.rows, .row-tree details.group { margin-left: 1.2rem; }
+.row-tree a.row-link { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.2rem 0.4rem;
+    border-radius: 4px; color: var(--text-main); text-decoration: none; }
+.row-tree a.row-link:hover, .row-tree a.row-link:focus-visible { background: var(--background-alt);
+    color: var(--text-bright); }
+.row-tree .row-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.row-tree:not(.compact) .tag-status { flex: 0 0 6.2rem; text-align: center; box-sizing: border-box; }
+.row-tree:not(.compact) .tag-type { flex: 0 0 8.5rem; }
+.row-tree .row-toc > a .row-title { font-weight: 700; }
+.row-tree .row[data-category="ended"] > a .row-title { color: var(--text-muted); }
+.row-tree details.group { margin-top: 0.2rem; margin-bottom: 0.2rem; padding: 0; border: 0;
+    border-radius: 0; background: none; overflow: visible; }
+.row-tree details.group > summary { display: flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.2rem;
+    margin: 0; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--text-muted); background: none; cursor: pointer; }
+.row-tree details.group .count { font-weight: normal; }
+
+/* The nav's compact rows: a dot and the title, a long title clamped to two lines. */
+#sidebar .row-tree a.row-link { align-items: flex-start; padding: 0.1rem 0.2rem; gap: 0.35rem; }
+#sidebar .row-tree .dot { margin-top: 0.35em; }
+#sidebar .row-tree .row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    line-clamp: 2; overflow: hidden; line-height: 1.3; }
+#sidebar .row-tree ul.rows ul.rows, #sidebar .row-tree details.group { margin-left: 0.7rem; }
+#sidebar .row-tree details.group > summary { font-size: 0.65rem; }
+
+/* Board: a board per toc, a column per category, a card per page. */
+.toc-board { margin: 0 0 2rem; }
+.toc-board-title { margin: 0 0 0.6rem; font-size: 1.3rem; display: flex; flex-wrap: wrap;
+    align-items: baseline; gap: 0.2rem 1rem; }
+.toc-board-title a { color: var(--text-bright); }
+.board-summary { font-size: 0.8rem; font-weight: normal; color: var(--text-muted); }
+.board-count[data-category]::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em;
+    margin-right: 0.3em; border-radius: 50%; background: var(--category); }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.8rem;
+    align-items: start; }
+.board-col-title { margin: 0 0 0.5rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--text-muted); display: flex; align-items: center; gap: 0.4rem; }
+.board-col-title .count { font-weight: normal; }
+.cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.card { position: relative; margin: 0; padding: 0.5rem 0.7rem; background: var(--background-alt);
+    border-left: 4px solid var(--category, var(--border)); border-radius: 4px; }
+.card:hover { background: var(--background); outline: 1px solid var(--border); }
+.card-meta { margin: 0 0 0.2rem; }
+.card-title { margin: 0; font-size: 0.95rem; font-weight: normal; line-height: 1.35; color: var(--text-main);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere; }
+.card-title a { color: inherit; text-decoration: none; }
+.card-title a::after { content: ""; position: absolute; inset: 0; }
+.card-title a:hover, .card-title a:focus-visible { text-decoration: underline; }
+.card[data-category="ended"] .card-title { color: var(--text-muted); }
+.card-below { display: block; margin-top: 0.25rem; font-size: 0.75rem; color: var(--text-muted); }
+/* A reference toc (documents, architecture, ADRs) has no workflow to read: one compact grid. */
+.board-reference { display: block; }
+.board-reference .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.5rem; }
+.board-reference .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
+@media (max-width: 600px) {
+    .board { grid-template-columns: 1fr; }
+    .card[data-category="ended"] .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
+}
