@@ -1131,6 +1131,54 @@ def tree(workspace: Workspace, include_archived: bool = False) -> dict[str, Any]
     }
 
 
+def archive_tree(workspace: Workspace) -> dict[str, Any]:
+    """The archive as a listing for the web UI: the archived subtrees only, each filed under its tocs.
+
+    An archived page is an archive root, listed with its whole subtree beneath it (each page as a
+    plain node, whatever its own flag) and an "archive" object saying when it was archived and what
+    is set for it. A live toc is kept as context and dropped when nothing under it is archived. A
+    live page that is no toc is never listed: what its children produce takes its place, so an
+    archived page under a live brief sits under the nearest toc, or at the top level. Each page is
+    visited once and a dangling id is skipped. Same top-level shape as tree().
+    """
+    seen: set[str] = set()
+
+    def pages(ids: list[str]) -> list[Page]:
+        found: list[Page] = []
+        for page_id in ids:
+            page = workspace.pages.get(page_id)
+            if page is not None and page_id not in seen:
+                seen.add(page_id)
+                found.append(page)
+        return found
+
+    def plain(page: Page, children: list[dict[str, Any]]) -> dict[str, Any]:
+        return {"id": page.id, "title": page.title, "type": page.type, "status": page.status,
+                "children": children}
+
+    def whole(page: Page) -> dict[str, Any]:
+        return plain(page, [whole(child) for child in pages(page.child_ids)])
+
+    def walk(ids: list[str]) -> list[dict[str, Any]]:
+        nodes: list[dict[str, Any]] = []
+        for page in pages(ids):
+            if page.archived:
+                root = whole(page)
+                root["archive"] = {"archivedAt": page.archived_at, "deleteScheduled": page.delete_scheduled,
+                                   "expiresAt": page.expires_at, "kept": page.kept,
+                                   "pinned": Store._is_pinned_child(workspace, page)}
+                nodes.append(root)
+            elif page.type == "toc":
+                children = walk(page.child_ids)
+                if children:
+                    nodes.append(plain(page, children))
+            else:
+                nodes.extend(walk(page.child_ids))
+        return nodes
+
+    return {"workspaceId": workspace.id, "name": workspace.name, "nodes": walk(workspace.root_page_ids)}
+
+
 def outline(workspace: Workspace, page_id: str) -> dict[str, Any]:
     """A page's current status and section tree (key, name, order, field kinds) - structure,
     no body."""

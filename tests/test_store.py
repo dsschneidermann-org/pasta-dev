@@ -827,6 +827,57 @@ def test_whole_archive_targets_keep_only_unkept_unscheduled_unpinned_roots(produ
     assert store.whole_archive_targets(workspace, []) == []
 
 
+def test_archive_tree_lists_only_archived_subtrees_under_their_tocs(production_mode):
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:live", "simple-change", "toc:f", False),
+                            ("simple-change:a", "simple-change", "toc:f", True),
+                            ("simple-change:a1", "simple-change", "simple-change:a", False),
+                            ("simple-change:a2", "simple-change", "simple-change:a", True),
+                            ("toc:quiet", "toc", None, False),
+                            ("simple-change:x", "simple-change", "toc:quiet", False))
+    page = workspace.pages["simple-change:a"]
+    page.archived_at, page.delete_scheduled = "2026-11-25T09:00:00+00:00", True
+    page.expires_at = "2026-12-04T12:00:00+00:00"
+    tree = store.archive_tree(workspace)
+    assert tree["workspaceId"] == "ws:demo" and tree["name"] == "Demo"
+    [toc] = tree["nodes"]                                         # a toc with nothing archived is left out
+    assert toc == {"id": "toc:f", "title": "toc:f", "type": "toc", "status": "active",
+                   "children": toc["children"]}                 # context: no "archive" key
+    [root] = toc["children"]                                       # the live sibling is not listed
+    assert root["archive"] == {"archivedAt": "2026-11-25T09:00:00+00:00", "deleteScheduled": True,
+                               "expiresAt": "2026-12-04T12:00:00+00:00", "kept": False, "pinned": False}
+    assert [child["id"] for child in root["children"]] == ["simple-change:a1", "simple-change:a2"]
+    assert all("archive" not in child for child in root["children"])   # beneath a root, flagged or not
+
+
+def test_archive_tree_lifts_a_page_past_its_live_parent_to_the_nearest_toc(production_mode):
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:before", "simple-change", "toc:f", True),
+                            ("spike:s", "spike", "toc:f", False),
+                            ("simple-change:under", "simple-change", "spike:s", True),
+                            ("simple-change:after", "simple-change", "toc:f", True),
+                            ("spike:top", "spike", None, False),
+                            ("simple-change:top-child", "simple-change", "spike:top", True))
+    nodes = store.archive_tree(workspace)["nodes"]
+    assert [node["id"] for node in nodes] == ["toc:f", "simple-change:top-child"]   # no toc above: top level
+    assert [child["id"] for child in nodes[0]["children"]] == [
+        "simple-change:before", "simple-change:under", "simple-change:after"]      # in the live parent's place
+
+
+def test_archive_tree_marks_a_pinned_root_and_survives_dangling_ids_and_cycles(production_mode):
+    workspace = _hand_built(("feature-brief:f", "feature-brief", None, False),
+                            ("implementation-plan:p", "implementation-plan", "feature-brief:f", True),
+                            ("simple-change:c", "simple-change", None, True))
+    workspace.root_page_ids.append("simple-change:missing")
+    workspace.pages["simple-change:c"].child_ids.append("simple-change:c")        # a corrupt cycle
+    workspace.pages["simple-change:c"].kept = True
+    nodes = store.archive_tree(workspace)["nodes"]
+    assert [node["id"] for node in nodes] == ["implementation-plan:p", "simple-change:c"]
+    assert nodes[0]["archive"]["pinned"] is True and nodes[1]["archive"]["kept"] is True
+    assert nodes[1]["children"] == []
+    assert store.archive_tree(_hand_built())["nodes"] == []
+
+
 def test_next_actions_partitions_edges(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
