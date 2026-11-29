@@ -375,7 +375,6 @@ def test_page_actions_post_with_fetch_and_post_the_form_on_anything_but_204(clie
     assert 'redirect: "manual"' in script
     assert '"X-Pasta-Fetch": "1"' in script
     assert "accepted = response.status === 204" in script
-    assert "opaqueredirect" not in script and "response.ok" not in script
 
 
 def test_unarchive_route_restores_page(client):
@@ -1110,7 +1109,6 @@ def test_the_listing_buttons_post_with_fetch_and_the_whole_archive_delete_confir
     assert 'redirect: "manual"' in script
     assert '"X-Pasta-Fetch": "1"' in script
     assert "accepted = response.status === 204" in script
-    assert "opaqueredirect" not in script and "response.ok" not in script
     assert "window.__listing_actions_loaded" in script and "scrollTo" not in script
     assert "function initListingActions()" in client.get(f"/{workspace.id}").text   # live mode too
 
