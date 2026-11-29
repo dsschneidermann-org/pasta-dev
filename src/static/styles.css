@@ -240,6 +240,10 @@ body.dark {
 .row-tree .row-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .row-tree:not(.compact) .tag-status { flex: 0 0 6.2rem; text-align: center; box-sizing: border-box; }
 .row-tree:not(.compact) .tag-type { flex: 0 0 8.5rem; }
+/* A full row's title keeps a readable width: when the chip and the type leave it too little, it wraps
+   below them instead of shrinking. */
+.row-tree:not(.compact) a.row-link { flex-wrap: wrap; }
+.row-tree:not(.compact) .row-title { min-width: 10rem; }
 .row-tree .row-toc > a .row-title, .row-tree .row-toc > .row-line > a .row-title { font-weight: 700; }
 .row-tree .row[data-category="ended"] > a .row-title,
 .row-tree .row[data-category="ended"] > .row-line > a .row-title { color: var(--text-muted); }
@@ -291,13 +295,14 @@ body.dark {
 @media (max-width: 600px) {
     .board { grid-template-columns: 1fr; }
     .board-reference .cards { grid-template-columns: 1fr; }
+    .row-tree .row-meta { padding-left: 0.4rem; }
     .card[data-category="ended"] .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
 }
 
 /* The listing's buttons: Archive on a live row or card, Restore and Keep on an archive root. Always
    shown, never only on hover. A card's buttons sit above the title link's whole-card overlay. */
 .row-tree .row-line { display: flex; align-items: baseline; gap: 0.4rem; }
-.row-tree .row-line > a.row-link { flex: 1 1 auto; min-width: 0; }
+.row-tree .row-line > a.row-link { flex: 1 1 auto; }
 .row-actions { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; }
 .row-actions .row-button { width: 100%; }
 .card-actions { position: relative; display: flex; gap: 0.4rem; margin-top: 0.4rem; }
