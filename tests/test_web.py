@@ -361,7 +361,7 @@ def test_the_page_view_nav_lists_the_archive_in_archive_mode(client):
     assert f"/page/{live.id}" not in sidebar and "row-button" not in sidebar
 
 
-def test_page_actions_post_with_fetch_and_leave_the_redirect_unfollowed(client):
+def test_page_actions_post_with_fetch_and_post_the_form_on_anything_but_204(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-flow", "Page title").page
     text = client.get(f"/ws:{workspace.id.removeprefix('ws:')}/page/{page.id}").text
@@ -373,7 +373,9 @@ def test_page_actions_post_with_fetch_and_leave_the_redirect_unfollowed(client):
     assert script.index("if (window.__ws_reloader_open)") < script.index("form.submit()")
     assert 'method: "POST"' in script
     assert 'redirect: "manual"' in script
-    assert 'response.type === "opaqueredirect"' in script
+    assert '"X-Pasta-Fetch": "1"' in script
+    assert "accepted = response.status === 204" in script
+    assert "opaqueredirect" not in script and "response.ok" not in script
 
 
 def test_unarchive_route_restores_page(client):
@@ -1105,7 +1107,10 @@ def test_the_listing_buttons_post_with_fetch_and_the_whole_archive_delete_confir
     script = text[text.index("function initListingActions()"):]
     assert 'closest(".row-action, #delete-all-form")' in script
     assert script.index("window.confirm(") < script.index("if (window.__ws_reloader_open)") < script.index("form.submit()")
-    assert 'redirect: "manual"' in script and 'response.type === "opaqueredirect"' in script
+    assert 'redirect: "manual"' in script
+    assert '"X-Pasta-Fetch": "1"' in script
+    assert "accepted = response.status === 204" in script
+    assert "opaqueredirect" not in script and "response.ok" not in script
     assert "window.__listing_actions_loaded" in script and "scrollTo" not in script
     assert "function initListingActions()" in client.get(f"/{workspace.id}").text   # live mode too
 

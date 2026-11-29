@@ -23,13 +23,15 @@ function initListingActions() {
     // Without the socket no update would arrive to show the change.
     if (window.__ws_reloader_open) {
       try {
-        // Following the redirect would render the listing once more, for an answer nobody reads.
+        // Only a 204 means the action was applied. Any other answer, an error included, posts the form
+        // itself below, so the browser shows the server's own answer. A redirect is never followed.
         const response = await fetch(action, {
           method: "POST",
+          headers: {"X-Pasta-Fetch": "1"},
           body: new URLSearchParams(new FormData(form)),
           redirect: "manual",
         });
-        accepted = response.type === "opaqueredirect";
+        accepted = response.status === 204;
       } catch (error) {
         console.error("Posting the listing action failed, posting the form instead.", error);
       }
