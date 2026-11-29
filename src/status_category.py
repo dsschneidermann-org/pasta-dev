@@ -33,10 +33,11 @@ def _reachable(start: Iterable[str], edges: Mapping[str, set[str]], avoid: str |
 
 @functools.cache
 def status_categories(fsm: FSMSpec) -> Mapping[str, str]:
-    """Every status of `fsm` mapped to its category. The initial status is To do. A status with no way
-    out, or whose every way out leads back to a status before it, is Ended - before it meaning reachable
-    from the initial status without passing through it, and able to reach it again. Any other status is
-    In progress. A transition back to the same status is no way out.
+    """Every status of `fsm` mapped to its category. A status with no way out is Ended, the initial one
+    included; any other initial status is To do. A status whose every way out leads back to a status
+    before it is Ended too - before it meaning reachable from the initial status without passing
+    through it, and able to reach it again. Any other status is In progress. A transition back to the
+    same status is no way out.
 
     Cached by the spec's value, which is frozen and hashable, so a reloaded spec is a new key."""
     forward: dict[str, set[str]] = {}
@@ -48,10 +49,10 @@ def status_categories(fsm: FSMSpec) -> Mapping[str, str]:
     categories: dict[str, str] = {}
     for status in fsm.states:
         exits = forward.get(status, set())
-        if status == fsm.initial:
-            categories[status] = TODO
-        elif not exits:
+        if not exits:
             categories[status] = ENDED
+        elif status == fsm.initial:
+            categories[status] = TODO
         else:
             before = (_reachable([fsm.initial], forward, avoid=status)
                       & _reachable(backward.get(status, ()), backward))

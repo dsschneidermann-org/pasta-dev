@@ -13,8 +13,12 @@ def _fsm(initial, states, *edges):
                    transitions=tuple((f"{source}-{dest}", source, dest, "agent") for source, dest in edges))
 
 
-def test_the_initial_status_is_to_do_even_with_no_way_out():
-    assert status_categories(_fsm("a", ["a"])) == {"a": TODO}
+def test_an_initial_status_with_no_way_out_is_ended():
+    assert status_categories(_fsm("a", ["a"])) == {"a": ENDED}
+
+
+def test_an_initial_status_with_a_way_out_is_to_do():
+    assert status_categories(_fsm("a", ["a", "b"], ("a", "b")))["a"] == TODO
 
 
 def test_a_status_with_no_outgoing_transition_is_ended():
@@ -51,8 +55,8 @@ def test_the_categories_are_read_only():
 
 
 TEST_TYPES = {
-    "test-fields": {"active": TODO},
-    "test-blocks": {"active": TODO},
+    "test-fields": {"active": ENDED},
+    "test-blocks": {"active": ENDED},
     "test-child": {"draft": TODO, "ready": ENDED},
     "test-element-blocks": {"draft": TODO, "ready": ENDED},
     "test-flow": {"draft": TODO, "open": IN_PROGRESS, "closed": ENDED},
@@ -71,7 +75,7 @@ PRODUCTION_TYPES = {
     "architecture": {"authoring": TODO, "current": ENDED},
     "bug-report": {"draft": TODO, "open": IN_PROGRESS, "review": IN_PROGRESS, "done": IN_PROGRESS, "closed": ENDED},
     "decision-record": {"authoring": TODO, "accepted": ENDED},
-    "document": {"active": TODO},
+    "document": {"active": ENDED},
     "epic": {"draft": TODO, "grounding": IN_PROGRESS, "decomposition": IN_PROGRESS, "planReview": IN_PROGRESS,
              "executing": IN_PROGRESS, "review": IN_PROGRESS, "shipped": ENDED, "abandoned": ENDED},
     "feature-brief": {"draft": TODO, "grounding": IN_PROGRESS, "spec": IN_PROGRESS, "planning": IN_PROGRESS,
@@ -86,7 +90,7 @@ PRODUCTION_TYPES = {
     "spike": {"draft": TODO, "researching": IN_PROGRESS, "deciding": IN_PROGRESS, "briefing": IN_PROGRESS,
               "handedOff": ENDED, "abandoned": ENDED},
     "testing-plan": {"draft": TODO, "ready": ENDED},
-    "toc": {"active": TODO},
+    "toc": {"active": ENDED},
 }
 
 

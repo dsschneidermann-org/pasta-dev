@@ -272,7 +272,7 @@ def test_children_html_links_each_child_with_its_type_and_status():
     out = _children_html(_page(child_ids=["a:1"]), _context())
     assert '<a href="/ws:demo/page/a:1">Alpha</a>' in out
     assert ('<span class="tag-type">test-fields</span> '
-            '<span class="tag-status" data-category="todo">active</span>') in out
+            '<span class="tag-status" data-category="ended">active</span>') in out
 
 
 def test_type_status_html_is_a_type_tag_then_a_category_coloured_status_chip():
@@ -342,7 +342,7 @@ def test_render_page_html_emits_header_sections_and_both_link_lists():
     out = render_page_html(page, FIELDS)
     assert '<h1 class="page-title">Page title</h1>' in out
     assert ('<p class="page-meta"><span class="tag-type">test-fields</span> '
-            '<span class="tag-status" data-category="todo">active</span>') in out
+            '<span class="tag-status" data-category="ended">active</span>') in out
     assert 'id="section-basics"' in out and 'id="section-items"' in out
     assert 'id="section-references"' in out and 'id="section-children"' in out
     assert "Item text." in out and "<p>The body.</p>" in out
