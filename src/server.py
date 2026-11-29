@@ -47,7 +47,7 @@ from .pagetypes._registry import (
 )
 from .render import build_ref_context, escape_markdown, render_page_parts
 from .render_html import md2html, render_markdown_source_html, render_page_html
-from .render_listing import render_board_html, render_nav_html, render_rows_html
+from .render_listing import render_archive_banner_html, render_board_html, render_nav_html, render_rows_html
 from .serialize import page_to_dict
 from .source_link import read_remote_url, to_source_link
 from .store import Store
@@ -265,10 +265,12 @@ async def route_tree(request: Request, workspaceIdPart: str, archived: str | Non
     with _guard_http():
         workspace_id = f"ws:{workspaceIdPart}"
         workspace = STORE.load_workspace(workspace_id)
-        show_archived = True if archived == "true" else False
-        pages_tree = store.tree(workspace, show_archived)
-        rows = render_rows_html(pages_tree, show_archived)
-        board = render_board_html(pages_tree, show_archived)
+        show_archived = archived == "true"
+        # ?archived=true is archive mode: the archived subtrees only, never mixed into the live listing.
+        pages_tree = store.archive_tree(workspace) if show_archived else store.tree(workspace)
+        rows = render_rows_html(pages_tree, archive=show_archived)
+        board = render_board_html(pages_tree, archive=show_archived)
+        banner = render_archive_banner_html(pages_tree) if show_archived else ""
         activity_digest, (entries, events) = _activity_items(workspace_id)
         activity = build_activity_timeline(entries, events, workspace, None, time.time())
         return templates.TemplateResponse(
@@ -280,6 +282,8 @@ async def route_tree(request: Request, workspaceIdPart: str, archived: str | Non
                 "show_archived": show_archived,
                 "rows": rows,
                 "board": board,
+                # The archive banner and its Set whole archive to delete, in archive mode only.
+                "banner": banner,
                 # Offers the switch between the two views on the top line.
                 "workspace_views": True,
                 # The whole workspace's last day of activity, drawn at the top of the index.
@@ -344,7 +348,8 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
         if page_type is None:
             raise PastaError(f"Page '{pageId}' has unregistered type '{page.type}'.")
         show_archived = True if archived == "true" else False
-        nav = render_nav_html(store.tree(workspace, show_archived), show_archived)
+        nav_tree = store.archive_tree(workspace) if show_archived else store.tree(workspace)
+        nav = render_nav_html(nav_tree, archive=show_archived)
         # ?markdown=true shows the page's Markdown exactly as renderPage returns it, as source text.
         markdown_view = markdown == "true"
         if markdown_view:
@@ -385,20 +390,21 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
 
 
 def page_view_after_action(workspace_id_part: str, page_id: str, referer: str | None) -> str:
-    """Where a page action sends the browser: the page view it was posted from, query kept, when
-    the Referer is that page's own view; otherwise the page's plain view."""
+    """Where a page action sends the browser: the view it was posted from, query kept, when the
+    Referer is the workspace listing or that page's own view; otherwise the page's plain view."""
     page_path = f"/ws:{workspace_id_part}/page/{page_id}"
     if referer:
         sent_from = urlsplit(referer)
-        if unquote(sent_from.path) == page_path:
-            return f"{page_path}?{sent_from.query}" if sent_from.query else page_path
+        for allowed in (f"/ws:{workspace_id_part}", page_path):
+            if unquote(sent_from.path) == allowed:
+                return f"{allowed}?{sent_from.query}" if sent_from.query else allowed
     return page_path
 
 
-# Archive/unarchive a page from its web view. These mirror the archivePage / unarchivePage MCP
-# tools (a browser can't call MCP), so the wiki's Archive/Unarchive button POSTs here. Each sends
-# the in-place update and streams its events to timeline and activity tabs like the MCP tools do, then
-# redirects back to the page it was posted from (303). The page posts with fetch, leaves the redirect
+# Archive/unarchive a page from its web view or the workspace listing. These mirror the archivePage /
+# unarchivePage MCP tools (a browser can't call MCP), so the wiki's Archive/Unarchive and the listing's
+# Archive/Restore buttons POST here. Each sends the in-place update and streams its events to timeline
+# and activity tabs like the MCP tools do, then redirects back to the view it was posted from (303). The page posts with fetch, leaves the redirect
 # unfollowed and takes the update; a native form post follows it, so that tab loads the page with a GET
 # and a reload or back button never re-POSTs the change.
 @app.post("/ws:{workspaceIdPart}/page/{pageId}/archive", response_class=RedirectResponse)
@@ -423,6 +429,49 @@ async def route_unarchive_page(request: Request, workspaceIdPart: str, pageId: s
         activity_publisher.schedule(workspace_id)
         return RedirectResponse(page_view_after_action(workspaceIdPart, pageId, request.headers.get("referer")),
                                 status_code=303)
+
+
+# Keep an archived page in the archive, or stop keeping it, from the workspace listing's Keep
+# toggle. Keeping also calls off a scheduled deletion; Set whole archive to delete skips a kept page.
+# Like the archive routes they send the update and answer 303 back to the view posted from.
+@app.post("/ws:{workspaceIdPart}/page/{pageId}/keep", response_class=RedirectResponse)
+async def route_keep_page(request: Request, workspaceIdPart: str, pageId: str):
+    with _guard_http():
+        workspace_id = f"ws:{workspaceIdPart}"
+        _ = STORE.keep_page(workspace_id, pageId)
+        await ws_reloader.update()
+        events_publisher.schedule(workspace_id)
+        activity_publisher.schedule(workspace_id)
+        return RedirectResponse(page_view_after_action(workspaceIdPart, pageId, request.headers.get("referer")),
+                                status_code=303)
+
+
+@app.post("/ws:{workspaceIdPart}/page/{pageId}/unkeep", response_class=RedirectResponse)
+async def route_unkeep_page(request: Request, workspaceIdPart: str, pageId: str):
+    with _guard_http():
+        workspace_id = f"ws:{workspaceIdPart}"
+        _ = STORE.unkeep_page(workspace_id, pageId)
+        await ws_reloader.update()
+        events_publisher.schedule(workspace_id)
+        activity_publisher.schedule(workspace_id)
+        return RedirectResponse(page_view_after_action(workspaceIdPart, pageId, request.headers.get("referer")),
+                                status_code=303)
+
+
+# The archive banner's Set whole archive to delete: the archive roots it names set to delete in one
+# commit. The store keeps only roots that are still archived, not kept, not already set and not
+# pinned, so a live page or one kept since the listing was drawn is never touched. It only sets the
+# flag the page view's Set to delete sets, so the sweep still waits out the grace period.
+@app.post("/ws:{workspaceIdPart}/archive/schedule-delete", response_class=RedirectResponse)
+async def route_schedule_archive_deletion(request: Request, workspaceIdPart: str,
+                                          ids: Annotated[list[str] | None, Form()] = None):
+    with _guard_http():
+        workspace_id = f"ws:{workspaceIdPart}"
+        _ = STORE.schedule_archive_deletion(workspace_id, ids or [])
+        await ws_reloader.update()
+        events_publisher.schedule(workspace_id)
+        activity_publisher.schedule(workspace_id)
+        return RedirectResponse(f"/ws:{workspaceIdPart}?archived=true", status_code=303)
 
 
 # Schedule or cancel a page's deletion from its web view, behind the button beside the archive

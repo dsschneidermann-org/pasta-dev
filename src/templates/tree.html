@@ -5,6 +5,7 @@
 {% block content %}
     {% include "_topline.html" %}
     {% include "_activity.html" %}
+    {{ banner | safe }}
     <div id="workspace-rows" class="workspace-view">{{ rows | safe }}</div>
     <div id="workspace-board" class="workspace-view">{{ board | safe }}</div>
     <script>
