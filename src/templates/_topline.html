@@ -1,14 +1,11 @@
 {# The one top line of the workspace page and the page view: their view links in the same place, order and size. #}
-<nav id="topline" class="topline" aria-label="Views">
+<nav id="topline" class="topline{% if show_archived %} in-archive{% endif %}" aria-label="Views">
     {% if workspace_views %}
     <a href="#" id="view-switch" class="view-switch" role="button"><span class="view-switch-board">Show board</span><span class="view-switch-rows">Show rows</span></a>
     <span class="ac-sep">·</span>
     {% endif %}
-    {% if show_archived %}
-    <a href="{{ request.url.path }}{% if markdown_view %}?markdown=true{% endif %}">Hide archived</a>
-    {% else %}
-    <a href="{{ request.url.path }}?{% if markdown_view %}markdown=true&amp;{% endif %}archived=true">Show archived</a>
-    {% endif %}
+    {# Live lists every page that is not archived; Archive (?archived=true) lists only the archived ones. #}
+    <span class="mode-switch" role="group" aria-label="Live or archive"><a class="mode-live" href="{{ request.url.path }}{% if markdown_view %}?markdown=true{% endif %}"{% if not show_archived %} aria-current="page"{% endif %}>Live</a> / <a class="mode-archive" href="{{ request.url.path }}?{% if markdown_view %}markdown=true&amp;{% endif %}archived=true"{% if show_archived %} aria-current="page"{% endif %}>Archive</a></span>
     <span class="ac-sep">·</span> <a href="/{{ workspace_id }}/timeline">Timeline</a>
     <span class="ac-sep">·</span> <a href="/{{ workspace_id }}/guidance">Guidance</a>
     {% if markdown_view is defined %}

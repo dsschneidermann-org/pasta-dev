@@ -56,7 +56,7 @@ def test_tree_route_links_pages_workspace_scoped(client):
 
 
 def _topline(page_html: str) -> str:
-    start = page_html.index('<nav id="topline" class="topline" aria-label="Views">')
+    start = page_html.index('<nav id="topline"')
     return page_html[start:page_html.index("</nav>", start)]
 
 
@@ -74,7 +74,7 @@ def test_the_workspace_page_opens_with_the_one_top_line_and_its_view_switch_firs
     workspace = server.STORE.create_workspace("demo")
     text = client.get(f"/{workspace.id}").text
     line = _topline(text)
-    assert _in_order(line, 'id="view-switch"', ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+    assert _in_order(line, 'id="view-switch"', ">Live</a>", ">Archive</a>", ">Timeline</a>", ">Guidance</a>",
                      'id="ac-open"')
     assert ">Show board</span>" in line and ">Show rows</span>" in line
     assert 'id="markdown-switch"' not in line
@@ -112,12 +112,12 @@ def test_the_page_view_opens_with_the_same_top_line_without_a_view_switch(client
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "P").page
     text = client.get(f"/{workspace.id}/page/{page.id}").text
-    assert _in_order(_topline(text), ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+    assert _in_order(_topline(text), ">Live</a>", ">Timeline</a>", ">Guidance</a>",
                      'id="markdown-switch"', 'id="ac-open"')
     assert 'id="view-switch"' not in text
     assert text.index('<nav id="topline"') < text.index('<div id="layout">')
     sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
-    assert "archived</a>" not in sidebar
+    assert "mode-switch" not in sidebar
 
 
 def test_the_page_view_nav_shows_a_dot_and_the_title_with_type_and_status_in_its_tooltip(client):
@@ -1005,20 +1005,48 @@ def test_the_markdown_view_links_back_to_the_rendered_page(client):
             in client.get(f"{path}?markdown=true&archived=true").text)
 
 
-def test_the_archived_toggle_keeps_the_markdown_view(client):
+def test_the_live_archive_switch_keeps_the_markdown_view(client):
     workspace = server.STORE.create_workspace("demo")
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
-    assert (f'href="{path}?markdown=true&amp;archived=true">Show archived</a>'
-            in client.get(f"{path}?markdown=true").text)
-    assert (f'href="{path}?markdown=true">Hide archived</a>'
-            in client.get(f"{path}?markdown=true&archived=true").text)
+    line = _topline(client.get(f"{path}?markdown=true").text)
+    assert f'<a class="mode-live" href="{path}?markdown=true" aria-current="page">Live</a>' in line
+    assert f'<a class="mode-archive" href="{path}?markdown=true&amp;archived=true">Archive</a>' in line
 
 
-def test_the_archived_toggle_of_the_structured_view_is_unchanged(client):
+def test_the_top_line_switches_between_live_and_archive_and_marks_the_place(client):
+    workspace = server.STORE.create_workspace("demo")
+    path = f"/{workspace.id}"
+    live = client.get(path).text
+    assert (f'<a class="mode-live" href="{path}" aria-current="page">Live</a> / '
+            f'<a class="mode-archive" href="{path}?archived=true">Archive</a>') in _topline(live)
+    assert '<nav id="topline" class="topline" aria-label="Views">' in live and '<div id="workspace-listing">' in live
+    assert "<title>demo - Pasta</title>" in live
+    archive = client.get(f"{path}?archived=true").text
+    assert '<nav id="topline" class="topline in-archive" aria-label="Views">' in archive
+    assert (f'<a class="mode-live" href="{path}">Live</a> / '
+            f'<a class="mode-archive" href="{path}?archived=true" aria-current="page">Archive</a>') in _topline(archive)
+    assert '<div id="workspace-listing" class="in-archive">' in archive
+    assert "<title>demo - Archive - Pasta</title>" in archive and "<h1>demo - Archive</h1>" in archive
+    assert archive.index('<section id="activity"') < archive.index('id="archive-banner"') < archive.index('id="workspace-rows"')
+
+
+def test_the_page_view_switch_links_live_and_archive(client):
     workspace = server.STORE.create_workspace("demo")
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
-    assert f'href="{path}?archived=true">Show archived</a>' in client.get(path).text
-    assert f'href="{path}">Hide archived</a>' in client.get(f"{path}?archived=true").text
+    assert f'<a class="mode-archive" href="{path}?archived=true">Archive</a>' in client.get(path).text
+    shown = client.get(f"{path}?archived=true").text
+    assert f'<a class="mode-live" href="{path}">Live</a>' in shown and 'class="topline in-archive"' in shown
+
+
+def test_the_listing_buttons_post_with_fetch_and_the_whole_archive_delete_confirms_first(client):
+    workspace = server.STORE.create_workspace("demo")
+    text = client.get(f"/{workspace.id}?archived=true").text
+    script = text[text.index("function initListingActions()"):]
+    assert 'closest(".row-action, #delete-all-form")' in script
+    assert script.index("window.confirm(") < script.index("if (window.__ws_reloader_open)") < script.index("form.submit()")
+    assert 'redirect: "manual"' in script and 'response.type === "opaqueredirect"' in script
+    assert "window.__listing_actions_loaded" in script and "scrollTo" not in script
+    assert "function initListingActions()" in client.get(f"/{workspace.id}").text   # live mode too
 
 
 def test_the_raw_markdown_styles_are_scoped_and_take_colours_from_both_themes(client):

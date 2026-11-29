@@ -1,14 +1,19 @@
 {% extends "_base.html" %}
 
-{% block title %}{{ workspace_name }}{% endblock %}
+{% block title %}{{ workspace_name }}{% if show_archived %} - Archive{% endif %}{% endblock %}
 
 {% block content %}
     {% include "_topline.html" %}
     {% include "_activity.html" %}
     {{ banner | safe }}
+    <div id="workspace-listing"{% if show_archived %} class="in-archive"{% endif %}>
     <div id="workspace-rows" class="workspace-view">{{ rows | safe }}</div>
     <div id="workspace-board" class="workspace-view">{{ board | safe }}</div>
+    </div>
     <script>
 {% include '_workspace_view.js' %}
+    </script>
+    <script>
+{% include '_listing_actions.js' %}
     </script>
 {% endblock %}
