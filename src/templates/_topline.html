@@ -13,9 +13,9 @@
     {% if markdown_view is defined %}
     <span class="ac-sep">·</span>
     {% if markdown_view %}
-    <a id="markdown-switch" href="{{ request.url.path }}{% if show_archived %}?archived=true{% endif %}">Rendered page</a>
+    <a id="markdown-switch" href="{{ request.url.path }}">Rendered page</a>
     {% else %}
-    <a id="markdown-switch" href="{{ request.url.path }}?markdown=true{% if show_archived %}&amp;archived=true{% endif %}">Raw markdown</a>
+    <a id="markdown-switch" href="{{ request.url.path }}?markdown=true">Raw markdown</a>
     {% endif %}
     {% endif %}
     <span class="ac-sep">·</span> {% include "_activity_open.html" %}

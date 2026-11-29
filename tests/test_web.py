@@ -143,18 +143,19 @@ def test_page_view_renders_body_and_sidebar(client):
     assert 'id="sidebar"' in response.text               # the nav sidebar layout
 
 
-def test_sidebar_workspace_link_keeps_the_archived_view(client):
+def _sidebar(page_html: str) -> str:
+    return page_html[page_html.index('<nav id="sidebar">'):page_html.index('<main id="main">')]
+
+
+def test_the_sidebar_workspace_link_goes_to_the_view_the_page_is_in(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
     gone = server.STORE.create_page(workspace.id, "test-fields", "Gone").page
     server.STORE.archive_page(workspace.id, gone.id)
-    part = workspace.id.removeprefix("ws:")
     workspace_link = '<a href="/{}"><strong>Workspace</strong></a>'
-    shown = client.get(f"/ws:{part}/page/{page.id}?archived=true").text
-    assert f'href="/{workspace.id}/page/{gone.id}?archived=true"' in shown   # the archive nav keeps it
-    assert workspace_link.format(f"{workspace.id}?archived=true") in shown
-    hidden = client.get(f"/ws:{part}/page/{page.id}").text
-    assert workspace_link.format(workspace.id) in hidden
+    assert workspace_link.format(f"{workspace.id}?archived=true") in client.get(f"/{workspace.id}/page/{gone.id}").text
+    for query in ("", "?archived=true"):                        # an old link's ?archived=true changes nothing
+        assert workspace_link.format(workspace.id) in client.get(f"/{workspace.id}/page/{page.id}{query}").text
 
 
 def test_page_view_has_model_toggle_to_page_type_doc(client):
@@ -350,15 +351,17 @@ def test_the_archive_view_lists_only_archived_pages_under_the_banner(client):
     assert f'action="/{workspace.id}/page/{live.id}/archive"' in _rows_view(live_text)
 
 
-def test_the_page_view_nav_lists_the_archive_in_archive_mode(client):
+def test_the_page_view_nav_lists_the_archive_when_the_page_is_in_it(client):
     workspace = server.STORE.create_workspace("demo")
     live = server.STORE.create_page(workspace.id, "test-fields", "Live page").page
     gone = server.STORE.create_page(workspace.id, "test-fields", "Gone page").page
     server.STORE.archive_page(workspace.id, gone.id)
-    text = client.get(f"/{workspace.id}/page/{live.id}?archived=true").text
-    sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
-    assert f'href="/{workspace.id}/page/{gone.id}?archived=true"' in sidebar
-    assert f"/page/{live.id}" not in sidebar and "row-button" not in sidebar
+    archived = _sidebar(client.get(f"/{workspace.id}/page/{gone.id}").text)
+    assert f'href="/{workspace.id}/page/{gone.id}"' in archived and f"/page/{live.id}" not in archived
+    assert "row-button" not in archived
+    shown = _sidebar(client.get(f"/{workspace.id}/page/{live.id}?archived=true").text)
+    assert f'href="/{workspace.id}/page/{live.id}"' in shown and f"/page/{gone.id}" not in shown
+    assert "archived=true" not in shown
 
 
 def test_page_actions_post_with_fetch_and_post_the_form_on_anything_but_204(client):
@@ -1014,7 +1017,7 @@ def test_the_markdown_view_leaves_out_web_only_text(client):
     assert "Fixture presentation" not in text and WEB_ONLY_NOTE not in text
 
 
-def test_the_markdown_view_body_ignores_the_archived_view(client):
+def test_the_markdown_view_ignores_archived_true(client):
     workspace = server.STORE.create_workspace("demo")
     parent = server.STORE.create_page(workspace.id, "test-fields", "Parent").page
     child = server.STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
@@ -1024,7 +1027,8 @@ def test_the_markdown_view_body_ignores_the_archived_view(client):
     source = _source_text(text)
     assert source == store.render_markdown(server.STORE.load_workspace(workspace.id), parent.id)
     assert f"/{workspace.id}/page/{child.id})" in source and "?archived=true" not in source
-    assert f"/{workspace.id}/page/{gone.id}?archived=true" in text        # the archive nav keeps it
+    sidebar = _sidebar(text)                                       # the live nav: the parent is live
+    assert f'href="/{workspace.id}/page/{child.id}"' in sidebar and f"/page/{gone.id}" not in sidebar
 
 
 def test_a_markdown_value_other_than_true_shows_the_structured_page(client):
@@ -1051,11 +1055,11 @@ def test_the_page_view_links_to_its_raw_markdown_before_the_activity(client):
     assert switch < line.index('class="ac-sep"', switch) < line.index('id="ac-open"')
 
 
-def test_the_raw_markdown_link_keeps_the_archived_view(client):
+def test_the_raw_markdown_link_never_carries_archived_true(client):
     workspace = server.STORE.create_workspace("demo")
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
     text = client.get(f"{path}?archived=true").text
-    assert f'<a id="markdown-switch" href="{path}?markdown=true&amp;archived=true">Raw markdown</a>' in text
+    assert f'<a id="markdown-switch" href="{path}?markdown=true">Raw markdown</a>' in text
 
 
 def test_the_markdown_view_links_back_to_the_rendered_page(client):
@@ -1063,7 +1067,7 @@ def test_the_markdown_view_links_back_to_the_rendered_page(client):
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
     assert (f'<a id="markdown-switch" href="{path}">Rendered page</a>'
             in client.get(f"{path}?markdown=true").text)
-    assert (f'<a id="markdown-switch" href="{path}?archived=true">Rendered page</a>'
+    assert (f'<a id="markdown-switch" href="{path}">Rendered page</a>'
             in client.get(f"{path}?markdown=true&archived=true").text)
 
 

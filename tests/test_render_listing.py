@@ -84,9 +84,9 @@ def test_children_of_a_page_that_is_not_a_toc_are_never_grouped():
     assert re.search(r'<span class="row-title">Parent</span></a><div class="row-actions">.*?</div></div><ul class="rows">', out)
 
 
-def test_archive_mode_links_keep_the_archive_view_and_carry_no_marker():
+def test_archive_mode_links_are_plain_page_links_and_carry_no_marker():
     out = render_rows_html(_tree(_node("test-flow:z", "test-flow", "closed", "Gone")), archive=True)
-    assert 'href="/ws:demo/page/test-flow:z?archived=true"' in out
+    assert 'href="/ws:demo/page/test-flow:z"' in out and "archived=true" not in out
     assert "(A)" not in out and "archived-flag" not in out
 
 
@@ -179,11 +179,11 @@ def test_a_top_level_page_that_is_no_toc_gets_a_board_of_its_own():
     assert out.count('<li class="card"') == 1
 
 
-def test_the_board_escapes_titles_and_keeps_the_archive_view():
+def test_the_board_escapes_titles_in_archive_mode():
     out = render_board_html(_tree(_node("toc:f", "toc", "active", "F", [
         _node("test-flow:z", "test-flow", "closed", "<i>x</i>")])), archive=True)
     assert ('<h4 class="card-title" title="&lt;i&gt;x&lt;/i&gt;">'
-            '<a href="/ws:demo/page/test-flow:z?archived=true">&lt;i&gt;x&lt;/i&gt;</a></h4>') in out
+            '<a href="/ws:demo/page/test-flow:z">&lt;i&gt;x&lt;/i&gt;</a></h4>') in out
 
 
 def test_live_rows_and_cards_offer_archive_except_on_tocs_and_pinned_children():
@@ -277,7 +277,7 @@ def test_the_archive_line_and_buttons_escape_ids_and_the_nav_has_neither():
     assert 'action="/ws:demo/page/test-flow:&quot;q&quot;/unarchive"' in out and "<b>T</b>" not in out
     nav = render_nav_html(ARCHIVE, archive=True)
     assert "row-meta" not in nav and "row-button" not in nav
-    assert 'href="/ws:demo/page/test-flow:kept?archived=true"' in nav
+    assert 'href="/ws:demo/page/test-flow:kept"' in nav and "archived=true" not in nav
 
 
 _BANNER = '<section id="archive-banner" class="archive-banner" aria-label="Archive"><h2>Archive</h2>'

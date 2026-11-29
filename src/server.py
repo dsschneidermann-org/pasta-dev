@@ -338,7 +338,7 @@ async def route_guidance(request: Request, workspaceIdPart: str):
 
 
 @app.get("/ws:{workspaceIdPart}/page/{pageId}", response_class=HTMLResponse)
-async def route_page(request: Request, workspaceIdPart: str, pageId: str, archived: str | None = None, markdown: str | None = None):
+async def route_page(request: Request, workspaceIdPart: str, pageId: str, markdown: str | None = None):
     with _guard_http():
         workspace_id = f"ws:{workspaceIdPart}"
         workspace = STORE.load_workspace(workspace_id)
@@ -348,9 +348,10 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
         page_type = get_page_type(page.type)
         if page_type is None:
             raise PastaError(f"Page '{pageId}' has unregistered type '{page.type}'.")
-        show_archived = True if archived == "true" else False
-        nav_tree = store.archive_tree(workspace) if show_archived else store.tree(workspace)
-        nav = render_nav_html(nav_tree, archive=show_archived)
+        # A page view's archive mode is where the page is; an old link's ?archived=true is ignored.
+        page_in_archive = store.in_archive(workspace, page.id)
+        nav_tree = store.archive_tree(workspace) if page_in_archive else store.tree(workspace)
+        nav = render_nav_html(nav_tree, archive=page_in_archive)
         # ?markdown=true shows the page's Markdown exactly as renderPage returns it, as source text.
         markdown_view = markdown == "true"
         if markdown_view:
@@ -358,7 +359,7 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
                 render_page_parts(page, page_type, ref_context=build_ref_context(workspace)))
         else:
             body = render_page_html(
-                page, page_type, build_ref_context(workspace, show_archived, escape_plain_text=True))
+                page, page_type, build_ref_context(workspace, escape_plain_text=True))
         activity_digest, (entries, events) = _activity_items(workspace_id)
         activity = build_activity_timeline(entries, events, workspace, page.id, time.time())
         return templates.TemplateResponse(
@@ -367,9 +368,8 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
             context={
                 "workspace_id": workspace_id,
                 "workspace_name": workspace.name,
-                "show_archived": show_archived,
-                # Where the page is, for the top line: in the archive when the live tree does not reach it.
-                "in_archive": store.in_archive(workspace, page.id),
+                # Where the page is: in the archive when the live tree does not reach it.
+                "in_archive": page_in_archive,
                 "markdown_view": markdown_view,
                 "nav": nav,
                 "body": body,

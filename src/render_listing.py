@@ -21,9 +21,9 @@ def _escape(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
-def _href(workspace_id: str, node: dict[str, Any], archive: bool) -> str:
-    query = "?archived=true" if archive else ""
-    return f"/{_escape(workspace_id)}/page/{_escape(node['id'])}{query}"
+def _href(workspace_id: str, node: dict[str, Any]) -> str:
+    # A page view takes its mode from where the page is, so a page link carries no view of its own.
+    return f"/{_escape(workspace_id)}/page/{_escape(node['id'])}"
 
 
 def _category(node: dict[str, Any]) -> str:
@@ -115,7 +115,7 @@ def _tree_html(tree: dict[str, Any], archive: bool, compact: bool) -> str:
     workspace_id = str(tree.get("workspaceId"))
 
     def link(node: dict[str, Any]) -> str:
-        href = _href(workspace_id, node, archive)
+        href = _href(workspace_id, node)
         title = f'<span class="row-title">{_escape(node["title"])}</span>'
         if compact:
             tooltip = _escape(f"{node['type']} · {node['status']}")
@@ -193,7 +193,7 @@ def _card(workspace_id: str, node: dict[str, Any], parent: dict[str, Any] | None
     return (f'<li class="card" data-category="{category}">'
             f'<p class="card-meta">{type_status_html(node["type"], node["status"], category)}</p>'
             f'<h4 class="card-title" title="{title}">'
-            f'<a href="{_href(workspace_id, node, archive)}">{title}</a></h4>{below}'
+            f'<a href="{_href(workspace_id, node)}">{title}</a></h4>{below}'
             f'{_line(node, card=True)}{_actions(workspace_id, node, parent, archive, card=True)}</li>')
 
 
@@ -221,7 +221,7 @@ def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any
                           for category, members in groups)
         body = f'<div class="board">{columns}</div>'
     return (f'<section class="toc-board"><h2 class="toc-board-title">'
-            f'<a href="{_href(workspace_id, heading, archive)}">{_escape(heading["title"])}</a>'
+            f'<a href="{_href(workspace_id, heading)}">{_escape(heading["title"])}</a>'
             f'<span class="board-summary">{summary}</span></h2>{body}</section>')
 
 
