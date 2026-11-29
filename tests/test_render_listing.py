@@ -227,19 +227,19 @@ ARCHIVE = _tree(_node("toc:f", "toc", "active", "Features", [
 
 def test_archive_rows_carry_one_line_under_the_title_saying_when_and_what_is_set():
     out = render_rows_html(ARCHIVE, archive=True)
-    assert ('</div><p class="row-meta">archived 2026-11-25<span class="meta-delete"> · set to delete, '
+    assert ('</div><p class="row-meta">archived 2026-11-25 · <span class="meta-delete">set to delete, '
             'goes after 2026-12-04 12:00 UTC</span></p><ul class="rows">') in out
-    assert ('<p class="row-meta">archived 2026-11-25<span class="meta-delete"> · set to delete, goes about '
+    assert ('<p class="row-meta">archived 2026-11-25 · <span class="meta-delete">set to delete, goes about '
             'five days after the next hourly sweep</span></p>') in out
-    assert '<p class="row-meta">archived 2026-11-25<span class="meta-keep"> · set to keep in archive</span></p>' in out
+    assert '<p class="row-meta">archived 2026-11-25 · <span class="meta-keep">set to keep in archive</span></p>' in out
     assert '<p class="row-meta">archived</p>' in out
     assert out.count('class="row-meta"') == 4                       # roots only, not the page beneath
 
 
 def test_archive_cards_carry_the_short_line():
     out = render_board_html(ARCHIVE, archive=True)
-    assert '<p class="row-meta">archived 2026-11-25<span class="meta-delete"> · set to delete</span></p>' in out
-    assert '<p class="row-meta">archived 2026-11-25<span class="meta-keep"> · set to keep</span></p>' in out
+    assert '<p class="row-meta">archived 2026-11-25 · <span class="meta-delete">set to delete</span></p>' in out
+    assert '<p class="row-meta">archived 2026-11-25 · <span class="meta-keep">set to keep</span></p>' in out
     assert "goes after" not in out and "in archive" not in out
 
 

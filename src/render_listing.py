@@ -96,14 +96,14 @@ def _line(node: dict[str, Any], card: bool) -> str:
     when = f"archived {_escape(state['archivedAt'][:10])}" if state["archivedAt"] else "archived"
     if state["deleteScheduled"]:
         if card:
-            text = " · set to delete"
+            text = "set to delete"
         elif state["expiresAt"]:
-            text = f" · set to delete, goes after {_escape(state['expiresAt'][:16].replace('T', ' '))} UTC"
+            text = f"set to delete, goes after {_escape(state['expiresAt'][:16].replace('T', ' '))} UTC"
         else:
-            text = " · set to delete, goes about five days after the next hourly sweep"
-        what = f'<span class="meta-delete">{text}</span>'
+            text = "set to delete, goes about five days after the next hourly sweep"
+        what = f' · <span class="meta-delete">{text}</span>'
     elif state["kept"]:
-        what = f'<span class="meta-keep">{" · set to keep" if card else " · set to keep in archive"}</span>'
+        what = f' · <span class="meta-keep">{"set to keep" if card else "set to keep in archive"}</span>'
     else:
         what = ""
     return f'<p class="row-meta">{when}{what}</p>'
