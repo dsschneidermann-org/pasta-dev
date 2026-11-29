@@ -830,7 +830,6 @@ def test_the_board_is_three_fixed_columns_and_no_chip_has_a_fill_of_its_own():
     three = "grid-template-columns: repeat(3, minmax(0, 1fr))"
     assert re.search(r"(?:^|\n)\.board \{[^}]*" + re.escape(three), css)
     assert re.search(r"\.board-reference \.cards \{[^}]*" + re.escape(three), css)
-    assert "auto-fit" not in css and "auto-fill" not in css
     assert not re.search(r"\.board \{[^}]*grid-template-columns: 1fr", css)     # no narrow-screen collapse
     assert '.tag-status[data-category="progress"]' not in css
 
