@@ -37,7 +37,8 @@ def _is_toc(node: dict[str, Any]) -> bool:
 def _is_reference_toc(toc: dict[str, Any]) -> bool:
     """A toc none of whose children has a lifecycle - documents, architecture, ADRs - lists them in
     their stored order rather than grouped by status."""
-    return not any(has_lifecycle(get_page_type(child["type"])) for child in toc["children"])
+    child_types = {child["type"] for child in toc["children"]}
+    return not any(has_lifecycle(get_page_type(page_type)) for page_type in child_types)
 
 
 def _groups(children: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
