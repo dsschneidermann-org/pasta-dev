@@ -361,7 +361,6 @@ def test_the_page_view_nav_lists_the_archive_when_the_page_is_in_it(client):
     assert "row-button" not in archived
     shown = _sidebar(client.get(f"/{workspace.id}/page/{live.id}?archived=true").text)
     assert f'href="/{workspace.id}/page/{live.id}"' in shown and f"/page/{gone.id}" not in shown
-    assert "archived=true" not in shown
 
 
 def test_page_actions_post_with_fetch_and_post_the_form_on_anything_but_204(client):

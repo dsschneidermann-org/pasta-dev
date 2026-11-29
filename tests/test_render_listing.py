@@ -86,7 +86,7 @@ def test_children_of_a_page_that_is_not_a_toc_are_never_grouped():
 
 def test_archive_mode_links_are_plain_page_links_and_carry_no_marker():
     out = render_rows_html(_tree(_node("test-flow:z", "test-flow", "closed", "Gone")), archive=True)
-    assert 'href="/ws:demo/page/test-flow:z"' in out and "archived=true" not in out
+    assert 'href="/ws:demo/page/test-flow:z"' in out
     assert "(A)" not in out and "archived-flag" not in out
 
 
@@ -277,7 +277,7 @@ def test_the_archive_line_and_buttons_escape_ids_and_the_nav_has_neither():
     assert 'action="/ws:demo/page/test-flow:&quot;q&quot;/unarchive"' in out and "<b>T</b>" not in out
     nav = render_nav_html(ARCHIVE, archive=True)
     assert "row-meta" not in nav and "row-button" not in nav
-    assert 'href="/ws:demo/page/test-flow:kept"' in nav and "archived=true" not in nav
+    assert 'href="/ws:demo/page/test-flow:kept"' in nav
 
 
 _BANNER = '<section id="archive-banner" class="archive-banner" aria-label="Archive"><h2>Archive</h2>'

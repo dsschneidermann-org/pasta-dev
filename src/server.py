@@ -348,7 +348,7 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, markdo
         page_type = get_page_type(page.type)
         if page_type is None:
             raise PastaError(f"Page '{pageId}' has unregistered type '{page.type}'.")
-        # A page view's archive mode is where the page is; an old link's ?archived=true is ignored.
+        # A page view's archive mode is where the page is, whatever its query says.
         page_in_archive = store.in_archive(workspace, page.id)
         nav_tree = store.archive_tree(workspace) if page_in_archive else store.tree(workspace)
         nav = render_nav_html(nav_tree, archive=page_in_archive)
