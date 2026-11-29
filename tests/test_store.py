@@ -1736,6 +1736,85 @@ def test_pinned_child_cannot_be_scheduled_individually(STORE):
         STORE.schedule_page_deletion(workspace.id, child.id)
 
 
+def test_archiving_stamps_the_archive_time_and_restoring_clears_it_and_keep(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    page_id, child_id = result.page.id, result.children[0].id
+    STORE.archive_page(workspace.id, page_id)
+    loaded = STORE.load_workspace(workspace.id)
+    stamp = loaded.pages[page_id].archived_at
+    assert stamp is not None and datetime.fromisoformat(stamp).tzinfo is not None
+    assert loaded.pages[child_id].archived_at == stamp                       # cascaded with the flag
+    STORE.schedule_page_deletion(workspace.id, page_id)                       # already archived: kept
+    assert STORE.load_workspace(workspace.id).pages[page_id].archived_at == stamp
+    STORE.keep_page(workspace.id, page_id)
+    STORE.unarchive_page(workspace.id, page_id)                               # Restore
+    restored = STORE.load_workspace(workspace.id)
+    for restored_id in (page_id, child_id):
+        page = restored.pages[restored_id]
+        assert page.archived is False and page.archived_at is None and page.kept is False
+
+
+def test_keep_sets_keep_and_cancels_a_deletion_on_the_page_and_its_pinned_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    page_id, child_id = result.page.id, result.children[0].id
+    STORE.schedule_page_deletion(workspace.id, page_id)
+    kept = STORE.keep_page(workspace.id, page_id)
+    assert kept.kept is True and kept.delete_scheduled is False and kept.archived is True
+    child = STORE.load_workspace(workspace.id).pages[child_id]
+    assert child.kept is True and child.delete_scheduled is False
+    STORE.unkeep_page(workspace.id, page_id)
+    loaded = STORE.load_workspace(workspace.id)
+    assert loaded.pages[page_id].kept is False and loaded.pages[child_id].kept is False
+    assert loaded.pages[page_id].archived is True and loaded.pages[page_id].delete_scheduled is False
+
+
+def test_keep_refuses_a_live_page_a_pinned_child_and_an_unknown_page(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    for keep in (STORE.keep_page, STORE.unkeep_page):
+        with pytest.raises(IllegalCommandError, match="is not archived; only an archived page can be kept or un-kept"):
+            keep(workspace.id, result.page.id)
+    STORE.archive_page(workspace.id, result.page.id)
+    with pytest.raises(IllegalCommandError, match="pinned auto-created child"):
+        STORE.keep_page(workspace.id, result.children[0].id)
+    with pytest.raises(NotFoundError):
+        STORE.keep_page(workspace.id, "test-fields:missing")
+    assert STORE.load_workspace(workspace.id).pages[result.page.id].kept is False
+
+
+def test_schedule_archive_deletion_sets_only_unkept_archive_roots_and_their_pinned_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    feat = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    kept = STORE.create_page(workspace.id, "test-fields", "Kept").page
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    beneath = STORE.create_page(workspace.id, "test-flow", "Beneath", parent_id=parent.id).page
+    live = STORE.create_page(workspace.id, "test-fields", "Live").page
+    for page in (feat.page, kept, parent):
+        STORE.archive_page(workspace.id, page.id)
+    STORE.keep_page(workspace.id, kept.id)
+    events = len(STORE.read_events(workspace.id))
+    ids = [feat.page.id, kept.id, parent.id, beneath.id, live.id, "test-fields:missing", feat.page.id]
+    assert STORE.schedule_archive_deletion(workspace.id, ids) == [feat.page.id, parent.id]
+    loaded = STORE.load_workspace(workspace.id)
+    assert all(loaded.pages[page_id].delete_scheduled for page_id in (feat.page.id, feat.children[0].id, parent.id))
+    assert not any(loaded.pages[page_id].delete_scheduled for page_id in (kept.id, beneath.id, live.id))
+    assert loaded.pages[live.id].archived is False
+    assert len(STORE.read_events(workspace.id)) == events                    # no logged flag moved
+    assert STORE.schedule_archive_deletion(workspace.id, ids) == []          # already set: nothing to do
+
+
+def test_a_root_set_by_the_whole_archive_delete_waits_out_the_grace_period(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Old").page
+    STORE.archive_page(workspace.id, page.id)
+    STORE.schedule_archive_deletion(workspace.id, [page.id])
+    report = STORE.cleanup_workspace(workspace.id, datetime(2026, 11, 29, 12, 5, tzinfo=timezone.utc))
+    assert report.stamped == 1 and report.pruned == []
+    assert STORE.load_workspace(workspace.id).pages[page.id].expires_at == "2026-12-04T12:00:00+00:00"
+
+
 def test_non_pinned_child_is_still_mutable(STORE):
     workspace = STORE.create_workspace("demo")
     parent_id = STORE.create_page(workspace.id, "test-lifecycle", "Feat").page.id
