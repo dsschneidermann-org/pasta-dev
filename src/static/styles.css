@@ -213,7 +213,7 @@ body.dark {
 .dot-blank { visibility: hidden; }
 
 /* The one top line of the workspace page and the page view. */
-.topline { margin: 0 0 0.5rem; font-size: 1rem; }
+.topline { margin: 0 0 1rem; font-size: 0.95rem; }
 .topline .ac-open { font-size: inherit; }
 .view-switch, .view-switch + .ac-sep { display: none; }
 :root.workspace-views .view-switch, :root.workspace-views .view-switch + .ac-sep { display: inline; }
