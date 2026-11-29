@@ -1,15 +1,13 @@
 """Unit tests for the web UI's workspace listings (src.render_listing): the rows, the nav and the board."""
 
 import copy
+import re
 
 from src.render_listing import render_board_html, render_nav_html, render_rows_html
 
 
-def _node(id, type, status, title=None, children=(), archived=False):
-    node = {"id": id, "title": title or id, "type": type, "status": status, "children": list(children)}
-    if archived:
-        node["archived"] = True
-    return node
+def _node(id, type, status, title=None, children=()):
+    return {"id": id, "title": title or id, "type": type, "status": status, "children": list(children)}
 
 
 def _tree(*nodes):
@@ -53,16 +51,21 @@ def test_an_empty_category_has_no_group():
     assert out.count("<details") == 1 and 'id="rows-group-toc:f-progress"' in out
 
 
-def test_a_row_is_one_link_of_status_chip_type_tag_and_title():
-    assert ('<li class="row" data-category="progress"><a class="row-link" href="/ws:demo/page/test-flow:o">'
+_ARCHIVE_O = ('<div class="row-actions"><form class="row-action" method="post" action="/ws:demo/page/test-flow:o/archive">'
+              '<button type="submit" class="row-button row-button-archive">Archive</button></form></div>')
+
+
+def test_a_row_is_a_line_of_its_link_then_its_archive_button():
+    assert ('<li class="row" data-category="progress"><div class="row-line">'
+            '<a class="row-link" href="/ws:demo/page/test-flow:o">'
             '<span class="tag-status" data-category="progress">open</span><span class="tag-type">test-flow</span>'
-            '<span class="row-title">Open one</span></a></li>') in render_rows_html(WORK)
+            f'<span class="row-title">Open one</span></a>{_ARCHIVE_O}</div></li>') in render_rows_html(WORK)
 
 
-def test_a_toc_row_has_a_blank_status_slot_and_no_category():
-    assert ('<li class="row row-toc"><a class="row-link" href="/ws:demo/page/toc:f">'
+def test_a_toc_row_has_a_blank_status_slot_no_category_and_no_button():
+    assert ('<li class="row row-toc"><div class="row-line"><a class="row-link" href="/ws:demo/page/toc:f">'
             '<span class="tag-status tag-blank" aria-hidden="true"></span><span class="tag-type">toc</span>'
-            '<span class="row-title">Features</span></a>') in render_rows_html(WORK)
+            '<span class="row-title">Features</span></a></div>') in render_rows_html(WORK)
 
 
 def test_rows_list_a_reference_toc_s_children_in_stored_order_ungrouped():
@@ -78,14 +81,13 @@ def test_children_of_a_page_that_is_not_a_toc_are_never_grouped():
         _node("test-flow:d", "test-flow", "draft", "Draft child")])))
     assert "<details" not in out
     assert out.index("Closed child") < out.index("Draft child")
-    assert '<span class="row-title">Parent</span></a><ul class="rows">' in out
+    assert re.search(r'<span class="row-title">Parent</span></a><div class="row-actions">.*?</div></div><ul class="rows">', out)
 
 
-def test_rows_flag_an_archived_page_and_keep_the_archived_view():
-    out = render_rows_html(_tree(_node("test-flow:z", "test-flow", "closed", "Gone", archived=True)),
-                           show_archived=True)
+def test_archive_mode_links_keep_the_archive_view_and_carry_no_marker():
+    out = render_rows_html(_tree(_node("test-flow:z", "test-flow", "closed", "Gone")), archive=True)
     assert 'href="/ws:demo/page/test-flow:z?archived=true"' in out
-    assert '<span class="row-title"><strong class="archived-flag">(A)</strong> Gone</span>' in out
+    assert "(A)" not in out and "archived-flag" not in out
 
 
 def test_rows_escape_titles_and_ids():
@@ -148,9 +150,11 @@ def test_a_card_carries_the_chip_the_full_title_and_its_descendant_count():
     assert ('<li class="card" data-category="progress"><p class="card-meta"><span class="tag-type">test-flow</span> '
             '<span class="tag-status" data-category="progress">open</span></p>'
             '<h4 class="card-title" title="Parent"><a href="/ws:demo/page/test-flow:p">Parent</a></h4>'
-            '<span class="card-below">2 pages beneath</span></li>') in out
+            '<span class="card-below">2 pages beneath</span><div class="card-actions"><form class="row-action" '
+            'method="post" action="/ws:demo/page/test-flow:p/archive"><button type="submit" '
+            'class="row-button row-button-archive">Archive</button></form></div></li>') in out
     assert '<span class="card-below">1 page beneath</span>' in out
-    assert '<a href="/ws:demo/page/test-flow:r">Leaf</a></h4></li>' in out
+    assert '<a href="/ws:demo/page/test-flow:r">Leaf</a></h4><div class="card-actions">' in out
     assert 'title="A"' not in out                          # nested pages are counted, not carded
 
 
@@ -175,11 +179,29 @@ def test_a_top_level_page_that_is_no_toc_gets_a_board_of_its_own():
     assert out.count('<li class="card"') == 1
 
 
-def test_the_board_escapes_titles_and_keeps_the_archived_view():
+def test_the_board_escapes_titles_and_keeps_the_archive_view():
     out = render_board_html(_tree(_node("toc:f", "toc", "active", "F", [
-        _node("test-flow:z", "test-flow", "closed", "<i>x</i>", archived=True)])), show_archived=True)
-    assert ('<h4 class="card-title" title="&lt;i&gt;x&lt;/i&gt;"><strong class="archived-flag">(A)</strong> '
+        _node("test-flow:z", "test-flow", "closed", "<i>x</i>")])), archive=True)
+    assert ('<h4 class="card-title" title="&lt;i&gt;x&lt;/i&gt;">'
             '<a href="/ws:demo/page/test-flow:z?archived=true">&lt;i&gt;x&lt;/i&gt;</a></h4>') in out
+
+
+def test_live_rows_and_cards_offer_archive_except_on_tocs_and_pinned_children():
+    tree = _tree(_node("toc:f", "toc", "active", "Features", [
+        _node("test-lifecycle:l", "test-lifecycle", "draft", "Feat", [
+            _node("test-child:c", "test-child", "draft", "Pinned"),
+            _node("test-flow:n", "test-flow", "draft", "Not pinned")]),
+        _node("test-flow:o", "test-flow", "open", "Open one")]))
+    rows, board = render_rows_html(tree), render_board_html(tree)
+    for out in (rows, board):
+        assert 'action="/ws:demo/page/test-lifecycle:l/archive"' in out
+        assert 'action="/ws:demo/page/test-flow:o/archive"' in out
+        assert 'action="/ws:demo/page/toc:f/archive"' not in out
+        assert 'action="/ws:demo/page/test-child:c/archive"' not in out
+        assert "Restore" not in out and "Keep" not in out
+    assert 'action="/ws:demo/page/test-flow:n/archive"' in rows       # nested rows get one too
+    assert '<div class="card-actions"><form class="row-action" method="post" action="/ws:demo/page/test-flow:o/archive">' in board
+    assert "row-button" not in render_nav_html(tree) and "row-line" not in render_nav_html(tree)
 
 
 def test_an_empty_workspace_has_no_board():
