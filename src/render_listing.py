@@ -87,6 +87,29 @@ def _actions(workspace_id: str, node: dict[str, Any], parent: dict[str, Any] | N
     return f'<div class="{"card-actions" if card else "row-actions"}">{"".join(buttons)}</div>'
 
 
+def _line(node: dict[str, Any], card: bool) -> str:
+    """The one line under an archive root's title: "archived" and its date, then what is set for it.
+    A deletion wins over Keep, since it is what the sweep will do; a card says it short. Nothing for
+    any node that is not an archive root."""
+    state = node.get("archive")
+    if state is None:
+        return ""
+    when = f"archived {_escape(state['archivedAt'][:10])}" if state["archivedAt"] else "archived"
+    if state["deleteScheduled"]:
+        if card:
+            text = " · set to delete"
+        elif state["expiresAt"]:
+            text = f" · set to delete, goes after {_escape(state['expiresAt'][:16].replace('T', ' '))} UTC"
+        else:
+            text = " · set to delete, goes about five days after the next hourly sweep"
+        what = f'<span class="meta-delete">{text}</span>'
+    elif state["kept"]:
+        what = f'<span class="meta-keep">{" · set to keep" if card else " · set to keep in archive"}</span>'
+    else:
+        what = ""
+    return f'<p class="row-meta">{when}{what}</p>'
+
+
 def _tree_html(tree: dict[str, Any], archive: bool, compact: bool) -> str:
     """The rows walk, in full for the workspace page or compact for the nav."""
     workspace_id = str(tree.get("workspaceId"))
@@ -105,7 +128,7 @@ def _tree_html(tree: dict[str, Any], archive: bool, compact: bool) -> str:
 
     def group(toc: dict[str, Any], category: str, members: list[dict[str, Any]]) -> str:
         prefix = "nav-group" if compact else "rows-group"
-        opened = "" if category == ENDED else " open"
+        opened = "" if category == ENDED and not archive else " open"
         return (f'<details class="group" id="{prefix}-{_escape(toc["id"])}-{category}" '
                 f'data-category="{category}" data-morph-keep="open"{opened}><summary>'
                 f'<span class="dot" data-category="{category}" aria-hidden="true"></span>'
@@ -124,7 +147,7 @@ def _tree_html(tree: dict[str, Any], archive: bool, compact: bool) -> str:
             head = link(node)
         else:
             head = (f'<div class="row-line">{link(node)}{_actions(workspace_id, node, parent, archive, card=False)}'
-                    "</div>")
+                    f"</div>{_line(node, card=False)}")
         if _is_toc(node):
             return f'<li class="row row-toc">{head}{below}</li>'
         return f'<li class="row" data-category="{_category(node)}">{head}{below}</li>'
@@ -137,9 +160,10 @@ def _tree_html(tree: dict[str, Any], archive: bool, compact: bool) -> str:
 
 
 def render_rows_html(tree: dict[str, Any], archive: bool = False) -> str:
-    """The workspace page's rows view: each page a row of its status chip, type tag and title, the
-    whole row its link, with a work toc's children grouped under To do, In progress and Ended, Ended
-    collapsed."""
+    """The workspace page's rows view: each page a row of its status chip, type tag and title as one
+    link, then its buttons, with a work toc's children grouped under To do, In progress and Ended,
+    Ended collapsed. In the archive every group is open and each archive root has its line under
+    the title."""
     if not tree.get("nodes"):
         return _NO_PAGES
     return _tree_html(tree, archive, compact=False)
@@ -170,7 +194,7 @@ def _card(workspace_id: str, node: dict[str, Any], parent: dict[str, Any] | None
             f'<p class="card-meta">{type_status_html(node["type"], node["status"], category)}</p>'
             f'<h4 class="card-title" title="{title}">'
             f'<a href="{_href(workspace_id, node, archive)}">{title}</a></h4>{below}'
-            f'{_actions(workspace_id, node, parent, archive, card=True)}</li>')
+            f'{_line(node, card=True)}{_actions(workspace_id, node, parent, archive, card=True)}</li>')
 
 
 def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any]],

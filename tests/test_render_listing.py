@@ -206,3 +206,75 @@ def test_live_rows_and_cards_offer_archive_except_on_tocs_and_pinned_children():
 
 def test_an_empty_workspace_has_no_board():
     assert render_board_html(_tree()) == '<p class="empty">No pages.</p>'
+
+
+def _root(id, title=None, children=(), *, archived_at="2026-11-25T09:14:03.120000+00:00", scheduled=False,
+          expires=None, kept=False, pinned=False):
+    node = _node(id, "test-flow", "closed", title, children)
+    node["archive"] = {"archivedAt": archived_at, "deleteScheduled": scheduled, "expiresAt": expires,
+                       "kept": kept, "pinned": pinned}
+    return node
+
+
+ARCHIVE = _tree(_node("toc:f", "toc", "active", "Features", [
+    _root("test-flow:set", "Set one", [_node("test-flow:beneath", "test-flow", "closed", "Beneath")],
+          scheduled=True, expires="2026-12-04T12:00:00+00:00"),
+    _root("test-flow:due", "Due one", scheduled=True),
+    _root("test-flow:kept", "Kept one", kept=True),
+    _root("test-flow:plain", "Plain one", archived_at=None),
+]))
+
+
+def test_archive_rows_carry_one_line_under_the_title_saying_when_and_what_is_set():
+    out = render_rows_html(ARCHIVE, archive=True)
+    assert ('</div><p class="row-meta">archived 2026-11-25<span class="meta-delete"> · set to delete, '
+            'goes after 2026-12-04 12:00 UTC</span></p><ul class="rows">') in out
+    assert ('<p class="row-meta">archived 2026-11-25<span class="meta-delete"> · set to delete, goes about '
+            'five days after the next hourly sweep</span></p>') in out
+    assert '<p class="row-meta">archived 2026-11-25<span class="meta-keep"> · set to keep in archive</span></p>' in out
+    assert '<p class="row-meta">archived</p>' in out
+    assert out.count('class="row-meta"') == 4                       # roots only, not the page beneath
+
+
+def test_archive_cards_carry_the_short_line():
+    out = render_board_html(ARCHIVE, archive=True)
+    assert '<p class="row-meta">archived 2026-11-25<span class="meta-delete"> · set to delete</span></p>' in out
+    assert '<p class="row-meta">archived 2026-11-25<span class="meta-keep"> · set to keep</span></p>' in out
+    assert "goes after" not in out and "in archive" not in out
+
+
+def test_archive_roots_get_restore_then_keep_in_rows_and_keep_then_restore_on_cards():
+    rows, board = render_rows_html(ARCHIVE, archive=True), render_board_html(ARCHIVE, archive=True)
+    restore = ('<form class="row-action" method="post" action="/ws:demo/page/test-flow:kept/unarchive">'
+               '<button type="submit" class="row-button row-button-restore">Restore</button></form>')
+    keep_on = ('<form class="row-action" method="post" action="/ws:demo/page/test-flow:kept/unkeep">'
+               '<button type="submit" class="row-button row-button-keep" aria-pressed="true">Keep</button></form>')
+    assert f'<div class="row-actions">{restore}{keep_on}</div>' in rows
+    assert f'<div class="card-actions">{keep_on}{restore}</div>' in board
+    assert ('action="/ws:demo/page/test-flow:plain/keep"><button type="submit" class="row-button row-button-keep" '
+            'aria-pressed="false">Keep</button>') in rows
+    for out in (rows, board):
+        assert "test-flow:beneath/unarchive" not in out and "toc:f/unarchive" not in out
+        assert '/archive"' not in out                                  # no Archive button in the archive
+
+
+def test_a_root_both_kept_and_set_to_delete_reads_set_to_delete_and_offers_keep():
+    out = render_rows_html(_tree(_root("test-flow:both", scheduled=True, kept=True)), archive=True)
+    assert "set to delete" in out and "set to keep" not in out
+    assert ('action="/ws:demo/page/test-flow:both/keep"><button type="submit" class="row-button row-button-keep" '
+            'aria-pressed="false">Keep</button>') in out
+
+
+def test_a_pinned_root_gets_no_buttons_and_archive_mode_opens_every_group():
+    out = render_rows_html(_tree(_node("toc:f", "toc", "active", "F", [_root("test-flow:p", pinned=True)])),
+                           archive=True)
+    assert "row-button" not in out and '<p class="row-meta">archived 2026-11-25</p>' in out
+    assert 'id="rows-group-toc:f-ended" data-category="ended" data-morph-keep="open" open>' in out
+
+
+def test_the_archive_line_and_buttons_escape_ids_and_the_nav_has_neither():
+    out = render_rows_html(_tree(_root('test-flow:"q"', "<b>T</b>")), archive=True)
+    assert 'action="/ws:demo/page/test-flow:&quot;q&quot;/unarchive"' in out and "<b>T</b>" not in out
+    nav = render_nav_html(ARCHIVE, archive=True)
+    assert "row-meta" not in nav and "row-button" not in nav
+    assert 'href="/ws:demo/page/test-flow:kept?archived=true"' in nav
