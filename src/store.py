@@ -119,8 +119,8 @@ def workspace_guidance_overview(declared: dict[str, WorkspaceGuidanceSpec],
 @dataclass
 class CreatePageResult:
     page: Page
-    workspace: Workspace                                 # the workspace as this write saved it
     children: list[Page] = field(default_factory=list)   # auto-created pinned children, if any
+    workspace: Workspace = field(kw_only=True)           # the workspace as this write saved it
 
 
 @dataclass
@@ -428,7 +428,7 @@ class Store:
             # Some types (feature-brief) create pinned children in the same commit.
             children = self._create_auto_children(workspace, page, page_type)
             self._touch_and_save(workspace, before)
-            return CreatePageResult(page=page, workspace=workspace, children=children)
+            return CreatePageResult(page=page, children=children, workspace=workspace)
 
     def mutate_page_batch(
         self, workspace_id: str, page_id: str, batch: list[dict[str, Any]]
