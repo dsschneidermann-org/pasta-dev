@@ -289,6 +289,8 @@ body.dark {
 .board-reference .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
 .board-reference .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
 @media (max-width: 600px) {
+    .board { grid-template-columns: 1fr; }
+    .board-reference .cards { grid-template-columns: 1fr; }
     .card[data-category="ended"] .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
 }
 
