@@ -22,7 +22,6 @@ def _escape(value: Any) -> str:
 
 
 def _href(workspace_id: str, node: dict[str, Any]) -> str:
-    # A page view takes its mode from where the page is, so a page link carries no view of its own.
     return f"/{_escape(workspace_id)}/page/{_escape(node['id'])}"
 
 

@@ -37,11 +37,10 @@ class Page:
     # indefinitely.
     delete_scheduled: bool = False
     # UTC ISO-8601 instant this page was last archived, or None: stamped when the archived flag
-    # flips on and cleared when it flips off. Written only by the store; a page archived before the
-    # field existed carries None.
+    # flips on and cleared when it flips off. A page archived before the field existed carries None.
     archived_at: str | None = None
-    # Keep in archive: the person wants this archived page left out of Set whole archive to delete.
-    # Setting it also calls off a scheduled deletion, and Restore clears it. Written only by the store.
+    # Keep in archive: the user wants this archived page left out of Set whole archive to delete.
+    # Setting it also calls off a scheduled deletion, and Restore clears it.
     kept: bool = False
     # A short optimistic-concurrency stamp on the lifecycle status: created with the page and
     # regenerated on every status transition. Written only by the store, never by a page-type
