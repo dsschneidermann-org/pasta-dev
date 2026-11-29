@@ -11,6 +11,8 @@ production types are documentable - a fixture has no doc to link to.
 import html
 import json
 import re
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -52,6 +54,81 @@ def test_tree_route_links_pages_workspace_scoped(client):
     assert f"/{workspace.id}/page/{page.id}" in response.text   # workspace-scoped /page link
 
 
+def _topline(page_html: str) -> str:
+    start = page_html.index('<nav id="topline" class="topline" aria-label="Views">')
+    return page_html[start:page_html.index("</nav>", start)]
+
+
+def _in_order(text: str, *marks: str) -> bool:
+    positions = [text.index(mark) for mark in marks]
+    return positions == sorted(positions)
+
+
+def _rows_view(page_html: str) -> str:
+    return page_html[page_html.index('<div id="workspace-rows" class="workspace-view">'):
+                     page_html.index('<div id="workspace-board"')]
+
+
+def test_the_workspace_page_opens_with_the_one_top_line_and_its_view_switch_first(client):
+    workspace = server.STORE.create_workspace("demo")
+    text = client.get(f"/{workspace.id}").text
+    line = _topline(text)
+    assert _in_order(line, 'id="view-switch"', ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+                     'id="ac-open"')
+    assert ">Show board</span>" in line and ">Show rows</span>" in line
+    assert 'id="markdown-switch"' not in line
+    assert text.index("<hr />") < text.index('<nav id="topline"') < text.index('<section id="activity"')
+
+
+def test_the_workspace_page_sends_both_views_and_the_view_script(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-flow", "Flow page").page
+    text = client.get(f"/{workspace.id}").text
+    board = text[text.index('<div id="workspace-board" class="workspace-view">'):]
+    assert '<div class="row-tree">' in _rows_view(text)
+    assert f'href="/{workspace.id}/page/{page.id}"' in _rows_view(text)
+    assert '<section class="toc-board">' in board and '<li class="card" data-category="todo">' in board
+    assert "function initWorkspaceView()" in text
+
+
+def test_the_workspace_rows_group_a_toc_and_leave_the_stored_order_alone(client, production_mode):
+    workspace = server.STORE.create_workspace("demo")
+    toc = server.STORE.create_page(workspace.id, "toc", "Features").page
+    closed = server.STORE.create_page(workspace.id, "simple-change", "Closed one", toc.id).page
+    server.STORE.set_page_status(workspace.id, closed.id, "closed")
+    draft = server.STORE.create_page(workspace.id, "simple-change", "Draft one", toc.id).page
+    before = server.STORE.tree(workspace.id)
+    # The activity above the views names the same pages, so the order is read inside the rows view.
+    rows = _rows_view(client.get(f"/{workspace.id}").text)
+    assert f'id="rows-group-{toc.id}-todo" data-category="todo" data-morph-keep="open" open>' in rows
+    assert f'id="rows-group-{toc.id}-ended" data-category="ended" data-morph-keep="open">' in rows
+    assert rows.index("Draft one") < rows.index("Closed one")
+    assert server.STORE.tree(workspace.id) == before
+    assert [child["id"] for child in before["nodes"][0]["children"]] == [closed.id, draft.id]
+
+
+def test_the_page_view_opens_with_the_same_top_line_without_a_view_switch(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "P").page
+    text = client.get(f"/{workspace.id}/page/{page.id}").text
+    assert _in_order(_topline(text), ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+                     'id="markdown-switch"', 'id="ac-open"')
+    assert 'id="view-switch"' not in text
+    assert text.index('<nav id="topline"') < text.index('<div id="layout">')
+    sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
+    assert "archived</a>" not in sidebar
+
+
+def test_the_page_view_nav_shows_a_dot_and_the_title_with_type_and_status_in_its_tooltip(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-flow", "Flow page").page
+    text = client.get(f"/{workspace.id}/page/{page.id}").text
+    sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
+    assert '<div class="row-tree compact">' in sidebar
+    assert f'href="/{workspace.id}/page/{page.id}" title="test-flow · draft"' in sidebar
+    assert '<span class="dot" data-category="todo" aria-hidden="true"></span>' in sidebar
+
+
 def test_page_view_renders_body_and_sidebar(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
@@ -71,7 +148,7 @@ def test_sidebar_workspace_link_keeps_the_archived_view(client):
     part = workspace.id.removeprefix("ws:")
     workspace_link = '<a href="/{}"><strong>Workspace</strong></a>'
     shown = client.get(f"/ws:{part}/page/{page.id}?archived=true").text
-    assert f'<a href="/{workspace.id}/page/{page.id}?archived=true">' in shown   # tree links keep it
+    assert f'href="/{workspace.id}/page/{page.id}?archived=true"' in shown   # tree links keep it
     assert workspace_link.format(f"{workspace.id}?archived=true") in shown
     hidden = client.get(f"/ws:{part}/page/{page.id}").text
     assert workspace_link.format(workspace.id) in hidden
@@ -327,6 +404,73 @@ def test_the_view_toggle_state_is_kept_out_of_the_morph(client):
     assert 'modelView.getAttribute("src") !== modelView.dataset.src' in text
 
 
+_NODE = shutil.which("node")
+
+
+def _run_workspace_view(stored=None, storage_throws=False, clicks=0):
+    """Run _workspace_view.js under node against a stub root element and localStorage, click its switch
+    `clicks` times, and return the root's classes and the stored view."""
+    script = (Path(server.__file__).parent / "templates" / "_workspace_view.js").read_text(encoding="utf-8")
+    harness = f"""
+const classes = new Set();
+const root = {{classList: {{add: c => classes.add(c), contains: c => classes.has(c),
+                            toggle: (c, on) => on ? classes.add(c) : classes.delete(c)}}}};
+const listeners = [];
+const store = {{}};
+const stored = {json.dumps(stored)};
+if (stored !== null) store["workspace-view"] = stored;
+const storage = {json.dumps(storage_throws)}
+  ? {{getItem() {{ throw new Error("blocked"); }}, setItem() {{ throw new Error("blocked"); }}}}
+  : {{getItem: key => (key in store ? store[key] : null), setItem: (key, value) => {{ store[key] = String(value); }}}};
+// Defined rather than assigned, since a node with web storage enabled has a localStorage of its own.
+for (const [name, value] of Object.entries({{window: {{}}, Element: class {{}}, localStorage: storage,
+    document: {{documentElement: root, addEventListener: (type, listener) => listeners.push(listener)}}}})) {{
+  Object.defineProperty(globalThis, name, {{value, configurable: true, writable: true}});
+}}
+{script}
+const link = new Element();
+link.closest = selector => (selector === "#view-switch" ? link : null);
+for (let i = 0; i < {clicks}; i++) listeners.forEach(listener => listener({{target: link, preventDefault() {{}}}}));
+console.log(JSON.stringify({{classes: [...classes].sort(), stored: store["workspace-view"] ?? null}}));
+"""
+    # Fed on stdin rather than as an -e argument, which would depend on the command line's quoting.
+    result = subprocess.run([_NODE, "-"], input=harness, capture_output=True, text=True, encoding="utf-8",
+                            check=True)
+    return json.loads(result.stdout)
+
+
+needs_node = pytest.mark.skipif(_NODE is None, reason="node is not installed")
+
+
+@needs_node
+def test_the_workspace_view_shows_rows_with_no_stored_choice():
+    assert _run_workspace_view() == {"classes": ["workspace-views"], "stored": None}
+
+
+@needs_node
+def test_the_workspace_view_restores_a_stored_board():
+    assert _run_workspace_view("board")["classes"] == ["workspace-view-board", "workspace-views"]
+
+
+@needs_node
+def test_the_workspace_view_shows_rows_for_any_other_stored_value():
+    assert _run_workspace_view("cards")["classes"] == ["workspace-views"]
+
+
+@needs_node
+def test_the_workspace_view_switch_flips_the_view_and_remembers_it():
+    assert _run_workspace_view(clicks=1) == {"classes": ["workspace-view-board", "workspace-views"],
+                                             "stored": "board"}
+    assert _run_workspace_view(clicks=2) == {"classes": ["workspace-views"], "stored": "rows"}
+
+
+@needs_node
+def test_the_workspace_view_works_without_storage():
+    assert _run_workspace_view(storage_throws=True) == {"classes": ["workspace-views"], "stored": None}
+    assert _run_workspace_view(storage_throws=True, clicks=1)["classes"] == ["workspace-view-board",
+                                                                             "workspace-views"]
+
+
 def _shipped_feature_log(workspace_id: str) -> None:
     page_id = "feature-brief:mrw7chrt-def44a"
     server.STORE.events_path(workspace_id).write_text(to_jsonl([
@@ -517,6 +661,44 @@ def test_activity_colours_are_theme_tokens_defined_for_both_themes():
     assert not re.search(r"#[0-9a-fA-F]{3,6}\b", section)
 
 
+def _styles() -> str:
+    return (Path(server.__file__).parent / "static" / "styles.css").read_text(encoding="utf-8")
+
+
+def _theme_block(css: str, theme: str) -> str:
+    block = css[css.index(f"body.{theme} {{"):]
+    return block[:block.index("}")]
+
+
+def test_the_status_tokens_are_defined_for_both_themes():
+    css = _styles()
+    for theme in ("light", "dark"):
+        block = _theme_block(css, theme)
+        assert all(f"--status-{category}:" in block for category in ("todo", "progress", "ended"))
+
+
+def test_the_listing_styles_take_every_colour_from_a_theme_token(client):
+    css = _styles()
+    section = re.sub(r"/\*.*?\*/", "", css[css.index("/* Status categories"):], flags=re.S)
+    values = re.findall(r"(?:^|[;{\s])(?:color|background|border(?:-left)?|outline)\s*:\s*([^;}]+)", section)
+    assert values and all("var(--" in value or value.strip() in ("none", "transparent", "inherit", "0")
+                          for value in values)
+    names = {name for value in values for name in re.findall(r"var\((--[a-z-]+)", value)}
+    declared = {"--category"} | {name for theme in ("light", "dark")
+                                 for name in re.findall(r"(--[a-z-]+):", _theme_block(css, theme))}
+    for theme in ("light", "dark"):
+        sheet = client.get(f"/static/water.css/{theme}.min.css").text
+        assert all(name in declared or f"{name}:" in sheet for name in names)
+
+
+def test_without_the_script_the_rows_show_and_the_view_switch_hides():
+    css = _styles()
+    assert "#workspace-board { display: none; }" in css
+    assert ".view-switch, .view-switch + .ac-sep { display: none; }" in css
+    assert ":root.workspace-view-board #workspace-board { display: block; }" in css
+    assert ":root.workspace-view-board #workspace-rows { display: none; }" in css
+
+
 def _activity_section(html: str) -> str:
     return html[html.index('<section id="activity"'):html.index("</section>")]
 
@@ -651,7 +833,7 @@ def test_page_view_renders_the_structured_body(client):
     assert "<dt>note</dt><dd><p>a note</p></dd>" in response.text
     assert '<nav class="page-contents"' in response.text
     assert "The body." in response.text                 # the prose field still reaches the page
-    assert 'id="sidebar"' in response.text              # the Markdown-rendered nav is untouched
+    assert 'id="sidebar"' in response.text              # the nav sidebar layout
 
 
 # --- Raw Markdown view (?markdown=true) ------------------------------------------
@@ -716,7 +898,9 @@ def test_the_page_view_links_to_its_raw_markdown_before_the_activity(client):
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
     text = client.get(path).text
     assert f'<a id="markdown-switch" href="{path}?markdown=true">Raw markdown</a>' in text
-    assert text.index('id="markdown-switch"') < text.index('class="ac-sep"') < text.index('id="ac-open"')
+    line = _topline(text)
+    switch = line.index('id="markdown-switch"')
+    assert switch < line.index('class="ac-sep"', switch) < line.index('id="ac-open"')
 
 
 def test_the_raw_markdown_link_keeps_the_archived_view(client):
@@ -1010,7 +1194,7 @@ def test_timeline_of_an_unknown_workspace_is_an_error_page(client):
 def test_workspace_tree_links_to_its_guidance_next_to_the_timeline(client):
     workspace = server.STORE.create_workspace("demo")
     response = client.get(f"/{workspace.id}")
-    assert re.search(rf'href="/{workspace.id}/timeline">Timeline</a>\s*·\s*'
+    assert re.search(rf'href="/{workspace.id}/timeline">Timeline</a>\s*<span class="ac-sep">·</span>\s*'
                      rf'<a href="/{workspace.id}/guidance">Guidance</a>', response.text)
 
 

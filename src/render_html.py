@@ -21,8 +21,9 @@ from .model import Page
 from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR
 from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields, title_element_field
 from .pagetypes.core.pagetype import PageType
-from .pagetypes._registry import is_auto_child_type
+from .pagetypes._registry import get_page_type, is_auto_child_type
 from .render import WEB_ONLY_NOTE, MarkdownPart, RefContext, checkbox_state, render_blocks
+from .status_category import category_of
 
 # The one Markdown-to-HTML engine, defined here because this is where HTML is produced.
 md2html = Wenmode(github())
@@ -60,6 +61,22 @@ def _url_link(value: str) -> str:
     the emitted HTML; the new tab carries no opener reference back to this page."""
     escaped = _escape(value)
     return f'<a href="{escaped}" target="_blank" rel="noopener noreferrer">{escaped}</a>'
+
+
+def type_tag_html(page_type: str) -> str:
+    """A page's type, as the muted tag that leads its chip."""
+    return f'<span class="tag-type">{_escape(page_type)}</span>'
+
+
+def status_chip_html(status: str, category: str) -> str:
+    """A page's status, as a chip coloured by its status category."""
+    return f'<span class="tag-status" data-category="{_escape(category)}">{_escape(status)}</span>'
+
+
+def type_status_html(page_type: str, status: str, category: str) -> str:
+    """The one styling of a page's type and status on every web view: its type tag, then its status
+    chip."""
+    return f"{type_tag_html(page_type)} {status_chip_html(status, category)}"
 
 
 @dataclass(frozen=True)
@@ -224,11 +241,11 @@ def _page_link(page_id: str, ref_context: RefContext | None) -> str | None:
         return None
     flag = ('<strong class="archived-flag">(A)</strong> '
             if page_id in ref_context.archived_ids else "")
+    type_tag, status = ref_context.types[page_id], ref_context.statuses[page_id]
     return (f"{flag}" +
             f'<a href="{_page_href(page_id, ref_context)}">' +
-            f"{_escape(ref_context.titles[page_id])}</a>" +
-            f' <span class="link-type">{_escape(ref_context.types[page_id])}&nbsp;·</span>' +
-            f' <span class="link-status">{_escape(ref_context.statuses[page_id])}</span>')
+            f"{_escape(ref_context.titles[page_id])}</a> " +
+            type_status_html(type_tag, status, category_of(get_page_type(type_tag), status)))
 
 
 def _link_html(page_id: str, ref_context: RefContext | None,
@@ -325,9 +342,10 @@ def render_page_html(page: Page, page_type: PageType,
     if page.status_revision_token is not None:
         revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
                     f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
+    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
+    chip = status_chip_html(page.status, category_of(page_type, page.status))
     head = (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
-            f'<p class="page-meta"><span class="page-type">{_escape(page.type)}&nbsp;·&nbsp;</span>'
-            f'<span class="page-status">{_escape(page.status)}</span>{revision}</p></header>')
+            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
     if page_type.tag == "toc":
         return (f'<article class="pasta-page">{head}'
                 f"{_children_html(page, ref_context, listing=True)}</article>")
