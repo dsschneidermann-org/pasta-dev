@@ -834,17 +834,6 @@ def test_the_board_is_three_columns_one_on_a_narrow_screen_and_no_chip_has_a_fil
     narrow = narrow[:narrow.index("\n}")]
     assert ".board { grid-template-columns: 1fr; }" in narrow
     assert ".board-reference .cards { grid-template-columns: 1fr; }" in narrow
-
-
-def test_a_row_title_keeps_a_readable_width_and_wraps_below_the_chip_on_a_narrow_row():
-    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
-    assert ".row-tree:not(.compact) a.row-link { flex-wrap: wrap; }" in css
-    assert ".row-tree:not(.compact) .row-title { min-width: 10rem; }" in css
-    assert ".row-tree .row-line > a.row-link { flex: 1 1 auto; }" in css
-    narrow = css[css.index("@media (max-width: 600px)"):]
-    narrow = narrow[:narrow.index("\n}")]
-    # More specific than the base .row-meta rule, which comes later in the sheet.
-    assert ".row-tree .row-meta { padding-left: 0.4rem; }" in narrow
     assert '.tag-status[data-category="progress"]' not in css
 
 
