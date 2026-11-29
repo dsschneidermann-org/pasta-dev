@@ -256,7 +256,7 @@ body.dark {
 .toc-board-title a { color: var(--text-bright); }
 .board-summary { font-size: 0.8rem; font-weight: normal; color: var(--text-muted); }
 .board-count[data-category]::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em;
-    margin-right: 0.3em; border-radius: 50%; background: var(--category); }
+    margin-right: 0.3em; margin-bottom: 0.1em; border-radius: 50%; background: var(--category); }
 .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.8rem;
     align-items: start; }
 .board-col-title { margin: 0 0 0.5rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em;
