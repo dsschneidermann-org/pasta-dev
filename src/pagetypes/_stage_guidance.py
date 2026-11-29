@@ -192,6 +192,11 @@ Shipping is a human gate: drive up to it and stop. If anything turns up outstand
 use requestChanges to go back to building rather than leave a known gap at the gate.
 """
 
+FEATURE_BRIEF_SHIPPED = """
+shipped - the work is signed off and merged, so do now what review and done left for
+ship: record the final commits and reconcile the documentation pages the brief named.
+"""
+
 # --- epic --------------------------------------------------------------------
 DECOMPOSITION = """
 decomposition - the grounded base is recorded, and the epic is now split into the pages
@@ -409,6 +414,13 @@ Nothing is built here and no commit is recorded: close records it. Closing is a 
 gate, and closing is where the work is actually merged - drive up to that gate and
 stop. If anything turns up outstanding, use requestChanges to go back to open rather
 than leave a known gap at the gate.
+"""
+
+CLOSED = """
+closed - the work is closed, and nothing on this page named the documentation it made
+stale. Search the workspace for the architecture pages, documents and decision records
+that describe what the work touched, and update each one it made stale. If it closed
+without a commit, there is nothing to do.
 """
 
 # --- simple-change -----------------------------------------------------------
