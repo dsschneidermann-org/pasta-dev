@@ -32,6 +32,9 @@ body.light {
   --status-todo: #5f6b7a;
   --status-progress: #b45309;
   --status-ended: #15803d;
+  --archive-tint: #f3ecdc;
+  --archive-accent: #8a5a00;
+  --text-on-archive-accent: #fff;
 }
 body.dark {
   --text-error: #cf6679;
@@ -44,6 +47,9 @@ body.dark {
   --status-todo: #9aa7b6;
   --status-progress: #f0a43a;
   --status-ended: #4ec27a;
+  --archive-tint: #2b2518;
+  --archive-accent: #e0b050;
+  --text-on-archive-accent: #000;
 }
 
 /* Floating back-to-top link in the page shell, on every view. */
@@ -235,8 +241,9 @@ body.dark {
 .row-tree .row-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .row-tree:not(.compact) .tag-status { flex: 0 0 6.2rem; text-align: center; box-sizing: border-box; }
 .row-tree:not(.compact) .tag-type { flex: 0 0 8.5rem; }
-.row-tree .row-toc > a .row-title { font-weight: 700; }
-.row-tree .row[data-category="ended"] > a .row-title { color: var(--text-muted); }
+.row-tree .row-toc > a .row-title, .row-tree .row-toc > .row-line > a .row-title { font-weight: 700; }
+.row-tree .row[data-category="ended"] > a .row-title,
+.row-tree .row[data-category="ended"] > .row-line > a .row-title { color: var(--text-muted); }
 .row-tree details.group { margin-top: 0.2rem; margin-bottom: 0.2rem; padding: 0; border: 0;
     border-radius: 0; background: none; overflow: visible; }
 .row-tree details.group > summary { display: flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.2rem;
@@ -286,3 +293,45 @@ body.dark {
     .board { grid-template-columns: 1fr; }
     .card[data-category="ended"] .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
 }
+
+/* The listing's buttons: Archive on a live row or card, Restore and Keep on an archive root. Always
+   shown, never only on hover. A card's buttons sit above the title link's whole-card overlay. */
+.row-tree .row-line { display: flex; align-items: baseline; gap: 0.4rem; }
+.row-tree .row-line > a.row-link { flex: 1 1 auto; min-width: 0; }
+.row-actions { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; }
+.row-actions .row-button { width: 100%; }
+.card-actions { position: relative; display: flex; gap: 0.4rem; margin-top: 0.4rem; }
+.row-action { margin: 0; }
+.row-button { margin: 0; padding: 0.05rem 0.6rem; font-size: 0.75rem; line-height: 1.5; cursor: pointer;
+    color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 999px; }
+.row-button:hover, .row-button:focus-visible { color: var(--text-bright); background: var(--button-hover); }
+.row-button-restore { color: var(--archive-accent); border-color: var(--archive-accent); }
+.row-button-keep[aria-pressed="true"] { color: var(--text-on-archive-accent); background: var(--archive-accent);
+    border-color: var(--archive-accent); font-weight: 700; }
+/* The line under an archive root's title, indented past the status and type columns so the title
+   keeps the row's full width. */
+.row-meta { margin: 0 0 0.3rem; padding-left: calc(0.4rem + 6.2rem + 0.5rem + 8.5rem + 0.5rem);
+    font-size: 0.78rem; color: var(--text-muted); }
+.card .row-meta { padding-left: 0; margin: 0.25rem 0 0; }
+.meta-delete { color: var(--text-error); }
+.meta-keep { color: var(--archive-accent); font-weight: 700; }
+
+/* The archive is a place: a tinted top line and listing under a banner, never a per-title tag. */
+.mode-switch { white-space: nowrap; }
+.mode-switch a { text-decoration: none; }
+.mode-switch a:hover { text-decoration: underline; }
+.mode-switch [aria-current="page"] { font-weight: 700; color: var(--text-bright); }
+.mode-switch .mode-archive[aria-current="page"] { color: var(--archive-accent); }
+.topline.in-archive { padding: 0.3rem 0.6rem; background: var(--archive-tint);
+    border-left: 4px solid var(--archive-accent); border-radius: 4px; }
+.archive-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; margin: 0 0 1rem;
+    padding: 0.7rem 1rem; background: var(--archive-tint); border: 1px solid var(--archive-accent);
+    border-left-width: 6px; border-radius: 6px; }
+.archive-banner h2 { margin: 0; font-size: 1.15rem; color: var(--archive-accent); }
+.archive-banner p { margin: 0; flex: 1 1 18rem; font-size: 0.85rem; color: var(--text-muted); }
+.archive-banner form { margin: 0; }
+.archive-banner button { margin: 0; cursor: pointer; color: var(--text-on-error); background: var(--text-error);
+    border: 0; border-radius: 6px; }
+.archive-banner button:disabled { cursor: not-allowed; opacity: 0.5; }
+#workspace-listing.in-archive .workspace-view { padding: 0.6rem 0.8rem; background: var(--archive-tint);
+    border-radius: 6px; }

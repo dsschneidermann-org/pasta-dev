@@ -761,6 +761,25 @@ def test_the_status_tokens_are_defined_for_both_themes():
         assert all(f"--status-{category}:" in block for category in ("todo", "progress", "ended"))
 
 
+def test_the_archive_tokens_are_defined_for_both_themes():
+    css = _styles()
+    for theme in ("light", "dark"):
+        block = _theme_block(css, theme)
+        assert all(f"{token}:" in block for token in ("--archive-tint", "--archive-accent", "--text-on-archive-accent"))
+
+
+def test_the_archive_styles_mark_the_place_fill_a_pressed_keep_and_never_hide_the_buttons():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    for selector in ('.row-button-keep[aria-pressed="true"]', ".topline.in-archive",
+                     "#workspace-listing.in-archive .workspace-view", ".archive-banner {", ".row-meta {",
+                     ".row-tree .row-line {", ".card-actions {"):
+        assert selector in css, selector
+    hidden = r"\.row-(?:actions|action|button)[^{]*\{[^}]*(?:display:\s*none|visibility:\s*hidden|opacity:\s*0[;}\s])"
+    assert not re.search(hidden, css)
+    assert '.row-tree .row[data-category="ended"] > .row-line > a .row-title' in css
+    assert ".row-tree .row-toc > .row-line > a .row-title" in css
+
+
 def test_the_listing_styles_take_every_colour_from_a_theme_token(client):
     css = _styles()
     section = re.sub(r"/\*.*?\*/", "", css[css.index("/* Status categories"):], flags=re.S)
