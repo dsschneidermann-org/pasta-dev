@@ -292,6 +292,48 @@ def test_the_whole_archive_delete_route_sets_the_named_unkept_roots_and_returns_
     assert client.post(f"/ws:{part}/archive/schedule-delete", follow_redirects=False).status_code == 303
 
 
+_SCRIPT_POST = {"X-Pasta-Fetch": "1"}
+
+
+@pytest.mark.parametrize("action, data", [
+    pytest.param("archive", None, id="archive"),
+    pytest.param("unarchive", None, id="unarchive"),
+    pytest.param("keep", None, id="keep"),
+    pytest.param("unkeep", None, id="unkeep"),
+    pytest.param("schedule-delete", None, id="schedule-delete"),
+    pytest.param("unschedule-delete", None, id="unschedule-delete"),
+    pytest.param("status", {"status": "open"}, id="status"),
+])
+def test_a_page_action_answers_a_script_post_204_and_a_form_post_303(client, action, data):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-flow", "Page title").page
+    server.STORE.archive_page(workspace.id, page.id)                 # Keep and un-Keep need an archived page
+    path = f"/{workspace.id}/page/{page.id}/{action}"
+    script = client.post(path, data=data, headers=_SCRIPT_POST, follow_redirects=False)
+    assert script.status_code == 204 and script.content == b"" and "location" not in script.headers
+    form = client.post(path, data=data, follow_redirects=False)
+    assert form.status_code == 303 and form.headers["location"] == f"/{workspace.id}/page/{page.id}"
+
+
+def test_the_whole_archive_delete_answers_a_script_post_204_and_a_form_post_303(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Old").page
+    server.STORE.archive_page(workspace.id, page.id)
+    path = f"/{workspace.id}/archive/schedule-delete"
+    script = client.post(path, data={"ids": [page.id]}, headers=_SCRIPT_POST, follow_redirects=False)
+    assert script.status_code == 204 and script.content == b""
+    assert server.STORE.load_workspace(workspace.id).pages[page.id].delete_scheduled is True
+    form = client.post(path, data={"ids": [page.id]}, follow_redirects=False)
+    assert form.status_code == 303 and form.headers["location"] == f"/{workspace.id}?archived=true"
+
+
+def test_a_failed_script_post_answers_the_error_page_not_204(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
+    response = client.post(f"/{workspace.id}/page/{page.id}/keep", headers=_SCRIPT_POST, follow_redirects=False)
+    assert response.status_code == 500 and "is not archived" in response.text
+
+
 def test_the_archive_view_lists_only_archived_pages_under_the_banner(client):
     workspace = server.STORE.create_workspace("demo")
     live = server.STORE.create_page(workspace.id, "test-fields", "Live page").page
