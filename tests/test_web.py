@@ -841,6 +841,13 @@ def test_an_empty_board_column_is_hidden_on_a_narrow_screen():
     narrow = css[css.index("@media (max-width: 600px)"):]
     narrow = narrow[:narrow.index("\n}")]
     assert ".board-col[data-empty] { display: none; }" in narrow
+
+
+def test_the_card_button_line_clicks_through_and_a_hovered_button_shows_the_link_style():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    assert re.search(r"\.card-actions \{[^}]*pointer-events: none;", css)
+    assert ".card-actions .row-button { pointer-events: auto; }" in css
+    assert ".card:has(.card-actions .row-button:hover) .card-title a { text-decoration: underline; }" in css
     assert '.tag-status[data-category="progress"]' not in css
 
 

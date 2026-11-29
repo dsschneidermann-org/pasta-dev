@@ -296,12 +296,15 @@ body.dark {
 }
 
 /* The listing's buttons: Archive on a live row or card, Restore and Keep on an archive root. Always
-   shown, never only on hover. A card's buttons sit above the title link's whole-card overlay. */
+   shown, never only on hover. A card's button line sits above the title link's whole-card overlay but
+   lets clicks through to it, and only its buttons take their own. */
 .row-tree .row-line { display: flex; align-items: baseline; gap: 0.4rem; }
 .row-tree .row-line > a.row-link { flex: 1 1 auto; min-width: 0; }
 .row-actions { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; }
 .row-actions .row-button { width: 100%; }
-.card-actions { position: relative; display: flex; gap: 0.4rem; margin-top: 0.4rem; }
+.card-actions { position: relative; display: flex; gap: 0.4rem; margin-top: 0.4rem; pointer-events: none; }
+.card-actions .row-button { pointer-events: auto; }
+.card:has(.card-actions .row-button:hover) .card-title a { text-decoration: underline; }
 .row-action { margin: 0; }
 .row-button { margin: 0; padding: 0.05rem 0.6rem; font-size: 0.75rem; line-height: 1.5; cursor: pointer;
     color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 999px; }
