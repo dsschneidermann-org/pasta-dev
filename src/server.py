@@ -266,7 +266,7 @@ async def route_tree(request: Request, workspaceIdPart: str, archived: str | Non
         workspace_id = f"ws:{workspaceIdPart}"
         workspace = STORE.load_workspace(workspace_id)
         show_archived = True if archived == "true" else False
-        pages_tree = STORE.tree(workspace_id, show_archived)
+        pages_tree = store.tree(workspace, show_archived)
         rows = render_rows_html(pages_tree, show_archived)
         board = render_board_html(pages_tree, show_archived)
         activity_digest, (entries, events) = _activity_items(workspace_id)
@@ -319,7 +319,7 @@ async def route_guidance(request: Request, workspaceIdPart: str):
     with _guard_http():
         workspace_id = f"ws:{workspaceIdPart}"
         workspace = STORE.load_workspace(workspace_id)
-        guidance = STORE.get_workspace_guidance(workspace_id)
+        guidance = store.get_workspace_guidance(workspace)
         return templates.TemplateResponse(
             request=request,
             name="guidance.html",
@@ -344,7 +344,7 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
         if page_type is None:
             raise PastaError(f"Page '{pageId}' has unregistered type '{page.type}'.")
         show_archived = True if archived == "true" else False
-        nav = render_nav_html(STORE.tree(workspace_id, show_archived), show_archived)
+        nav = render_nav_html(store.tree(workspace, show_archived), show_archived)
         # ?markdown=true shows the page's Markdown exactly as renderPage returns it, as source text.
         markdown_view = markdown == "true"
         if markdown_view:
