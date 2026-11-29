@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from src.serialize import workspace_from_dict
+from src.serialize import workspace_from_dict, workspace_to_dict
 from src.errors import (
     ConflictError,
     PastaError,
@@ -95,6 +95,24 @@ def test_mutate_persists(store):
     fetched = store.get_page(workspace.id, page.id)
     assert fetched.sections["summary"]["body"] == "The body."
     assert fetched.status == "open"
+
+
+def test_create_page_returns_the_workspace_it_saved(store):
+    workspace_id = store.create_workspace("demo").id
+    result = store.create_page(workspace_id, "test-lifecycle", "Feature")
+    assert result.workspace.pages[result.page.id] is result.page
+    assert result.children and all(result.workspace.pages[child.id] is child for child in result.children)
+    assert workspace_to_dict(result.workspace) == workspace_to_dict(store.load_workspace(workspace_id))
+
+
+def test_mutate_page_batch_returns_the_workspace_it_saved(store):
+    workspace_id = store.create_workspace("demo").id
+    page = store.create_page(workspace_id, "test-fields", "Page title").page
+    result = store.mutate_page_batch(workspace_id, page.id, [
+        {"command": "setBody", "args": {"statusRevisionToken": page.status_revision_token, "text": "The body."}}])
+    assert result.workspace.pages[page.id] is result.page
+    assert result.workspace.pages[page.id].sections["basics"]["body"] == "The body."
+    assert workspace_to_dict(result.workspace) == workspace_to_dict(store.load_workspace(workspace_id))
 
 
 def test_child_page_and_tree(store):

@@ -119,6 +119,7 @@ def workspace_guidance_overview(declared: dict[str, WorkspaceGuidanceSpec],
 @dataclass
 class CreatePageResult:
     page: Page
+    workspace: Workspace                                 # the workspace as this write saved it
     children: list[Page] = field(default_factory=list)   # auto-created pinned children, if any
 
 
@@ -127,6 +128,7 @@ class MutatePageResult:
     page: Page
     created_ids: list[str | None]
     transitioned: bool                                   # whether the batch moved the page to a new status
+    workspace: Workspace                                 # the workspace as this write saved it
 
 
 @final
@@ -426,7 +428,7 @@ class Store:
             # Some types (feature-brief) create pinned children in the same commit.
             children = self._create_auto_children(workspace, page, page_type)
             self._touch_and_save(workspace, before)
-            return CreatePageResult(page=page, children=children)
+            return CreatePageResult(page=page, workspace=workspace, children=children)
 
     def mutate_page_batch(
         self, workspace_id: str, page_id: str, batch: list[dict[str, Any]]
@@ -504,7 +506,7 @@ class Store:
             self._touch_and_save(workspace, before)
             self.append_activity(workspace_id, page_additions(page, working, workspace.updated_at))
             return MutatePageResult(page=working, created_ids=created_ids,
-                                    transitioned=working.status != page.status)
+                                    transitioned=working.status != page.status, workspace=workspace)
 
     @staticmethod
     def _revision_conflict(presented: object, reached: str | None, stored: str | None) -> str:
