@@ -268,7 +268,7 @@ def _render_child_pages(page: Page, ref_context: RefContext | None = None,
     no workspace) a child is listed as its bare id; an empty list renders the `*None.*` fallback.
     """
     # Stable partition: archived children sink below non-archived ones, each group's order preserved
-    # (`sorted` is stable, `False < True`) - mirrors how Store.tree orders every level.
+    # (`sorted` is stable, `False < True`) - mirrors how store.tree orders every level.
     def _is_archived(child_id: str) -> bool:
         return ref_context is not None and child_id in ref_context.archived_ids
 

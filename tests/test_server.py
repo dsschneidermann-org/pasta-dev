@@ -198,7 +198,7 @@ def test_archive_page_via_server(mcp):
     # The tool has no archived escape hatch: `includeArchived` is not a parameter, so FastMCP
     # rejects it on argument validation rather than quietly ignoring it. An archived page is
     # still reachable by id through `getPage`, and through the web UI's ?archived=true view -
-    # Store.tree keeps its include_archived flag for exactly that route.
+    # store.tree keeps its include_archived flag for exactly that route.
     with pytest.raises(ToolError):
         call(mcp, "tree", {"workspaceId": wid, "includeArchived": True})
     assert call(mcp, "getPage", {"workspaceId": wid, "pageId": page["id"]})["archived"] is True
