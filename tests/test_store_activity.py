@@ -10,6 +10,7 @@ import pytest
 from src.activity_log import to_jsonl
 from src.errors import ValidationError
 from src.store import Store
+from src import store as reads
 
 
 @pytest.fixture
@@ -81,7 +82,7 @@ def test_an_activity_log_that_cannot_be_written_never_raises(store, caplog):
 
 
 def _mutate(store, workspace_id, page_id, commands):
-    token = store.get_page(workspace_id, page_id).status_revision_token
+    token = reads.get_page(store.load_workspace(workspace_id), page_id).status_revision_token
     stamped = [{**command, "args": {"statusRevisionToken": token, **(command.get("args") or {})}}
                for command in commands]
     return store.mutate_page_batch(workspace_id, page_id, stamped)

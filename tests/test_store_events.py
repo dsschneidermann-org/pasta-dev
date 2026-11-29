@@ -5,6 +5,7 @@ import pytest
 
 from src.errors import ConflictError
 from src.store import Store
+from src import store as reads
 
 
 @pytest.fixture
@@ -13,7 +14,7 @@ def store(tmp_path):
 
 
 def _mutate(store, workspace_id, page_id, commands):
-    token = store.get_page(workspace_id, page_id).status_revision_token
+    token = reads.get_page(store.load_workspace(workspace_id), page_id).status_revision_token
     stamped = [{**command, "args": {"statusRevisionToken": token, **(command.get("args") or {})}}
                for command in commands]
     return store.mutate_page_batch(workspace_id, page_id, stamped)
@@ -109,7 +110,7 @@ def test_a_log_that_cannot_be_written_never_fails_the_write(store):
     workspace = store.create_workspace("demo")
     store.events_path(workspace.id).mkdir()                  # appending to a directory raises OSError
     page = store.create_page(workspace.id, "test-flow", "Change").page
-    assert store.get_page(workspace.id, page.id).title == "Change"
+    assert reads.get_page(store.load_workspace(workspace.id), page.id).title == "Change"
 
 
 def test_a_workspace_without_a_log_reads_no_events(store):
