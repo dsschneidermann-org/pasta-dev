@@ -102,7 +102,7 @@ def test_render_blocks_inline_runs():
     assert "/page/test-fields:abc" not in md
 
 
-def test_render_ref_titled_link_and_show_archived():
+def test_render_ref_titled_link():
     factory = make_counter()
     page = new_blocks(factory)
     page = apply_command(page, BLOCKS, "addBody",
@@ -111,9 +111,6 @@ def test_render_ref_titled_link_and_show_archived():
     # A ref resolves to the target's title, linked to the real /<workspaceId>/page/<id> route.
     md = render_page(page, BLOCKS, ref_context=RefContext("ws:demo", titles, {}, {}))
     assert "[Page title](/ws:demo/page/test-fields:abc)" in md
-    # show_archived flows onto the link as ?archived=true; default omits it.
-    md_arch = render_page(page, BLOCKS, ref_context=RefContext("ws:demo", titles, {}, {}, show_archived=True))
-    assert "[Page title](/ws:demo/page/test-fields:abc?archived=true)" in md_arch
 
 
 def test_render_ref_fallback_when_unresolved():
@@ -302,16 +299,10 @@ def test_render_child_pages_flags_an_archived_child():
     types = {"test-flow:c": "test-flow", "test-flow:a": "test-flow"}
     statuses = {"test-flow:c": "open", "test-flow:a": "closed"}
     archived = frozenset({"test-flow:a"})
-    # the archived child is listed with a bold (A) marker before its link, whatever the view
+    # the archived child is listed with a bold (A) marker before its link
     md = render_page(page, FIELDS, ref_context=RefContext("ws:demo", titles, types, statuses, archived_ids=archived))
     assert "- [Child](/ws:demo/page/test-flow:c) *test-flow* · `open`" in md
     assert "- **(A)** [Archie](/ws:demo/page/test-flow:a) *test-flow* · `closed`" in md
-    # show_archived decides only whether the links carry ?archived=true
-    md_arch = render_page(page, FIELDS,
-                          ref_context=RefContext("ws:demo", titles, types, statuses,
-                                                 show_archived=True, archived_ids=archived))
-    assert "- [Child](/ws:demo/page/test-flow:c?archived=true) *test-flow* · `open`" in md_arch
-    assert "- **(A)** [Archie](/ws:demo/page/test-flow:a?archived=true) *test-flow* · `closed`" in md_arch
 
 
 def test_render_child_pages_archived_sort_below_active():
@@ -322,8 +313,7 @@ def test_render_child_pages_archived_sort_below_active():
     statuses = {"test-flow:a": "closed", "test-flow:c": "open"}
     archived = frozenset({"test-flow:a"})
     md = render_page(page, FIELDS,
-                     ref_context=RefContext("ws:demo", titles, types, statuses,
-                                            show_archived=True, archived_ids=archived))
+                     ref_context=RefContext("ws:demo", titles, types, statuses, archived_ids=archived))
     assert md.index("Child") < md.index("Archie")   # active child renders above the archived one
 
 
@@ -378,15 +368,9 @@ def test_render_references_flags_an_archived_target():
     types = {"test-flow:a": "test-flow"}
     statuses = {"test-flow:a": "closed"}
     archived = frozenset({"test-flow:a"})
-    # the archived target is listed with a bold (A) marker before its link, whatever the view
+    # the archived target is listed with a bold (A) marker before its link
     md = render_page(page, FIELDS, ref_context=RefContext("ws:demo", titles, types, statuses, archived_ids=archived))
     assert "- **(A)** [Archie](/ws:demo/page/test-flow:a) *test-flow* · `closed` - supersedes" in md
-    # show_archived decides only whether the link carries ?archived=true
-    md_arch = render_page(page, FIELDS,
-                          ref_context=RefContext("ws:demo", titles, types, statuses,
-                                                 show_archived=True, archived_ids=archived))
-    assert ("- **(A)** [Archie](/ws:demo/page/test-flow:a?archived=true) *test-flow* · `closed` - supersedes"
-            in md_arch)
 
 
 # ============================================================================
@@ -631,7 +615,7 @@ def test_render_toc_omits_reference_and_child_headings():
     assert "- [Some change](/ws:demo/page/simple-change:c) *simple-change* · `closed`" in md
 
 
-def test_render_toc_lists_archived_children_only_when_they_are_shown():
+def test_render_toc_leaves_its_archived_children_out():
     page = _toc_with_children(["simple-change:c", "simple-change:a"])
     titles = {"simple-change:c": "Live", "simple-change:a": "Archie"}
     types = {"simple-change:c": "simple-change", "simple-change:a": "simple-change"}
@@ -640,9 +624,6 @@ def test_render_toc_lists_archived_children_only_when_they_are_shown():
     md = render_page(page, TOC, ref_context=RefContext("ws:demo", titles, types, statuses, archived_ids=archived))
     assert "[Live](/ws:demo/page/simple-change:c)" in md
     assert "simple-change:a" not in md
-    md_arch = render_page(page, TOC, ref_context=RefContext("ws:demo", titles, types, statuses,
-                                                            show_archived=True, archived_ids=archived))
-    assert "- **(A)** [Archie](/ws:demo/page/simple-change:a?archived=true) *simple-change* · `closed`" in md_arch
 
 
 def test_render_toc_empty_shows_none_without_headings():

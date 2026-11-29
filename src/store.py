@@ -1238,25 +1238,21 @@ def outline(workspace: Workspace, page_id: str) -> dict[str, Any]:
     }
 
 
-def render_markdown(
-    workspace: Workspace, page_id: str | None = None, show_archived: bool = False,
-) -> str:
+def render_markdown(workspace: Workspace, page_id: str | None = None) -> str:
     """Render one page, or the whole (non-archived) workspace tree, to Markdown.
 
-    `show_archived` flows onto page links (as `?archived=true`) so following one keeps the
-    archived view, and decides whether a toc lists its archived children; it does not change
-    which pages the tree render includes. The Markdown is never markdown-escaped and never
-    carries web-only fixed text: it is what the renderPage tool returns.
+    The Markdown is never markdown-escaped and never carries web-only fixed text: it is what the
+    renderPage tool returns.
     """
     if page_id is None:
-        return render.render_tree(workspace, show_archived)
+        return render.render_tree(workspace)
     page = workspace.get_page(page_id)
     if page is None:
         raise NotFoundError(f"Page '{page_id}' not found in workspace '{workspace.id}'.")
     page_type = get_page_type(page.type)
     if page_type is None:
         raise PastaError(f"Page '{page_id}' has unregistered type '{page.type}'.")
-    ref_context = render.build_ref_context(workspace, show_archived)
+    ref_context = render.build_ref_context(workspace)
     return render.render_page(page, page_type, ref_context=ref_context)
 
 

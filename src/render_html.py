@@ -222,9 +222,8 @@ def _web_only_html(field_spec: FieldSpec) -> str:
 
 
 def _page_href(page_id: str, ref_context: RefContext) -> str:
-    """The escaped web route of a page, keeping the archived view when the context shows it."""
-    query = "?archived=true" if ref_context.show_archived else ""
-    return f"/{_escape(ref_context.workspace_id)}/page/{_escape(page_id)}{query}"
+    """The escaped web route of a page."""
+    return f"/{_escape(ref_context.workspace_id)}/page/{_escape(page_id)}"
 
 
 def _page_link(page_id: str, ref_context: RefContext | None) -> str | None:
@@ -258,14 +257,13 @@ def _link_html(page_id: str, ref_context: RefContext | None,
 
 def _children_html(page: Page, ref_context: RefContext | None, listing: bool = False) -> str:
     """The page's direct children as links. Archived children sink below active ones, and a
-    `listing` includes them only when the context shows archived pages."""
+    `listing` leaves them out."""
     def is_archived(child_id: str) -> bool:
         return ref_context is not None and child_id in ref_context.archived_ids
 
-    hide_archived = listing and ref_context is not None and not ref_context.show_archived
     rows = [_link_html(child_id, ref_context)
             for child_id in sorted(page.child_ids, key=is_archived)
-            if not (hide_archived and is_archived(child_id))]
+            if not (listing and is_archived(child_id))]
     return f'<ul class="link-list">{"".join(rows)}</ul>' if rows else _NONE_HTML
 
 

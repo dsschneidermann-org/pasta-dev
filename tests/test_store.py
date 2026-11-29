@@ -318,9 +318,6 @@ def test_render_markdown_resolves_ref_title(STORE):
     # render_markdown resolves the ref to the target title and the real page route.
     md = store.render_markdown(STORE.load_workspace(workspace.id), doc.id)
     assert f"[Page title](/{workspace.id}/page/{target.id})" in md
-    # show_archived flows onto the ref link.
-    md_arch = store.render_markdown(STORE.load_workspace(workspace.id), doc.id, show_archived=True)
-    assert f"[Page title](/{workspace.id}/page/{target.id}?archived=true)" in md_arch
 
 
 def test_ship_guard_blocks_until_child_complete(STORE):
@@ -618,7 +615,6 @@ def test_web_only_text_never_reaches_the_markdown_render(STORE):
     page = STORE.create_page(workspace.id, "test-fields", "Page title").page
     text = "Fixture presentation: shown to people on the web UI only."
     assert text not in store.render_markdown(STORE.load_workspace(workspace.id), page.id)
-    assert text not in store.render_markdown(STORE.load_workspace(workspace.id), page.id, show_archived=True)
     assert text not in store.render_markdown(STORE.load_workspace(workspace.id))               # whole tree
     assert "body" not in store.get_page(STORE.load_workspace(workspace.id), page.id).sections["presentation"]
     assert store.search(STORE.load_workspace(workspace.id), "presentation")["hits"] == []
