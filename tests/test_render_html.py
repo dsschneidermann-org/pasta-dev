@@ -341,7 +341,7 @@ def test_render_page_html_emits_header_sections_and_both_link_lists():
     page = apply_command(page, FIELDS, "addItem", {"text": "Item text."}, factory).page
     out = render_page_html(page, FIELDS)
     assert '<h1 class="page-title">Page title</h1>' in out
-    assert ('<p class="page-meta"><span class="tag-type">test-fields</span> '
+    assert ('<p class="page-meta"><span class="tag-type">test-fields</span>&nbsp;&nbsp;'
             '<span class="tag-status" data-category="ended">active</span>') in out
     assert 'id="section-basics"' in out and 'id="section-items"' in out
     assert 'id="section-references"' in out and 'id="section-children"' in out

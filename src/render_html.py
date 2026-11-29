@@ -342,9 +342,10 @@ def render_page_html(page: Page, page_type: PageType,
     if page.status_revision_token is not None:
         revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
                     f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
+    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
+    chip = status_chip_html(page.status, category_of(page_type, page.status))
     head = (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
-            f'<p class="page-meta">{type_status_html(page.type, page.status, category_of(page_type, page.status))}'
-            f'{revision}</p></header>')
+            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
     if page_type.tag == "toc":
         return (f'<article class="pasta-page">{head}'
                 f"{_children_html(page, ref_context, listing=True)}</article>")
