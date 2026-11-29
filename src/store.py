@@ -26,7 +26,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1039,6 +1039,57 @@ class Store:
 
 
 # --- reads of a loaded workspace --------------------------------------------
+# --- archive rules (pure) ---------------------------------------------------
+def apply_archive_state(page: Page, at: str, *, archived: bool | None = None,
+                        delete_scheduled: bool | None = None, kept: bool | None = None) -> None:
+    """Set the given archive flags on `page`, leaving a flag passed as None as it was. Archiving a
+    page that is not archived stamps archived_at with `at`; an already-archived page keeps its
+    stamp, and unarchiving clears it."""
+    if archived is True and not page.archived:
+        page.archived_at = at
+    elif archived is False:
+        page.archived_at = None
+    if archived is not None:
+        page.archived = archived
+    if delete_scheduled is not None:
+        page.delete_scheduled = delete_scheduled
+    if kept is not None:
+        page.kept = kept
+
+
+def archive_roots(workspace: Workspace) -> list[Page]:
+    """Every archive root - an archived page with no archived ancestor - in depth-first stored order
+    from root_page_ids through child_ids. A dangling id is skipped and each page is visited once,
+    so a corrupt cycle ends the walk; the walk does not go below a root."""
+    roots: list[Page] = []
+    seen: set[str] = set()
+
+    def walk(ids: list[str]) -> None:
+        for page_id in ids:
+            page = workspace.pages.get(page_id)
+            if page is None or page_id in seen:
+                continue
+            seen.add(page_id)
+            if page.archived:
+                roots.append(page)
+            else:
+                walk(page.child_ids)
+
+    walk(workspace.root_page_ids)
+    return roots
+
+
+def whole_archive_targets(workspace: Workspace, ids: Iterable[str]) -> list[str]:
+    """Of `ids`, in first-seen order and without repeats, the ones Set whole archive to delete may
+    set: an archive root that is not kept, not already set to delete and not a pinned auto-child.
+    A live page, a page beneath a root and an unknown id are dropped, so a stale request never
+    reaches a page nobody saw listed."""
+    candidates = {page.id for page in archive_roots(workspace)
+                  if not page.kept and not page.delete_scheduled
+                  and not Store._is_pinned_child(workspace, page)}
+    return [page_id for page_id in dict.fromkeys(ids) if page_id in candidates]
+
+
 def get_page(workspace: Workspace, page_id: str) -> Page:
     page = workspace.get_page(page_id)
     if page is None:

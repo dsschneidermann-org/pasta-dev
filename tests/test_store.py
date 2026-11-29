@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from src.serialize import workspace_from_dict, workspace_to_dict
+from src.model import Page, Workspace
 from src.errors import (
     ConflictError,
     PastaError,
@@ -772,6 +773,58 @@ def test_archive_workspace_toggles_status(STORE):
     assert {w["id"]: w["status"] for w in STORE.list_workspaces()}[workspace.id] == "archived"
     STORE.unarchive_workspace(workspace.id)
     assert {w["id"]: w["status"] for w in STORE.list_workspaces()}[workspace.id] == "active"
+
+
+def _hand_built(*specs):
+    """A workspace from (id, type, parent_id, archived) tuples in stored order."""
+    pages, roots = {}, []
+    for page_id, page_type, parent_id, archived in specs:
+        pages[page_id] = Page(id=page_id, type=page_type, title=page_id, status="active",
+                              parent_id=parent_id, archived=archived)
+        (pages[parent_id].child_ids if parent_id else roots).append(page_id)
+    return Workspace(id="ws:demo", name="Demo", root_page_ids=roots, pages=pages)
+
+
+def test_apply_archive_state_stamps_the_archive_time_only_when_the_flag_flips_on():
+    page = Page(id="p", type="test-fields", title="P", status="active")
+    store.apply_archive_state(page, "2026-11-25T09:00:00+00:00", archived=True)
+    assert page.archived is True and page.archived_at == "2026-11-25T09:00:00+00:00"
+    store.apply_archive_state(page, "2026-11-26T09:00:00+00:00", archived=True, delete_scheduled=True)
+    assert page.archived_at == "2026-11-25T09:00:00+00:00" and page.delete_scheduled is True
+    store.apply_archive_state(page, "2026-11-27T09:00:00+00:00", kept=True)
+    assert page.kept is True and page.delete_scheduled is True       # a flag passed as None is left alone
+    store.apply_archive_state(page, "2026-11-28T09:00:00+00:00", archived=False)
+    assert page.archived is False and page.archived_at is None
+
+
+def test_archive_roots_are_archived_pages_with_no_archived_ancestor_in_stored_order():
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:a", "simple-change", "toc:f", True),
+                            ("simple-change:a1", "simple-change", "simple-change:a", True),
+                            ("spike:s", "spike", "toc:f", False),
+                            ("simple-change:b", "simple-change", "spike:s", True),
+                            ("simple-change:c", "simple-change", None, True))
+    workspace.pages["toc:f"].child_ids.append("simple-change:missing")          # dangling: skipped
+    workspace.pages["spike:s"].child_ids.append("toc:f")                        # a corrupt cycle ends
+    assert [page.id for page in store.archive_roots(workspace)] == [
+        "simple-change:a", "simple-change:b", "simple-change:c"]
+
+
+def test_whole_archive_targets_keep_only_unkept_unscheduled_unpinned_roots(production_mode):
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:a", "simple-change", "toc:f", True),
+                            ("simple-change:a1", "simple-change", "simple-change:a", True),
+                            ("simple-change:kept", "simple-change", "toc:f", True),
+                            ("simple-change:set", "simple-change", "toc:f", True),
+                            ("simple-change:live", "simple-change", "toc:f", False),
+                            ("feature-brief:f", "feature-brief", "toc:f", False),
+                            ("implementation-plan:p", "implementation-plan", "feature-brief:f", True))
+    workspace.pages["simple-change:kept"].kept = True
+    workspace.pages["simple-change:set"].delete_scheduled = True
+    ids = ["simple-change:a1", "simple-change:live", "simple-change:kept", "simple-change:set",
+           "implementation-plan:p", "simple-change:nope", "simple-change:a", "simple-change:a"]
+    assert store.whole_archive_targets(workspace, ids) == ["simple-change:a"]
+    assert store.whole_archive_targets(workspace, []) == []
 
 
 def test_next_actions_partitions_edges(STORE):
