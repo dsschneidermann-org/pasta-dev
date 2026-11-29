@@ -636,7 +636,7 @@ class Store:
         return self._set_page_archive_state(workspace_id, page_id, kept=False, require_archived=True)
 
     def schedule_archive_deletion(self, workspace_id: str, ids: list[str]) -> list[str]:
-        """Set Set whole archive to delete's roots to delete in one commit and return the ids set.
+        """Set the named archive roots to delete in one commit and return the ids set.
 
         whole_archive_targets keeps only the named archive roots that are not kept, not already set
         and not pinned. Only delete_scheduled moves, cascading onto pinned children like

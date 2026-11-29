@@ -1,7 +1,7 @@
 // Posts the workspace listing's Archive, Restore and Keep buttons and the archive banner's Set whole
 // archive to delete with fetch, so the listing stays where it is and the in-place update that every
 // change sends shows the result. The form's own post, which loads the listing again, is the fallback,
-// as on the page view (_page_actions.js). Delegated to the document, so it outlives a morph.
+// as on the page view. Delegated to the document, so it outlives a morph.
 function initListingActions() {
   document.addEventListener("submit", async function (event) {
     const form = event.target instanceof HTMLFormElement ? event.target.closest(".row-action, #delete-all-form") : null;

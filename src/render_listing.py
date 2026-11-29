@@ -242,7 +242,7 @@ def render_archive_banner_html(tree: dict[str, Any]) -> str:
     """The archive banner over a store.archive_tree() result: how many archive roots, how many pages
     beneath them, how many kept and how many set to delete, and the Set whole archive to delete form.
     The form names its candidates - the roots not kept, not already set to delete and not pinned - and
-    the store checks each again when it lands. With nothing archived it says so and has no form."""
+    each is checked again when the form lands. With nothing archived it says so and has no form."""
     roots: list[dict[str, Any]] = []
 
     def collect(nodes: list[dict[str, Any]]) -> None:

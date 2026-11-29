@@ -404,9 +404,9 @@ def page_view_after_action(workspace_id_part: str, page_id: str, referer: str | 
 # Archive/unarchive a page from its web view or the workspace listing. These mirror the archivePage /
 # unarchivePage MCP tools (a browser can't call MCP), so the wiki's Archive/Unarchive and the listing's
 # Archive/Restore buttons POST here. Each sends the in-place update and streams its events to timeline
-# and activity tabs like the MCP tools do, then redirects back to the view it was posted from (303). The page posts with fetch, leaves the redirect
-# unfollowed and takes the update; a native form post follows it, so that tab loads the page with a GET
-# and a reload or back button never re-POSTs the change.
+# and activity tabs like the MCP tools do, then redirects back to the view it was posted from (303).
+# The page posts with fetch, leaves the redirect unfollowed and takes the update; a native form post
+# follows it, so that tab loads the page with a GET and a reload or back button never re-POSTs the change.
 @app.post("/ws:{workspaceIdPart}/page/{pageId}/archive", response_class=RedirectResponse)
 async def route_archive_page(request: Request, workspaceIdPart: str, pageId: str):
     with _guard_http():
@@ -459,9 +459,9 @@ async def route_unkeep_page(request: Request, workspaceIdPart: str, pageId: str)
 
 
 # The archive banner's Set whole archive to delete: the archive roots it names set to delete in one
-# commit. The store keeps only roots that are still archived, not kept, not already set and not
-# pinned, so a live page or one kept since the listing was drawn is never touched. It only sets the
-# flag the page view's Set to delete sets, so the sweep still waits out the grace period.
+# commit. Only roots still archived and not kept are set, so a live page or one kept since the listing
+# was drawn is never touched. It sets the same flag as the page view's Set to delete, so the sweep
+# still waits out the grace period.
 @app.post("/ws:{workspaceIdPart}/archive/schedule-delete", response_class=RedirectResponse)
 async def route_schedule_archive_deletion(workspaceIdPart: str, ids: Annotated[list[str] | None, Form()] = None):
     with _guard_http():

@@ -37,8 +37,8 @@ class Page:
     # indefinitely.
     delete_scheduled: bool = False
     # UTC ISO-8601 instant this page was last archived, or None: stamped when the archived flag
-    # flips on and cleared when it flips off. Written only by the store; pages archived before the
-    # field existed carry None, so the archive listing shows them without a date.
+    # flips on and cleared when it flips off. Written only by the store; a page archived before the
+    # field existed carries None.
     archived_at: str | None = None
     # Keep in archive: the person wants this archived page left out of Set whole archive to delete.
     # Setting it also calls off a scheduled deletion, and Restore clears it. Written only by the store.

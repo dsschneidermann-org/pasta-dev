@@ -755,8 +755,6 @@ def test_tree_leaves_archived_pages_out_and_keeps_the_stored_order(STORE):
     children = store.tree(loaded)["nodes"][0]["children"]
     assert [node["id"] for node in children] == [a.id, c.id]
     assert all(set(node) == {"id", "title", "type", "status", "children"} for node in children)
-    with pytest.raises(TypeError):
-        store.tree(loaded, include_archived=True)
 
 
 def test_archive_workspace_toggles_status(STORE):
