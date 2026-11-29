@@ -36,6 +36,13 @@ class Page:
     # when this is set and the page is also out of sight; archiving alone keeps a page
     # indefinitely.
     delete_scheduled: bool = False
+    # UTC ISO-8601 instant this page was last archived, or None: stamped when the archived flag
+    # flips on and cleared when it flips off. Written only by the store; pages archived before the
+    # field existed carry None, so the archive listing shows them without a date.
+    archived_at: str | None = None
+    # Keep in archive: the person wants this archived page left out of Set whole archive to delete.
+    # Setting it also calls off a scheduled deletion, and Restore clears it. Written only by the store.
+    kept: bool = False
     # A short optimistic-concurrency stamp on the lifecycle status: created with the page and
     # regenerated on every status transition. Written only by the store, never by a page-type
     # command; None on a page created before the feature, until its first transition.
@@ -55,6 +62,8 @@ class Page:
             links=[dict(link) for link in self.links],
             expires_at=self.expires_at,
             delete_scheduled=self.delete_scheduled,
+            archived_at=self.archived_at,
+            kept=self.kept,
             status_revision_token=self.status_revision_token,
         )
 

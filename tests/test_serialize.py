@@ -96,3 +96,27 @@ def test_page_status_revision_token_defaults_to_none_for_legacy_files():
     data = page_to_dict(_sample_page())
     del data["status_revision_token"]
     assert page_from_dict(data).status_revision_token is None
+
+
+def test_page_archived_at_and_kept_round_trip():
+    page = _sample_page()
+    page.archived_at = "2026-11-25T09:14:03.120000+00:00"
+    page.kept = True
+    data = page_to_dict(page)
+    assert data["archived_at"] == "2026-11-25T09:14:03.120000+00:00" and data["kept"] is True
+    assert page_from_dict(data) == page
+
+
+def test_page_archived_at_and_kept_default_for_legacy_files():
+    data = page_to_dict(_sample_page())
+    data.pop("archived_at", None)
+    data.pop("kept", None)
+    page = page_from_dict(data)
+    assert page.archived_at is None and page.kept is False
+
+
+def test_page_copy_carries_archived_at_and_kept():
+    page = Page(id="p", type="test-fields", title="P", status="active",
+                archived_at="2026-11-25T09:14:03+00:00", kept=True)
+    copied = page.copy()
+    assert copied is not page and copied.archived_at == "2026-11-25T09:14:03+00:00" and copied.kept is True
