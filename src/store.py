@@ -13,6 +13,9 @@ transaction lock serializes writers over steps 1-4, and the readers-writer lock 
 a reader out of step 4's copy, which readers reach without the transaction lock. They
 never nest in a cycle: the readers-writer lock is taken and released inside the other.
 
+The reads are the module-level functions at the end of this file: pure projections of a
+Workspace that a caller loads once with Store.load_workspace, the one read of a workspace file.
+
 Concurrency is in-process. Cross-process locking is a documented later step.
 """
 
@@ -331,129 +334,6 @@ class Store:
         return workspace
 
     # --- page reads ----------------------------------------------------------
-    def get_page(self, workspace_id: str, page_id: str) -> Page:
-        workspace = self.load_workspace(workspace_id)
-        page = workspace.get_page(page_id)
-        if page is None:
-            raise NotFoundError(f"Page '{page_id}' not found in workspace '{workspace_id}'.")
-        return page
-
-    def tree(self, workspace_id: str, include_archived: bool = False) -> dict[str, Any]:
-        """An ordered outline of the page tree - structure/metadata only, no body content.
-
-        Archived pages (and their subtrees) are hidden unless `include_archived`, in which case
-        they are shown flagged `archived: true`.
-        """
-        workspace = self.load_workspace(workspace_id)
-
-        def ordered(ids: list[str]) -> list[str]:
-            """Stable partition: archived pages sink below non-archived ones at this level, with each
-            group's explicit reorder/reparent order preserved (`sorted` is stable, `False < True`)."""
-            return sorted(ids, key=lambda page_id: workspace.pages[page_id].archived)
-
-        def node(page_id: str) -> dict[str, Any] | None:
-            page = workspace.pages[page_id]
-            if page.archived and not include_archived:
-                return None
-            entry: dict[str, Any] = {
-                "id": page.id,
-                "title": page.title,
-                "type": page.type,
-                "status": page.status,
-                "children": [child for child in map(node, ordered(page.child_ids)) if child is not None],
-            }
-            if page.archived:
-                entry["archived"] = True
-            return entry
-
-        return {
-            "workspaceId": workspace.id,
-            "name": workspace.name,
-            "nodes": [root for root in map(node, ordered(workspace.root_page_ids)) if root is not None],
-        }
-
-    def outline(self, workspace_id: str, page_id: str) -> dict[str, Any]:
-        """A page's current status and section tree (key, name, order, field kinds) - structure,
-        no body."""
-        page = self.get_page(workspace_id, page_id)
-        page_type = get_page_type(page.type)
-        if page_type is None:
-            raise PastaError(f"Page '{page_id}' has unregistered type '{page.type}'.")
-        return {
-            "pageId": page.id,
-            "type": page.type,
-            "title": page.title,
-            "status": page.status,
-            "sections": [
-                {
-                    "key": section.key,
-                    "name": section.name,
-                    "order": order,
-                    "fields": [{"key": f.key, "kind": f.kind} for f in section.fields],
-                }
-                for order, section in enumerate(page_type.sections)
-            ],
-        }
-
-    def render_markdown(
-        self, workspace_id: str, page_id: str | None = None, show_archived: bool = False,
-    ) -> str:
-        """Render one page, or the whole (non-archived) workspace tree, to Markdown.
-
-        `show_archived` flows onto page links (as `?archived=true`) so following one keeps the
-        archived view, and decides whether a toc lists its archived children; it does not change
-        which pages the tree render includes. The Markdown is never markdown-escaped and never
-        carries web-only fixed text: it is what the renderPage tool returns.
-        """
-        workspace = self.load_workspace(workspace_id)
-        if page_id is None:
-            return render.render_tree(workspace, show_archived)
-        page = workspace.get_page(page_id)
-        if page is None:
-            raise NotFoundError(f"Page '{page_id}' not found in workspace '{workspace_id}'.")
-        page_type = get_page_type(page.type)
-        if page_type is None:
-            raise PastaError(f"Page '{page_id}' has unregistered type '{page.type}'.")
-        ref_context = render.build_ref_context(workspace, show_archived)
-        return render.render_page(page, page_type, ref_context=ref_context)
-
-    def search(self, workspace_id: str, query: str, limit: int = 20) -> dict[str, Any]:
-        """Rank live pages by a case-insensitive word-prefix match of `query`'s terms against
-        their content. A page is live when neither it nor any ancestor is archived, which is the
-        same subtree rule `tree` applies - so the two agree on what exists. An `id:<token>` query
-        instead resolves `token` against every page id - archived pages included, since an id you
-        hold may since have been archived."""
-        workspace = self.load_workspace(workspace_id)
-        query = query.strip()
-        best: dict[str, dict[str, Any]] = {}
-
-        def add(page: Page, score: int, snippet: str) -> None:
-            prior = best.get(page.id)
-            if prior is None or score > prior["score"]:
-                best[page.id] = {"pageId": page.id, "title": page.title, "type": page.type,
-                                 "archived": page.archived, "score": score, "snippet": snippet}
-
-        token = query[len(ID_QUERY_PREFIX):].strip().lower() \
-            if query.lower().startswith(ID_QUERY_PREFIX) else ""
-        if token:                                      # page-id resolution, archived included
-            for page in workspace.pages.values():
-                if token in page.id.lower():
-                    add(page, 10_001 if token == page.id.lower() else 10_000, f"id: {page.id}")
-        else:
-            terms = search_words(query)
-            for page in workspace.pages.values():
-                page_type = get_page_type(page.type)
-                if page_type is None or not terms or self._archived_in_ancestry(workspace, page):
-                    continue
-                text = render.page_text(page, page_type)
-                words = search_words(text)
-                score = sum(1 for word in words for term in terms if word.startswith(term))
-                if score:
-                    add(page, score, self._snippet(text, terms))
-
-        ranked = sorted(best.values(), key=lambda hit: -hit["score"])[: max(1, limit)]
-        return {"workspaceId": workspace.id, "query": query, "hits": ranked}
-
     @staticmethod
     def _archived_in_ancestry(workspace: Workspace, page: Page) -> bool:
         """True if `page` itself or any ancestor is archived - the subtree rule `tree` applies.
@@ -503,7 +383,8 @@ class Store:
                         })
         return items
 
-    def _subtree_pages(self, workspace: Workspace, page_id: str | None) -> list[Page]:
+    @staticmethod
+    def _subtree_pages(workspace: Workspace, page_id: str | None) -> list[Page]:
         if page_id is None:
             return list(workspace.pages.values())
         root = workspace.get_page(page_id)
@@ -520,113 +401,6 @@ class Store:
 
         walk(root)
         return collected
-
-    def next_actions(self, workspace_id: str, page_id: str | None = None, *,
-                     omit_populated_instructions: bool = False,
-                     omit_stage_guidance: bool = False) -> dict[str, Any]:
-        """Partition the model-declared edges over a subtree (or the whole workspace) into
-        `do` (agent edges to drive now), `blocked` (agent transitions with the unmet precondition to
-        fix), `humanGates` (sign-off transitions - stop), and `attention` (items awaiting a human).
-
-        `do` holds two edge shapes, each carrying a singular `command` - the same key `blocked`,
-        `humanGates` and `attention` use, so all four lists read alike: a status TRANSITION
-        (`kind='transition'`, `command=<event>`) and a stage-relevant field setter (`kind='field'`
-        with section/field/instruction inline - the field setters whose field must be authored to
-        advance this stage; see `commands.field_setter_edges`).
-
-        A field is one edge naming one command, because a field's whole authoring content is
-        reachable in a single command: a blocks field takes an array of kinded blocks, and a list
-        add carries the blocks its element is created holding.
-
-        `omit_populated_instructions` drops the instruction from a field edge whose field already
-        holds content on that edge's page. `omit_stage_guidance` leaves out the focused page's
-        guidance keys, for a caller that has not just entered the status."""
-        workspace = self.load_workspace(workspace_id)
-        do: list[dict[str, Any]] = []
-        blocked: list[dict[str, Any]] = []
-        human_gates: list[dict[str, Any]] = []
-        attention: list[dict[str, Any]] = []
-
-        for page in self._subtree_pages(workspace, page_id):
-            if page.archived:
-                continue
-            page_type = get_page_type(page.type)
-            if page_type is None:
-                continue
-            allowed = fsm.allowed_events(page_type.fsm, page.status)
-            legal = commands.legal_commands(page, page_type)
-            # Events barred by this page's PARENT not having reached the required stage. Nothing
-            # authored here can clear one, so the content they require is not this page's work yet
-            # and its setters are withheld from `do` (see the field_setter_edges call below).
-            parent_blocked: set[str] = set()
-            for command in page_type.commands:
-                if not isinstance(command, StatusTransitionCommand):
-                    continue
-                if command.event not in allowed:
-                    continue                        # not available from the current status
-                parent_reason = self._parent_guard_failure(workspace, page, command)
-                if parent_reason is not None:
-                    parent_blocked.add(command.event)
-                # Same precedence as _first_guard_failure: child, then link, then parent guards.
-                guard_reason = (self._child_guard_failure(workspace, page, command)
-                                or self._link_guard_failure(workspace, page, command) or parent_reason)
-                if command.agency == "human":
-                    edge = {"pageId": page.id, "pageType": page.type, "command": command.name,
-                            "statusRevisionToken": page.status_revision_token}
-                    if guard_reason:
-                        edge["blockedReason"] = guard_reason
-                    human_gates.append(edge)
-                elif legal.get(command.name) and guard_reason is None:
-                    do.append({"pageId": page.id, "pageType": page.type,
-                               "kind": "transition", "command": command.name,
-                               "statusRevisionToken": page.status_revision_token})
-                else:
-                    unmet = commands.unmet_requirements(page, command)
-                    if parent_reason is not None:
-                        # A parent-state guard OUTRANKS unmet content here: while the parent has not
-                        # unlocked this stage the content is not the fix, and its setters are absent
-                        # from `do` - so naming the fields would point at work that is not due yet.
-                        reason = parent_reason
-                    elif unmet:
-                        reason = "requires: " + ", ".join(f"{s}.{f}" for s, f in unmet)
-                    else:
-                        reason = guard_reason or "blocked"
-                    blocked.append({"pageId": page.id, "pageType": page.type,
-                                    "command": command.name, "reason": reason,
-                                    "statusRevisionToken": page.status_revision_token})
-            # Field setters whose field must be authored to advance this stage also enter `do`.
-            do.extend(commands.field_setter_edges(
-                page, page_type, parent_blocked,
-                omit_populated_instructions=omit_populated_instructions))
-            attention.extend(self._page_attention(page, page_type))
-
-        result: dict[str, Any] = {"do": do, "blocked": blocked,
-                                  "humanGates": human_gates, "attention": attention}
-        # Guidance for the focused page: its stage guidance for the current status, and any
-        # configured guidance texts for that status. A whole-workspace roll-up has no focused page.
-        if page_id is not None and not omit_stage_guidance:
-            focus = workspace.get_page(page_id)
-            if focus is not None and not focus.archived:
-                focus_type = get_page_type(focus.type)
-                if focus_type is not None:
-                    guidance = status_guidance(focus_type.fsm, focus.status)
-                    if guidance is not None:
-                        result["guidance"] = PAGE_STATUS_GUIDANCE + guidance
-                    result.update(workspace_guidance(
-                        focus_type, focus.status, workspace.guidance_config))
-        return result
-
-    def attention(self, workspace_id: str) -> dict[str, Any]:
-        """Workspace-wide scan for element instances awaiting a human (escalated open questions)."""
-        workspace = self.load_workspace(workspace_id)
-        items: list[dict[str, Any]] = []
-        for page in workspace.pages.values():
-            if page.archived:
-                continue
-            page_type = get_page_type(page.type)
-            if page_type is not None:
-                items.extend(self._page_attention(page, page_type))
-        return {"workspaceId": workspace.id, "attention": items}
 
     # --- page write transactions --------------------------------------------
     def create_page(
@@ -1059,12 +833,6 @@ class Store:
         return self._set_workspace_status(workspace_id, "active")
 
     # --- workspace guidance configuration -----------------------------------
-    def get_workspace_guidance(self, workspace_id: str) -> dict[str, Any]:
-        """Every workspace guidance field with its stored text, read without taking the write lock."""
-        workspace = self.load_workspace(workspace_id)
-        return {"workspaceId": workspace.id,
-                **workspace_guidance_overview(workspace_guidance_fields(), workspace.guidance_config)}
-
     def set_workspace_guidance(self, workspace_id: str, field: str, text: str) -> Workspace:
         """Store `text` under `field` on the workspace's guidance config. Rejects a field no page
         type declares; an empty string clears the field. Returns the updated workspace."""
@@ -1266,3 +1034,241 @@ class Store:
         if not isinstance(command, AddLinkCommand):
             return
         _ = Store._validate_link(workspace, workspace_id, page, args.get("toId"), args.get("role"))
+
+
+# --- reads of a loaded workspace --------------------------------------------
+def get_page(workspace: Workspace, page_id: str) -> Page:
+    page = workspace.get_page(page_id)
+    if page is None:
+        raise NotFoundError(f"Page '{page_id}' not found in workspace '{workspace.id}'.")
+    return page
+
+
+def tree(workspace: Workspace, include_archived: bool = False) -> dict[str, Any]:
+    """An ordered outline of the page tree - structure/metadata only, no body content.
+
+    Archived pages (and their subtrees) are hidden unless `include_archived`, in which case
+    they are shown flagged `archived: true`.
+    """
+
+    def ordered(ids: list[str]) -> list[str]:
+        """Stable partition: archived pages sink below non-archived ones at this level, with each
+        group's explicit reorder/reparent order preserved (`sorted` is stable, `False < True`)."""
+        return sorted(ids, key=lambda page_id: workspace.pages[page_id].archived)
+
+    def node(page_id: str) -> dict[str, Any] | None:
+        page = workspace.pages[page_id]
+        if page.archived and not include_archived:
+            return None
+        entry: dict[str, Any] = {
+            "id": page.id,
+            "title": page.title,
+            "type": page.type,
+            "status": page.status,
+            "children": [child for child in map(node, ordered(page.child_ids)) if child is not None],
+        }
+        if page.archived:
+            entry["archived"] = True
+        return entry
+
+    return {
+        "workspaceId": workspace.id,
+        "name": workspace.name,
+        "nodes": [root for root in map(node, ordered(workspace.root_page_ids)) if root is not None],
+    }
+
+
+def outline(workspace: Workspace, page_id: str) -> dict[str, Any]:
+    """A page's current status and section tree (key, name, order, field kinds) - structure,
+    no body."""
+    page = get_page(workspace, page_id)
+    page_type = get_page_type(page.type)
+    if page_type is None:
+        raise PastaError(f"Page '{page_id}' has unregistered type '{page.type}'.")
+    return {
+        "pageId": page.id,
+        "type": page.type,
+        "title": page.title,
+        "status": page.status,
+        "sections": [
+            {
+                "key": section.key,
+                "name": section.name,
+                "order": order,
+                "fields": [{"key": f.key, "kind": f.kind} for f in section.fields],
+            }
+            for order, section in enumerate(page_type.sections)
+        ],
+    }
+
+
+def render_markdown(
+    workspace: Workspace, page_id: str | None = None, show_archived: bool = False,
+) -> str:
+    """Render one page, or the whole (non-archived) workspace tree, to Markdown.
+
+    `show_archived` flows onto page links (as `?archived=true`) so following one keeps the
+    archived view, and decides whether a toc lists its archived children; it does not change
+    which pages the tree render includes. The Markdown is never markdown-escaped and never
+    carries web-only fixed text: it is what the renderPage tool returns.
+    """
+    if page_id is None:
+        return render.render_tree(workspace, show_archived)
+    page = workspace.get_page(page_id)
+    if page is None:
+        raise NotFoundError(f"Page '{page_id}' not found in workspace '{workspace.id}'.")
+    page_type = get_page_type(page.type)
+    if page_type is None:
+        raise PastaError(f"Page '{page_id}' has unregistered type '{page.type}'.")
+    ref_context = render.build_ref_context(workspace, show_archived)
+    return render.render_page(page, page_type, ref_context=ref_context)
+
+
+def search(workspace: Workspace, query: str, limit: int = 20) -> dict[str, Any]:
+    """Rank live pages by a case-insensitive word-prefix match of `query`'s terms against
+    their content. A page is live when neither it nor any ancestor is archived, which is the
+    same subtree rule `tree` applies - so the two agree on what exists. An `id:<token>` query
+    instead resolves `token` against every page id - archived pages included, since an id you
+    hold may since have been archived."""
+    query = query.strip()
+    best: dict[str, dict[str, Any]] = {}
+
+    def add(page: Page, score: int, snippet: str) -> None:
+        prior = best.get(page.id)
+        if prior is None or score > prior["score"]:
+            best[page.id] = {"pageId": page.id, "title": page.title, "type": page.type,
+                             "archived": page.archived, "score": score, "snippet": snippet}
+
+    token = query[len(ID_QUERY_PREFIX):].strip().lower() \
+        if query.lower().startswith(ID_QUERY_PREFIX) else ""
+    if token:                                      # page-id resolution, archived included
+        for page in workspace.pages.values():
+            if token in page.id.lower():
+                add(page, 10_001 if token == page.id.lower() else 10_000, f"id: {page.id}")
+    else:
+        terms = search_words(query)
+        for page in workspace.pages.values():
+            page_type = get_page_type(page.type)
+            if page_type is None or not terms or Store._archived_in_ancestry(workspace, page):
+                continue
+            text = render.page_text(page, page_type)
+            words = search_words(text)
+            score = sum(1 for word in words for term in terms if word.startswith(term))
+            if score:
+                add(page, score, Store._snippet(text, terms))
+
+    ranked = sorted(best.values(), key=lambda hit: -hit["score"])[: max(1, limit)]
+    return {"workspaceId": workspace.id, "query": query, "hits": ranked}
+
+
+def next_actions(workspace: Workspace, page_id: str | None = None, *,
+                 omit_populated_instructions: bool = False,
+                 omit_stage_guidance: bool = False) -> dict[str, Any]:
+    """Partition the model-declared edges over a subtree (or the whole workspace) into
+    `do` (agent edges to drive now), `blocked` (agent transitions with the unmet precondition to
+    fix), `humanGates` (sign-off transitions - stop), and `attention` (items awaiting a human).
+
+    `do` holds two edge shapes, each carrying a singular `command` - the same key `blocked`,
+    `humanGates` and `attention` use, so all four lists read alike: a status TRANSITION
+    (`kind='transition'`, `command=<event>`) and a stage-relevant field setter (`kind='field'`
+    with section/field/instruction inline - the field setters whose field must be authored to
+    advance this stage; see `commands.field_setter_edges`).
+
+    A field is one edge naming one command, because a field's whole authoring content is
+    reachable in a single command: a blocks field takes an array of kinded blocks, and a list
+    add carries the blocks its element is created holding.
+
+    `omit_populated_instructions` drops the instruction from a field edge whose field already
+    holds content on that edge's page. `omit_stage_guidance` leaves out the focused page's
+    guidance keys, for a caller that has not just entered the status."""
+    do: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
+    human_gates: list[dict[str, Any]] = []
+    attention: list[dict[str, Any]] = []
+
+    for page in Store._subtree_pages(workspace, page_id):
+        if page.archived:
+            continue
+        page_type = get_page_type(page.type)
+        if page_type is None:
+            continue
+        allowed = fsm.allowed_events(page_type.fsm, page.status)
+        legal = commands.legal_commands(page, page_type)
+        # Events barred by this page's PARENT not having reached the required stage. Nothing
+        # authored here can clear one, so the content they require is not this page's work yet
+        # and its setters are withheld from `do` (see the field_setter_edges call below).
+        parent_blocked: set[str] = set()
+        for command in page_type.commands:
+            if not isinstance(command, StatusTransitionCommand):
+                continue
+            if command.event not in allowed:
+                continue                        # not available from the current status
+            parent_reason = Store._parent_guard_failure(workspace, page, command)
+            if parent_reason is not None:
+                parent_blocked.add(command.event)
+            # Same precedence as _first_guard_failure: child, then link, then parent guards.
+            guard_reason = (Store._child_guard_failure(workspace, page, command)
+                            or Store._link_guard_failure(workspace, page, command) or parent_reason)
+            if command.agency == "human":
+                edge = {"pageId": page.id, "pageType": page.type, "command": command.name,
+                        "statusRevisionToken": page.status_revision_token}
+                if guard_reason:
+                    edge["blockedReason"] = guard_reason
+                human_gates.append(edge)
+            elif legal.get(command.name) and guard_reason is None:
+                do.append({"pageId": page.id, "pageType": page.type,
+                           "kind": "transition", "command": command.name,
+                           "statusRevisionToken": page.status_revision_token})
+            else:
+                unmet = commands.unmet_requirements(page, command)
+                if parent_reason is not None:
+                    # A parent-state guard OUTRANKS unmet content here: while the parent has not
+                    # unlocked this stage the content is not the fix, and its setters are absent
+                    # from `do` - so naming the fields would point at work that is not due yet.
+                    reason = parent_reason
+                elif unmet:
+                    reason = "requires: " + ", ".join(f"{s}.{f}" for s, f in unmet)
+                else:
+                    reason = guard_reason or "blocked"
+                blocked.append({"pageId": page.id, "pageType": page.type,
+                                "command": command.name, "reason": reason,
+                                "statusRevisionToken": page.status_revision_token})
+        # Field setters whose field must be authored to advance this stage also enter `do`.
+        do.extend(commands.field_setter_edges(
+            page, page_type, parent_blocked,
+            omit_populated_instructions=omit_populated_instructions))
+        attention.extend(Store._page_attention(page, page_type))
+
+    result: dict[str, Any] = {"do": do, "blocked": blocked,
+                              "humanGates": human_gates, "attention": attention}
+    # Guidance for the focused page: its stage guidance for the current status, and any
+    # configured guidance texts for that status. A whole-workspace roll-up has no focused page.
+    if page_id is not None and not omit_stage_guidance:
+        focus = workspace.get_page(page_id)
+        if focus is not None and not focus.archived:
+            focus_type = get_page_type(focus.type)
+            if focus_type is not None:
+                guidance = status_guidance(focus_type.fsm, focus.status)
+                if guidance is not None:
+                    result["guidance"] = PAGE_STATUS_GUIDANCE + guidance
+                result.update(workspace_guidance(
+                    focus_type, focus.status, workspace.guidance_config))
+    return result
+
+
+def attention(workspace: Workspace) -> dict[str, Any]:
+    """Workspace-wide scan for element instances awaiting a human (escalated open questions)."""
+    items: list[dict[str, Any]] = []
+    for page in workspace.pages.values():
+        if page.archived:
+            continue
+        page_type = get_page_type(page.type)
+        if page_type is not None:
+            items.extend(Store._page_attention(page, page_type))
+    return {"workspaceId": workspace.id, "attention": items}
+
+
+def get_workspace_guidance(workspace: Workspace) -> dict[str, Any]:
+    """Every workspace guidance field with its stored text."""
+    return {"workspaceId": workspace.id,
+            **workspace_guidance_overview(workspace_guidance_fields(), workspace.guidance_config)}

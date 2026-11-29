@@ -26,6 +26,7 @@ from src.errors import (
     ValidationError,
 )
 from src.store import Store
+from src import store as reads
 
 
 def _child(result, page_type):
@@ -103,6 +104,25 @@ def test_child_page_and_tree(store):
     tree = store.tree(workspace.id)
     assert tree["nodes"][0]["id"] == parent.id
     assert tree["nodes"][0]["children"][0]["id"] == child.id
+
+
+def test_the_reads_project_a_loaded_workspace_without_opening_its_file(store):
+    workspace_id = store.create_workspace("demo").id
+    page = store.create_page(workspace_id, "test-fields", "Lantern notes").page
+    workspace = store.load_workspace(workspace_id)
+    store._path_for(workspace_id).unlink()   # a read that opened the file would raise NotFoundError now
+
+    assert reads.get_page(workspace, page.id).title == "Lantern notes"
+    assert reads.tree(workspace)["nodes"][0]["id"] == page.id
+    assert reads.outline(workspace, page.id)["pageId"] == page.id
+    assert "Lantern notes" in reads.render_markdown(workspace, page.id)
+    assert "Lantern notes" in reads.render_markdown(workspace)
+    assert [hit["pageId"] for hit in reads.search(workspace, "lantern")["hits"]] == [page.id]
+    assert {"do", "blocked", "humanGates", "attention"} <= set(reads.next_actions(workspace, page.id))
+    assert reads.attention(workspace) == {"workspaceId": workspace_id, "attention": []}
+    assert reads.get_workspace_guidance(workspace)["workspaceId"] == workspace_id
+    with pytest.raises(NotFoundError, match=f"Page 'test-fields:missing' not found in workspace '{workspace_id}'"):
+        reads.get_page(workspace, "test-fields:missing")
 
 
 def test_duplicate_sibling_title_allowed(store):
