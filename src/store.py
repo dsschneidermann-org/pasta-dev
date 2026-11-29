@@ -16,7 +16,7 @@ never nest in a cycle: the readers-writer lock is taken and released inside the 
 The reads are the module-level functions at the end of this file: pure projections of a
 Workspace that a caller loads once with Store.load_workspace, the one read of a workspace file.
 
-Concurrency is in-process. Cross-process locking is a documented later step.
+Concurrency is in-process.
 """
 
 from __future__ import annotations
