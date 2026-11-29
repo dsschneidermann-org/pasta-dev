@@ -825,6 +825,16 @@ def test_the_archive_styles_mark_the_place_fill_a_pressed_keep_and_never_hide_th
     assert ".row-tree .row-toc > .row-line > a .row-title" in css
 
 
+def test_the_board_is_three_fixed_columns_and_no_chip_has_a_fill_of_its_own():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    three = "grid-template-columns: repeat(3, minmax(0, 1fr))"
+    assert re.search(r"(?:^|\n)\.board \{[^}]*" + re.escape(three), css)
+    assert re.search(r"\.board-reference \.cards \{[^}]*" + re.escape(three), css)
+    assert "auto-fit" not in css and "auto-fill" not in css
+    assert not re.search(r"\.board \{[^}]*grid-template-columns: 1fr", css)     # no narrow-screen collapse
+    assert '.tag-status[data-category="progress"]' not in css
+
+
 def test_the_listing_styles_take_every_colour_from_a_theme_token(client):
     css = _styles()
     section = re.sub(r"/\*.*?\*/", "", css[css.index("/* Status categories"):], flags=re.S)

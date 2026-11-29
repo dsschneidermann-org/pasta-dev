@@ -208,7 +208,6 @@ body.dark {
 .tag-status { font-family: monospace; font-size: 0.75rem; line-height: 1.5; padding: 0 0.4rem;
     border-radius: 999px; border: 1px solid var(--category, var(--border));
     color: var(--category, var(--text-muted)); white-space: nowrap; }
-.tag-status[data-category="progress"] { background: var(--background-alt); font-weight: 700; }
 .tag-blank { visibility: hidden; }
 /* On the page view the chip is as tall as in the rows, where flex layout already makes it a block. */
 .pasta-page .tag-status { display: inline-block; }
@@ -259,7 +258,7 @@ body.dark {
 #sidebar .row-tree ul.rows ul.rows, #sidebar .row-tree details.group { margin-left: 0.7rem; }
 #sidebar .row-tree details.group > summary { font-size: 0.65rem; }
 
-/* Board: a board per toc, a column per category, a card per page. */
+/* Board: a board per toc, three fixed columns, a card per page. */
 .toc-board { margin: 0 0 2rem; }
 .toc-board-title { margin: 0 0 0.6rem; font-size: 1.3rem; display: flex; flex-wrap: wrap;
     align-items: baseline; gap: 0.2rem 1rem; }
@@ -267,7 +266,7 @@ body.dark {
 .board-summary { font-size: 0.8rem; font-weight: normal; color: var(--text-muted); }
 .board-count[data-category]::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em;
     margin-right: 0.3em; margin-bottom: 0.1em; border-radius: 50%; background: var(--category); }
-.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.8rem;
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem;
     align-items: start; }
 .board-col-title { margin: 0 0 0.5rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em;
     color: var(--text-muted); display: flex; align-items: center; gap: 0.4rem; }
@@ -287,10 +286,9 @@ body.dark {
 .card-below { display: block; margin-top: 0.25rem; font-size: 0.75rem; color: var(--text-muted); }
 /* A reference toc (documents, architecture, ADRs) has no workflow to read: one compact grid. */
 .board-reference { display: block; }
-.board-reference .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.5rem; }
+.board-reference .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
 .board-reference .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
 @media (max-width: 600px) {
-    .board { grid-template-columns: 1fr; }
     .card[data-category="ended"] .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
 }
 
