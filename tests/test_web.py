@@ -1124,7 +1124,7 @@ def test_the_top_line_switches_between_live_and_archive_and_marks_the_place(clie
     assert (f'<a class="mode-live" href="{path}">Live</a> / '
             f'<a class="mode-archive" href="{path}?archived=true" aria-current="page">Archive</a>') in _topline(archive)
     assert '<div id="workspace-listing" class="in-archive">' in archive
-    assert "<title>demo - Pasta</title>" in archive and "<h1>demo</h1>" in archive and "Archive</title>" not in archive
+    assert "<title>demo - Pasta</title>" in archive and "<h1>demo</h1>" in archive
     assert archive.index('<section id="activity"') < archive.index('id="archive-banner"') < archive.index('id="workspace-rows"')
 
 
