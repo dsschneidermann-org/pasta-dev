@@ -141,6 +141,19 @@ def test_the_board_has_a_column_per_category_in_order_with_counts():
     assert out.index("Draft one") < out.index("Draft two")
 
 
+def test_the_board_draws_every_category_column_an_empty_one_with_count_0():
+    out = render_board_html(_tree(_node("toc:f", "toc", "active", "F", [_node("test-flow:o", "test-flow", "open", "Open one")])))
+    columns = [out.index(f'<section class="board-col" data-category="{category}"') for category in ("todo", "progress", "ended")]
+    assert columns == sorted(columns)
+    assert ('<section class="board-col" data-category="todo" data-empty="true"><h3 class="board-col-title">'
+            '<span class="dot" data-category="todo" aria-hidden="true"></span>To do <span class="count">0</span></h3>'
+            '<ul class="cards"></ul></section>') in out
+    assert '<section class="board-col" data-category="ended" data-empty="true">' in out
+    assert '<section class="board-col" data-category="progress"><h3' in out          # not empty: no marker
+    assert ('<span class="board-summary"><span class="board-count" data-category="progress">1 in progress</span>'
+            '</span>') in out                                                       # the summary lists only what is there
+
+
 def test_a_card_carries_the_chip_the_full_title_and_its_descendant_count():
     out = render_board_html(_tree(_node("toc:f", "toc", "active", "Features", [
         _node("test-flow:p", "test-flow", "open", "Parent", [

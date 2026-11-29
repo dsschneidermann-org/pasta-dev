@@ -291,6 +291,7 @@ body.dark {
 @media (max-width: 600px) {
     .board { grid-template-columns: 1fr; }
     .board-reference .cards { grid-template-columns: 1fr; }
+    .board-col[data-empty] { display: none; }
     .card[data-category="ended"] .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
 }
 

@@ -213,11 +213,15 @@ def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any
         summary = "   ".join((f'<span class="board-count" data-category="{category}">'
                                f'{len(members)} {CATEGORY_LABELS[category].lower()}</span>')
                               for category, members in groups)
-        columns = "".join((f'<section class="board-col" data-category="{category}"><h3 class="board-col-title">'
+        # Every category gets its column, an empty one included, so the board keeps its shape.
+        members_by_category = dict(groups)
+        columns = "".join((f'<section class="board-col" data-category="{category}"'
+                           f'{"" if members else " data-empty=\"true\""}><h3 class="board-col-title">'
                            f'<span class="dot" data-category="{category}" aria-hidden="true"></span>'
                            f'{CATEGORY_LABELS[category]} <span class="count">{len(members)}</span></h3>'
                            f"{cards(members)}</section>")
-                          for category, members in groups)
+                          for category, members in ((category, members_by_category.get(category, []))
+                                                    for category in CATEGORY_ORDER))
         body = f'<div class="board">{columns}</div>'
     return (f'<section class="toc-board"><h2 class="toc-board-title">'
             f'<a href="{_href(workspace_id, heading)}">{_escape(heading["title"])}</a>'

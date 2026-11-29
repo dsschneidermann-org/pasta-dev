@@ -834,6 +834,13 @@ def test_the_board_is_three_columns_one_on_a_narrow_screen_and_no_chip_has_a_fil
     narrow = narrow[:narrow.index("\n}")]
     assert ".board { grid-template-columns: 1fr; }" in narrow
     assert ".board-reference .cards { grid-template-columns: 1fr; }" in narrow
+
+
+def test_an_empty_board_column_is_hidden_on_a_narrow_screen():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    narrow = css[css.index("@media (max-width: 600px)"):]
+    narrow = narrow[:narrow.index("\n}")]
+    assert ".board-col[data-empty] { display: none; }" in narrow
     assert '.tag-status[data-category="progress"]' not in css
 
 
