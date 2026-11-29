@@ -1,5 +1,5 @@
 """The web UI's listings of a workspace tree: the workspace page's rows and board views and the page
-view's nav. Pure: a Store.tree() result in, an HTML string out.
+view's nav. Pure: a store.tree() result in, an HTML string out.
 
 Grouping by status category is display only. The stored child order holds inside every group, and the
 tree payload is read, never changed.

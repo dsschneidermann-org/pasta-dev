@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from src.serialize import workspace_from_dict
+from src.serialize import workspace_from_dict, workspace_to_dict
 from src.errors import (
     ConflictError,
     PastaError,
@@ -26,6 +26,7 @@ from src.errors import (
     ValidationError,
 )
 from src.store import Store
+from src import store
 
 
 def _child(result, page_type):
@@ -34,171 +35,208 @@ def _child(result, page_type):
 
 
 @pytest.fixture
-def store(tmp_path):
+def STORE(tmp_path):
     return Store(tmp_path)
 
 
-def _mutate(store, workspace_id, page_id, commands):
+def _mutate(STORE, workspace_id, page_id, commands):
     """Run a batch presenting the page's current status_revision_token on each command - the ordinary
     single-batch caller pattern (read the token, then write against it). A batch that transitions
     mid-sequence is deliberately not expressible this way: the transition regenerates the token, so
     a later command's stamp is stale - such tests present tokens explicitly instead."""
-    token = store.get_page(workspace_id, page_id).status_revision_token
+    token = store.get_page(STORE.load_workspace(workspace_id), page_id).status_revision_token
     stamped = [{**command, "args": {"statusRevisionToken": token, **(command.get("args") or {})}}
                for command in commands]
-    return store.mutate_page_batch(workspace_id, page_id, stamped)
+    return STORE.mutate_page_batch(workspace_id, page_id, stamped)
 
 
-def _closed_flow_child(store, workspace_id, parent_id):
+def _closed_flow_child(STORE, workspace_id, parent_id):
     """A non-pinned test-flow child of `parent_id`, taken to `closed` - what the test-lifecycle
     ship guard over its test-flow children accepts."""
-    flow = store.create_page(workspace_id, "test-flow", "Change", parent_id=parent_id).page
-    _mutate(store, workspace_id, flow.id, [{"command": "open"}])
-    _mutate(store, workspace_id, flow.id, [
+    flow = STORE.create_page(workspace_id, "test-flow", "Change", parent_id=parent_id).page
+    _mutate(STORE, workspace_id, flow.id, [{"command": "open"}])
+    _mutate(STORE, workspace_id, flow.id, [
         {"command": "close", "args": {"sha": "abc123", "message": "Ship it"}}])
     return flow
 
 
-def test_create_and_list_workspace(store):
-    workspace = store.create_workspace("demo")
+def test_create_and_list_workspace(STORE):
+    workspace = STORE.create_workspace("demo")
     assert workspace.id.startswith("ws:")
-    listed = store.list_workspaces()
+    listed = STORE.list_workspaces()
     assert [w["name"] for w in listed] == ["demo"]
     assert listed[0]["id"] == workspace.id
 
 
-def test_create_page_persists_across_reload(store, tmp_path):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
+def test_create_page_persists_across_reload(STORE, tmp_path):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
 
     # A brand-new Store over the same directory must see the page (it's on disk).
     reopened = Store(tmp_path)
-    fetched = reopened.get_page(workspace.id, page.id)
+    fetched = store.get_page(reopened.load_workspace(workspace.id), page.id)
     assert fetched.title == "Page title"
     assert fetched.status == "active"
 
-    tree = reopened.tree(workspace.id)
+    tree = store.tree(reopened.load_workspace(workspace.id))
     assert tree["nodes"][0]["id"] == page.id
 
 
-def test_mutate_persists(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-flow", "A change").page
-    _mutate(store, workspace.id, page.id, [
+def test_mutate_persists(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-flow", "A change").page
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "setSummary", "args": {"text": "The body."}}
     ])
-    _mutate(store, workspace.id, page.id, [
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "open"}
     ])
 
-    fetched = store.get_page(workspace.id, page.id)
+    fetched = store.get_page(STORE.load_workspace(workspace.id), page.id)
     assert fetched.sections["summary"]["body"] == "The body."
     assert fetched.status == "open"
 
 
-def test_child_page_and_tree(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "Parent").page
-    child = store.create_page(workspace.id, "test-flow", "A change", parent_id=parent.id).page
-    tree = store.tree(workspace.id)
+def test_create_page_returns_the_workspace_it_saved(STORE):
+    workspace_id = STORE.create_workspace("demo").id
+    result = STORE.create_page(workspace_id, "test-lifecycle", "Feature")
+    assert result.workspace.pages[result.page.id] is result.page
+    assert result.children and all(result.workspace.pages[child.id] is child for child in result.children)
+    assert workspace_to_dict(result.workspace) == workspace_to_dict(STORE.load_workspace(workspace_id))
+
+
+def test_mutate_page_batch_returns_the_workspace_it_saved(STORE):
+    workspace_id = STORE.create_workspace("demo").id
+    page = STORE.create_page(workspace_id, "test-fields", "Page title").page
+    result = STORE.mutate_page_batch(workspace_id, page.id, [
+        {"command": "setBody", "args": {"statusRevisionToken": page.status_revision_token, "text": "The body."}}])
+    assert result.workspace.pages[page.id] is result.page
+    assert result.workspace.pages[page.id].sections["basics"]["body"] == "The body."
+    assert workspace_to_dict(result.workspace) == workspace_to_dict(STORE.load_workspace(workspace_id))
+
+
+def test_child_page_and_tree(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-flow", "A change", parent_id=parent.id).page
+    tree = store.tree(STORE.load_workspace(workspace.id))
     assert tree["nodes"][0]["id"] == parent.id
     assert tree["nodes"][0]["children"][0]["id"] == child.id
 
 
-def test_duplicate_sibling_title_allowed(store):
+def test_the_reads_project_a_loaded_workspace_without_opening_its_file(STORE):
+    workspace_id = STORE.create_workspace("demo").id
+    page = STORE.create_page(workspace_id, "test-fields", "Lantern notes").page
+    workspace = STORE.load_workspace(workspace_id)
+    STORE._path_for(workspace_id).unlink()   # a read that opened the file would raise NotFoundError now
+
+    assert store.get_page(workspace, page.id).title == "Lantern notes"
+    assert store.tree(workspace)["nodes"][0]["id"] == page.id
+    assert store.outline(workspace, page.id)["pageId"] == page.id
+    assert "Lantern notes" in store.render_markdown(workspace, page.id)
+    assert "Lantern notes" in store.render_markdown(workspace)
+    assert [hit["pageId"] for hit in store.search(workspace, "lantern")["hits"]] == [page.id]
+    assert {"do", "blocked", "humanGates", "attention"} <= set(store.next_actions(workspace, page.id))
+    assert store.attention(workspace) == {"workspaceId": workspace_id, "attention": []}
+    assert store.get_workspace_guidance(workspace)["workspaceId"] == workspace_id
+    with pytest.raises(NotFoundError, match=f"Page 'test-fields:missing' not found in workspace '{workspace_id}'"):
+        store.get_page(workspace, "test-fields:missing")
+
+
+def test_duplicate_sibling_title_allowed(STORE):
     # Sibling titles are not reserved: two siblings may share a title (a title is a label, not an id).
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "Same").page
-    b = store.create_page(workspace.id, "test-flow", "Same").page
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "Same").page
+    b = STORE.create_page(workspace.id, "test-flow", "Same").page
     assert a.id != b.id
-    titles = [store.get_page(workspace.id, pid).title
-              for pid in store.load_workspace(workspace.id).root_page_ids]
+    titles = [store.get_page(STORE.load_workspace(workspace.id), pid).title
+              for pid in STORE.load_workspace(workspace.id).root_page_ids]
     assert titles == ["Same", "Same"]
 
 
-def test_unknown_type_and_missing_ids(store):
-    workspace = store.create_workspace("demo")
+def test_unknown_type_and_missing_ids(STORE):
+    workspace = STORE.create_workspace("demo")
     with pytest.raises(ValidationError):
-        store.create_page(workspace.id, "nonexistent-type", "x")
+        STORE.create_page(workspace.id, "nonexistent-type", "x")
     with pytest.raises(NotFoundError):
-        store.get_page(workspace.id, "test-fields:missing")
+        store.get_page(STORE.load_workspace(workspace.id), "test-fields:missing")
     with pytest.raises(NotFoundError):
-        store.get_page("ws:missing", "test-fields:missing")
+        STORE.load_workspace("ws:missing")
 
 
-def test_no_temp_files_left_after_writes(store, tmp_path):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
-    _mutate(store, workspace.id, page.id, [
+def test_no_temp_files_left_after_writes(STORE, tmp_path):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "setBody", "args": {"text": "x"}}
     ])
     leftovers = [p.name for p in tmp_path.iterdir() if ".tmp-" in p.name]
     assert leftovers == [], f"atomic write left temp files: {leftovers}"
 
 
-def test_lifecycle_auto_creates_children(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+def test_lifecycle_auto_creates_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     assert sorted(child.type for child in result.children) == ["test-child"]
     # It is pinned into the tree under the parent.
-    root = store.tree(workspace.id)["nodes"][0]
+    root = store.tree(STORE.load_workspace(workspace.id))["nodes"][0]
     assert {child["type"] for child in root["children"]} == {"test-child"}
 
 
-def test_add_decision_ref_integrity(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+def test_add_decision_ref_integrity(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent, child = result.page, _child(result, "test-child")
     # A decision referencing a non-existent question aborts the commit.
     with pytest.raises(ValidationError):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addDecisions", "args": {"blocks": [{"kind": "decision", "questionId": "nope", "text": "x"}]}}
         ])
     # Mint the question on the parent, then the same decision resolves.
-    asked_created = _mutate(store, workspace.id, parent.id, [
+    asked_created = _mutate(STORE, workspace.id, parent.id, [
         {"command": "askQuestion", "args": {"text": "contrast?"}}
     ]).created_ids
-    result = _mutate(store, workspace.id, child.id, [
+    result = _mutate(STORE, workspace.id, child.id, [
         {"command": "addDecisions", "args": {"blocks": [{"kind": "decision", "questionId": asked_created[0], "text": "WCAG AA"}]}}
     ]).page
     assert result.sections["decisions"]["body"][0]["questionId"] == asked_created[0]
 
 
 @pytest.mark.parametrize("text", [5, ["x"], {"a": 1}])
-def test_a_block_text_arg_of_the_wrong_type_is_rejected_not_stored(store, text):
+def test_a_block_text_arg_of_the_wrong_type_is_rejected_not_stored(STORE, text):
     """A block's plain-text arg is type-checked like the same arg on a command, so a value that is
     not a string aborts the batch instead of being written."""
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent, child = result.page, _child(result, "test-child")
-    asked = _mutate(store, workspace.id, parent.id, [
+    asked = _mutate(STORE, workspace.id, parent.id, [
         {"command": "askQuestion", "args": {"text": "contrast?"}}
     ]).created_ids
     with pytest.raises(ValidationError, match="must be of type 'string'"):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addDecisions", "args": {"blocks": [
                 {"kind": "decision", "questionId": asked[0], "text": text}]}}
         ])
-    assert store.get_page(workspace.id, child.id).sections["decisions"]["body"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["decisions"]["body"] == []
 
 
-def test_list_add_ref_check_rejects_a_dangling_parent_reference(store):
+def test_list_add_ref_check_rejects_a_dangling_parent_reference(STORE):
     """The ref check is kind-agnostic: a list add carries it as the blocks addDecision above does,
     so a dangling id aborts the whole batch before anything is written."""
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent, child = result.page, _child(result, "test-child")
     with pytest.raises(ValidationError, match="does not reference an existing element"):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addNote", "args": {"questionId": "nope", "text": "x"}}
         ])
     # All-or-nothing: the rejected batch wrote nothing.
-    assert store.get_page(workspace.id, child.id).sections["notes"]["items"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["notes"]["items"] == []
     # Mint the question on the parent, then the same note resolves.
-    asked_created = _mutate(store, workspace.id, parent.id, [
+    asked_created = _mutate(STORE, workspace.id, parent.id, [
         {"command": "askQuestion", "args": {"text": "contrast?"}}
     ]).created_ids
-    noted = _mutate(store, workspace.id, child.id, [
+    noted = _mutate(STORE, workspace.id, child.id, [
         {"command": "addNote", "args": {"questionId": asked_created[0], "text": "checked at AA"}}
     ]).page
     assert len(noted.sections["notes"]["items"]) == 1
@@ -211,433 +249,433 @@ def test_list_add_ref_check_rejects_a_dangling_parent_reference(store):
     {"command": "addDecisions", "args": {"blocks": [
         {"kind": "decision", "questionId": ["x"], "text": "x"}]}},
 ])
-def test_a_ref_argument_that_is_not_an_id_is_rejected_not_crashed(store, command):
+def test_a_ref_argument_that_is_not_an_id_is_rejected_not_crashed(STORE, command):
     """The ref check reads its argument before it is validated, so an array or object where an id
     belongs must be rejected as a reference to nothing rather than crash the check."""
-    workspace = store.create_workspace("demo")
-    child = _child(store.create_page(workspace.id, "test-lifecycle", "Dark mode"), "test-child")
+    workspace = STORE.create_workspace("demo")
+    child = _child(STORE.create_page(workspace.id, "test-lifecycle", "Dark mode"), "test-child")
     with pytest.raises(ValidationError, match="does not reference an existing element"):
-        _mutate(store, workspace.id, child.id, [command])
-    page = store.get_page(workspace.id, child.id)
+        _mutate(STORE, workspace.id, child.id, [command])
+    page = store.get_page(STORE.load_workspace(workspace.id), child.id)
     assert page.sections["notes"]["items"] == []
     assert page.sections["decisions"]["body"] == []
 
 
-def test_inline_ref_integrity_mutate_page(store):
-    workspace = store.create_workspace("demo")
-    target = store.create_page(workspace.id, "test-fields", "Target").page
-    doc = store.create_page(workspace.id, "test-blocks", "Doc").page
+def test_inline_ref_integrity_mutate_page(STORE):
+    workspace = STORE.create_workspace("demo")
+    target = STORE.create_page(workspace.id, "test-fields", "Target").page
+    doc = STORE.create_page(workspace.id, "test-blocks", "Doc").page
     # A dangling inline page-ref aborts the commit and writes nothing.
     with pytest.raises(ValidationError):
-        _mutate(store, workspace.id, doc.id, [
+        _mutate(STORE, workspace.id, doc.id, [
             {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": ["see ", {"ref": "test-fields:nope"}]}]}}
         ])
-    assert store.get_page(workspace.id, doc.id).sections["body"]["body"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), doc.id).sections["body"]["body"] == []
     # A ref to an existing page is accepted and stored verbatim.
-    _mutate(store, workspace.id, doc.id, [
+    _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": [{"ref": target.id}]}]}}
     ])
-    assert store.get_page(workspace.id, doc.id).sections["body"]["body"][0]["inlines"] == [{"ref": target.id}]
+    assert store.get_page(STORE.load_workspace(workspace.id), doc.id).sections["body"]["body"][0]["inlines"] == [{"ref": target.id}]
     # A self-ref (the page referencing itself) resolves.
-    _mutate(store, workspace.id, doc.id, [
+    _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": [{"ref": doc.id}]}]}}
     ])
     # A ref to an archived page still resolves - archived pages remain in the workspace.
-    store.archive_page(workspace.id, target.id)
-    _mutate(store, workspace.id, doc.id, [
+    STORE.archive_page(workspace.id, target.id)
+    _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": [{"ref": target.id}]}]}}
     ])
-    assert len(store.get_page(workspace.id, doc.id).sections["body"]["body"]) == 3
+    assert len(store.get_page(STORE.load_workspace(workspace.id), doc.id).sections["body"]["body"]) == 3
 
 
-def test_inline_ref_integrity_batch_all_or_nothing(store):
-    workspace = store.create_workspace("demo")
-    target = store.create_page(workspace.id, "test-fields", "Target").page
-    doc = store.create_page(workspace.id, "test-blocks", "Doc").page
+def test_inline_ref_integrity_batch_all_or_nothing(STORE):
+    workspace = STORE.create_workspace("demo")
+    target = STORE.create_page(workspace.id, "test-fields", "Target").page
+    doc = STORE.create_page(workspace.id, "test-blocks", "Doc").page
     # A dangling ref anywhere in the batch aborts the whole batch - nothing commits.
     with pytest.raises(ValidationError):
-        _mutate(store, workspace.id, doc.id, [
+        _mutate(STORE, workspace.id, doc.id, [
             {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": [{"ref": target.id}]}]}},
             {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": [{"ref": "test-fields:nope"}]}]}},
         ])
-    assert store.get_page(workspace.id, doc.id).sections["body"]["body"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), doc.id).sections["body"]["body"] == []
     # An all-valid batch commits every command.
-    _mutate(store, workspace.id, doc.id, [
+    _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": [{"ref": target.id}]}]}},
         {"command": "addBody", "args": {"blocks": [{"kind": "heading", "level": 2, "inlines": ["ok ", {"ref": target.id}]}]}},
     ])
-    assert len(store.get_page(workspace.id, doc.id).sections["body"]["body"]) == 2
+    assert len(store.get_page(STORE.load_workspace(workspace.id), doc.id).sections["body"]["body"]) == 2
 
 
-def test_render_markdown_resolves_ref_title(store):
-    workspace = store.create_workspace("demo")
-    target = store.create_page(workspace.id, "test-fields", "Page title").page
-    doc = store.create_page(workspace.id, "test-blocks", "Doc").page
-    _mutate(store, workspace.id, doc.id, [
+def test_render_markdown_resolves_ref_title(STORE):
+    workspace = STORE.create_workspace("demo")
+    target = STORE.create_page(workspace.id, "test-fields", "Page title").page
+    doc = STORE.create_page(workspace.id, "test-blocks", "Doc").page
+    _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": ["see ", {"ref": target.id}]}]}}
     ])
     # render_markdown resolves the ref to the target title and the real page route.
-    md = store.render_markdown(workspace.id, doc.id)
+    md = store.render_markdown(STORE.load_workspace(workspace.id), doc.id)
     assert f"[Page title](/{workspace.id}/page/{target.id})" in md
     # show_archived flows onto the ref link.
-    md_arch = store.render_markdown(workspace.id, doc.id, show_archived=True)
+    md_arch = store.render_markdown(STORE.load_workspace(workspace.id), doc.id, show_archived=True)
     assert f"[Page title](/{workspace.id}/page/{target.id}?archived=true)" in md_arch
 
 
-def test_ship_guard_blocks_until_child_complete(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+def test_ship_guard_blocks_until_child_complete(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent = result.page
     child = _child(result, "test-child")
 
     # The child's markReady is parent-gated, so take the parent to `planning` first. Then author the
     # child's step + check (structural, draft-only) and mark it ready - a ready child is what the
     # beginImplementation page-status guard requires before building.
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "A dark theme."}},
         {"command": "beginPlanning"},
     ])
-    step_created = _mutate(store, workspace.id, child.id, [
+    step_created = _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "build"}}
     ]).created_ids
-    check_created = _mutate(store, workspace.id, child.id, [
+    check_created = _mutate(STORE, workspace.id, child.id, [
         {"command": "addCheck", "args": {"text": "renders"}}
     ]).created_ids
-    _mutate(store, workspace.id, child.id, [{"command": "markReady"}])
+    _mutate(STORE, workspace.id, child.id, [{"command": "markReady"}])
 
     # Reach building. The review gate now refuses to advance while the step is todo and the check
     # pending (the two element-status guards on submitForReview).
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "addPart", "args": {"name": "Renderer"}},
         {"command": "beginImplementation"},
     ])
     with pytest.raises(IllegalCommandError):
-        _mutate(store, workspace.id, parent.id, [{"command": "submitForReview"}])
+        _mutate(STORE, workspace.id, parent.id, [{"command": "submitForReview"}])
 
     # Marks are recordable while the child is `ready`; address both, then review and a (human) ship
     # both pass the guard.
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepDone", "args": {"stepId": step_created[0]}}
     ])
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markCheckPassed", "args": {"checkId": check_created[0]}}
     ])
-    _mutate(store, workspace.id, parent.id, [{"command": "submitForReview"}])
-    _closed_flow_child(store, workspace.id, parent.id)
-    shipped = _mutate(store, workspace.id, parent.id, [{"command": "ship"}]).page
+    _mutate(STORE, workspace.id, parent.id, [{"command": "submitForReview"}])
+    _closed_flow_child(STORE, workspace.id, parent.id)
+    shipped = _mutate(STORE, workspace.id, parent.id, [{"command": "ship"}]).page
     assert shipped.status == "done"
 
 
-def test_skip_counts_as_addressed_for_review_and_ship(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+def test_skip_counts_as_addressed_for_review_and_ship(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent = result.page
     child = _child(result, "test-child")
 
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "A dark theme."}},
         {"command": "beginPlanning"},
     ])
-    step_created = _mutate(store, workspace.id, child.id, [
+    step_created = _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "build"}}
     ]).created_ids
-    check_created = _mutate(store, workspace.id, child.id, [
+    check_created = _mutate(STORE, workspace.id, child.id, [
         {"command": "addCheck", "args": {"text": "renders"}}
     ]).created_ids
-    _mutate(store, workspace.id, child.id, [{"command": "markReady"}])
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, child.id, [{"command": "markReady"}])
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "addPart", "args": {"name": "Renderer"}},
         {"command": "beginImplementation"},
     ])
 
     # A deliberately skipped step and check are addressed: the review gate opens and the (human)
     # ship gate passes, because skipped is in each guard's allowed set.
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepSkipped", "args": {"stepId": step_created[0]}}
     ])
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markCheckSkipped", "args": {"checkId": check_created[0]}}
     ])
-    _mutate(store, workspace.id, parent.id, [{"command": "submitForReview"}])
-    _closed_flow_child(store, workspace.id, parent.id)
-    shipped = _mutate(store, workspace.id, parent.id, [{"command": "ship"}]).page
+    _mutate(STORE, workspace.id, parent.id, [{"command": "submitForReview"}])
+    _closed_flow_child(STORE, workspace.id, parent.id)
+    shipped = _mutate(STORE, workspace.id, parent.id, [{"command": "ship"}]).page
     assert shipped.status == "done"
 
 
-def _lifecycle_in_review(store):
+def _lifecycle_in_review(STORE):
     """A test-lifecycle page in `review` whose pinned test-child step is done and check passed, so
     only ship's guard over its test-flow children is left to decide ship."""
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent, child = result.page, _child(result, "test-child")
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "A dark theme."}},
         {"command": "beginPlanning"},
     ])
-    step_id = _mutate(store, workspace.id, child.id, [
+    step_id = _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "build"}}]).created_ids[0]
-    check_id = _mutate(store, workspace.id, child.id, [
+    check_id = _mutate(STORE, workspace.id, child.id, [
         {"command": "addCheck", "args": {"text": "renders"}}]).created_ids[0]
-    _mutate(store, workspace.id, child.id, [{"command": "markReady"}])
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [{"command": "markReady"}])
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepDone", "args": {"stepId": step_id}},
         {"command": "markCheckPassed", "args": {"checkId": check_id}},
     ])
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "addPart", "args": {"name": "Renderer"}},
         {"command": "beginImplementation"},
     ])
-    _mutate(store, workspace.id, parent.id, [{"command": "submitForReview"}])
+    _mutate(STORE, workspace.id, parent.id, [{"command": "submitForReview"}])
     return workspace, parent
 
 
-def test_child_guard_refuses_a_page_with_no_child_of_its_type(store):
-    workspace, parent = _lifecycle_in_review(store)
+def test_child_guard_refuses_a_page_with_no_child_of_its_type(STORE):
+    workspace, parent = _lifecycle_in_review(STORE)
     with pytest.raises(IllegalCommandError, match="there is no 'test-flow' child page"):
-        _mutate(store, workspace.id, parent.id, [{"command": "ship"}])
+        _mutate(STORE, workspace.id, parent.id, [{"command": "ship"}])
 
 
-def test_child_guard_ignores_an_archived_child(store):
-    workspace, parent = _lifecycle_in_review(store)
-    stalled = store.create_page(workspace.id, "test-flow", "Stalled", parent_id=parent.id).page
-    _mutate(store, workspace.id, stalled.id, [{"command": "open"}])
-    _closed_flow_child(store, workspace.id, parent.id)
+def test_child_guard_ignores_an_archived_child(STORE):
+    workspace, parent = _lifecycle_in_review(STORE)
+    stalled = STORE.create_page(workspace.id, "test-flow", "Stalled", parent_id=parent.id).page
+    _mutate(STORE, workspace.id, stalled.id, [{"command": "open"}])
+    _closed_flow_child(STORE, workspace.id, parent.id)
     with pytest.raises(IllegalCommandError, match="is 'open'"):
-        _mutate(store, workspace.id, parent.id, [{"command": "ship"}])
-    store.archive_page(workspace.id, stalled.id)
-    shipped = _mutate(store, workspace.id, parent.id, [{"command": "ship"}]).page
+        _mutate(STORE, workspace.id, parent.id, [{"command": "ship"}])
+    STORE.archive_page(workspace.id, stalled.id)
+    shipped = _mutate(STORE, workspace.id, parent.id, [{"command": "ship"}]).page
     assert shipped.status == "done"
 
 
-def test_child_guard_refuses_when_its_only_child_is_archived(store):
-    workspace, parent = _lifecycle_in_review(store)
-    flow = _closed_flow_child(store, workspace.id, parent.id)
-    store.archive_page(workspace.id, flow.id)
+def test_child_guard_refuses_when_its_only_child_is_archived(STORE):
+    workspace, parent = _lifecycle_in_review(STORE)
+    flow = _closed_flow_child(STORE, workspace.id, parent.id)
+    STORE.archive_page(workspace.id, flow.id)
     with pytest.raises(IllegalCommandError, match="there is no 'test-flow' child page"):
-        _mutate(store, workspace.id, parent.id, [{"command": "ship"}])
+        _mutate(STORE, workspace.id, parent.id, [{"command": "ship"}])
 
 
-def test_link_guard_refuses_a_page_with_no_link(store):
-    workspace = store.create_workspace("demo")
-    page, _ = _page_with_one_item(store, workspace.id)
+def test_link_guard_refuses_a_page_with_no_link(STORE):
+    workspace = STORE.create_workspace("demo")
+    page, _ = _page_with_one_item(STORE, workspace.id)
     with pytest.raises(IllegalCommandError, match="there is no 'evidence' link to a live 'test-flow' page"):
-        _mutate(store, workspace.id, page.id, [{"command": "markReady"}])
+        _mutate(STORE, workspace.id, page.id, [{"command": "markReady"}])
 
 
-def test_link_guard_ignores_a_link_with_another_role_or_target_type(store):
-    workspace = store.create_workspace("demo")
-    page, _ = _page_with_one_item(store, workspace.id)
-    flow = store.create_page(workspace.id, "test-flow", "Evidence").page
-    fields = store.create_page(workspace.id, "test-fields", "Not evidence").page
-    _mutate(store, workspace.id, page.id, [
+def test_link_guard_ignores_a_link_with_another_role_or_target_type(STORE):
+    workspace = STORE.create_workspace("demo")
+    page, _ = _page_with_one_item(STORE, workspace.id)
+    flow = STORE.create_page(workspace.id, "test-flow", "Evidence").page
+    fields = STORE.create_page(workspace.id, "test-fields", "Not evidence").page
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "addLink", "args": {"toId": flow.id, "role": "relates-to"}},
         {"command": "addLink", "args": {"toId": fields.id, "role": "evidence"}},
     ])
     with pytest.raises(IllegalCommandError, match="a test-flow page must be linked as evidence"):
-        _mutate(store, workspace.id, page.id, [{"command": "markReady"}])
+        _mutate(STORE, workspace.id, page.id, [{"command": "markReady"}])
 
 
-def test_link_guard_ignores_an_archived_target(store):
-    workspace = store.create_workspace("demo")
-    page, _ = _page_with_one_item(store, workspace.id)
-    flow = store.create_page(workspace.id, "test-flow", "Evidence").page
-    _mutate(store, workspace.id, page.id, [
+def test_link_guard_ignores_an_archived_target(STORE):
+    workspace = STORE.create_workspace("demo")
+    page, _ = _page_with_one_item(STORE, workspace.id)
+    flow = STORE.create_page(workspace.id, "test-flow", "Evidence").page
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "addLink", "args": {"toId": flow.id, "role": "evidence"}}])
-    store.archive_page(workspace.id, flow.id)
+    STORE.archive_page(workspace.id, flow.id)
     with pytest.raises(IllegalCommandError, match="a test-flow page must be linked as evidence"):
-        _mutate(store, workspace.id, page.id, [{"command": "markReady"}])
-    store.unarchive_page(workspace.id, flow.id)
-    ready = _mutate(store, workspace.id, page.id, [{"command": "markReady"}]).page
+        _mutate(STORE, workspace.id, page.id, [{"command": "markReady"}])
+    STORE.unarchive_page(workspace.id, flow.id)
+    ready = _mutate(STORE, workspace.id, page.id, [{"command": "markReady"}]).page
     assert ready.status == "ready"
 
 
-def test_link_guard_passes_on_a_link_added_in_the_same_batch(store):
-    workspace = store.create_workspace("demo")
-    page, _ = _page_with_one_item(store, workspace.id)
-    flow = store.create_page(workspace.id, "test-flow", "Evidence").page
-    ready = _mutate(store, workspace.id, page.id, [
+def test_link_guard_passes_on_a_link_added_in_the_same_batch(STORE):
+    workspace = STORE.create_workspace("demo")
+    page, _ = _page_with_one_item(STORE, workspace.id)
+    flow = STORE.create_page(workspace.id, "test-flow", "Evidence").page
+    ready = _mutate(STORE, workspace.id, page.id, [
         {"command": "addLink", "args": {"toId": flow.id, "role": "evidence"}},
         {"command": "markReady"},
     ]).page
     assert ready.status == "ready"
 
 
-def test_next_actions_reports_a_link_guard_as_the_blocked_reason(store):
-    workspace = store.create_workspace("demo")
-    page, _ = _page_with_one_item(store, workspace.id)
-    actions = store.next_actions(workspace.id, page.id)
+def test_next_actions_reports_a_link_guard_as_the_blocked_reason(STORE):
+    workspace = STORE.create_workspace("demo")
+    page, _ = _page_with_one_item(STORE, workspace.id)
+    actions = store.next_actions(STORE.load_workspace(workspace.id), page.id)
     blocked = {edge["command"]: edge["reason"] for edge in actions["blocked"]}
     assert "a test-flow page must be linked as evidence" in blocked["markReady"]
     assert "markReady" not in [edge.get("command") for edge in actions["do"]]
 
 
-def test_next_actions_ranks_unmet_content_ahead_of_a_link_guard(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-element-blocks", "Plan").page
+def test_next_actions_ranks_unmet_content_ahead_of_a_link_guard(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-element-blocks", "Plan").page
     blocked = {edge["command"]: edge["reason"]
-               for edge in store.next_actions(workspace.id, page.id)["blocked"]}
+               for edge in store.next_actions(STORE.load_workspace(workspace.id), page.id)["blocked"]}
     assert blocked["markReady"] == "requires: items.items"
 
 
-def test_reopen_unskips_a_step(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feature")
+def test_reopen_unskips_a_step(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feature")
     parent = result.page
     child = _child(result, "test-child")
 
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "x"}},
         {"command": "beginPlanning"},
     ])
-    step_created = _mutate(store, workspace.id, child.id, [
+    step_created = _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "build"}}
     ]).created_ids
-    _mutate(store, workspace.id, child.id, [{"command": "markReady"}])
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, child.id, [{"command": "markReady"}])
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "addPart", "args": {"name": "R"}},
         {"command": "beginImplementation"},
     ])
 
     # skip fires todo -> skipped; reopen fires skipped -> todo (the same reopen event that also
     # fires done -> todo). The reopened step is unaddressed again, so the review gate rejects it.
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepSkipped", "args": {"stepId": step_created[0]}}
     ])
-    assert store.get_page(workspace.id, child.id).sections["steps"]["items"][0]["status"] == "skipped"
-    _mutate(store, workspace.id, child.id, [
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["steps"]["items"][0]["status"] == "skipped"
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepTodo", "args": {"stepId": step_created[0]}}
     ])
-    assert store.get_page(workspace.id, child.id).sections["steps"]["items"][0]["status"] == "todo"
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["steps"]["items"][0]["status"] == "todo"
     with pytest.raises(IllegalCommandError):
-        _mutate(store, workspace.id, parent.id, [{"command": "submitForReview"}])
+        _mutate(STORE, workspace.id, parent.id, [{"command": "submitForReview"}])
 
 
-def test_begin_implementation_blocked_until_children_ready(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feature")
+def test_begin_implementation_blocked_until_children_ready(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feature")
     parent, child = result.page, _child(result, "test-child")
 
     # Reach planning and satisfy the required-content gate (a part), leaving the child in draft. The
     # transition takes its own batch: a command after a transition would carry the now-stale token.
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "x"}},
         {"command": "beginPlanning"},
     ])
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "addPart", "args": {"name": "R"}},
     ])
 
     # The child is still draft, so beginImplementation is rejected (page-status guard) and surfaces
     # in nextActions as a blocked agent edge whose reason names the unmet 'ready' status.
     with pytest.raises(IllegalCommandError):
-        _mutate(store, workspace.id, parent.id, [{"command": "beginImplementation"}])
-    blocked = {edge["command"]: edge for edge in store.next_actions(workspace.id, parent.id)["blocked"]}
+        _mutate(STORE, workspace.id, parent.id, [{"command": "beginImplementation"}])
+    blocked = {edge["command"]: edge for edge in store.next_actions(STORE.load_workspace(workspace.id), parent.id)["blocked"]}
     assert "beginImplementation" in blocked and "ready" in blocked["beginImplementation"]["reason"]
 
     # Once the child has its step and is ready, beginImplementation succeeds.
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "build"}},
         {"command": "markReady"},
     ])
-    advanced = _mutate(store, workspace.id, parent.id, [{"command": "beginImplementation"}]).page
+    advanced = _mutate(STORE, workspace.id, parent.id, [{"command": "beginImplementation"}]).page
     assert advanced.status == "building"
 
 
-def test_outline_returns_section_tree(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "A").page
-    outline = store.outline(workspace.id, page.id)
+def test_outline_returns_section_tree(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "A").page
+    outline = store.outline(STORE.load_workspace(workspace.id), page.id)
     keys = [section["key"] for section in outline["sections"]]
     assert keys[0] == "basics" and "items" in keys
     assert outline["sections"][0]["order"] == 0
 
 
-def test_outline_carries_the_current_status_and_no_content(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-flow", "A").page
-    outline = store.outline(workspace.id, page.id)
+def test_outline_carries_the_current_status_and_no_content(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-flow", "A").page
+    outline = store.outline(STORE.load_workspace(workspace.id), page.id)
     assert set(outline) == {"pageId", "type", "title", "status", "sections"}
     assert outline["status"] == "draft"
-    _mutate(store, workspace.id, page.id, [{"command": "open"}])
-    assert store.outline(workspace.id, page.id)["status"] == "open"
+    _mutate(STORE, workspace.id, page.id, [{"command": "open"}])
+    assert store.outline(STORE.load_workspace(workspace.id), page.id)["status"] == "open"
 
 
-def test_render_markdown_page_and_tree(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
-    _mutate(store, workspace.id, page.id, [
+def test_render_markdown_page_and_tree(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "setBody", "args": {"text": "The body."}}
     ])
-    md = store.render_markdown(workspace.id, page.id)
+    md = store.render_markdown(STORE.load_workspace(workspace.id), page.id)
     assert "# Page title" in md and "The body." in md
-    tree_md = store.render_markdown(workspace.id)            # whole tree
+    tree_md = store.render_markdown(STORE.load_workspace(workspace.id))            # whole tree
     assert "# demo" in tree_md and "Page title" in tree_md
 
 
-def test_web_only_text_never_reaches_the_markdown_render(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
+def test_web_only_text_never_reaches_the_markdown_render(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
     text = "Fixture presentation: shown to people on the web UI only."
-    assert text not in store.render_markdown(workspace.id, page.id)
-    assert text not in store.render_markdown(workspace.id, page.id, show_archived=True)
-    assert text not in store.render_markdown(workspace.id)               # whole tree
-    assert "body" not in store.get_page(workspace.id, page.id).sections["presentation"]
-    assert store.search(workspace.id, "presentation")["hits"] == []
+    assert text not in store.render_markdown(STORE.load_workspace(workspace.id), page.id)
+    assert text not in store.render_markdown(STORE.load_workspace(workspace.id), page.id, show_archived=True)
+    assert text not in store.render_markdown(STORE.load_workspace(workspace.id))               # whole tree
+    assert "body" not in store.get_page(STORE.load_workspace(workspace.id), page.id).sections["presentation"]
+    assert store.search(STORE.load_workspace(workspace.id), "presentation")["hits"] == []
 
 
-def test_render_markdown_child_pages_links(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "Parent").page
-    child = store.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
+def test_render_markdown_child_pages_links(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
     # a single-page render lists the parent's direct child as a titled link
-    md = store.render_markdown(workspace.id, parent.id)
+    md = store.render_markdown(STORE.load_workspace(workspace.id), parent.id)
     assert "## Child pages" in md
     assert f"- [Child](/{workspace.id}/page/{child.id})" in md
     # and the whole-tree render resolves it too (build_ref_context supplies the titles)
-    tree_md = store.render_markdown(workspace.id)
+    tree_md = store.render_markdown(STORE.load_workspace(workspace.id))
     assert f"- [Child](/{workspace.id}/page/{child.id})" in tree_md
 
 
-def test_search_ranks_and_resolves_partial_id(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "Concurrency model").page
-    _mutate(store, workspace.id, a.id, [
+def test_search_ranks_and_resolves_partial_id(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "Concurrency model").page
+    _mutate(STORE, workspace.id, a.id, [
         {"command": "setBody", "args": {"text": "concurrency and locking"}}
     ])
-    store.create_page(workspace.id, "test-fields", "Rendering")
+    STORE.create_page(workspace.id, "test-fields", "Rendering")
 
-    hits = store.search(workspace.id, "concur")["hits"]
+    hits = store.search(STORE.load_workspace(workspace.id), "concur")["hits"]
     assert hits and hits[0]["pageId"] == a.id               # word-prefix finds "concurrency"
     assert hits[0]["archived"] is False                     # every hit reports its archived state
 
     token = a.id.rsplit("-", 1)[1]                          # a genuinely PARTIAL id: the suffix
-    assert [hit["pageId"] for hit in store.search(workspace.id, f"id:{token}")["hits"]] == [a.id]
-    assert store.search(workspace.id, f"id:{a.id}")["hits"][0]["pageId"] == a.id      # full id too
-    assert store.search(workspace.id, f"ID:{token.upper()}")["hits"][0]["pageId"] == a.id  # no case
+    assert [hit["pageId"] for hit in store.search(STORE.load_workspace(workspace.id), f"id:{token}")["hits"]] == [a.id]
+    assert store.search(STORE.load_workspace(workspace.id), f"id:{a.id}")["hits"][0]["pageId"] == a.id      # full id too
+    assert store.search(STORE.load_workspace(workspace.id), f"ID:{token.upper()}")["hits"][0]["pageId"] == a.id  # no case
 
     # a colon-bearing query WITHOUT the id: prefix is ordinary text search, not id resolution
-    assert all(hit["pageId"] != a.id for hit in store.search(workspace.id, f"type:{token}")["hits"])
+    assert all(hit["pageId"] != a.id for hit in store.search(STORE.load_workspace(workspace.id), f"type:{token}")["hits"])
 
-    store.archive_page(workspace.id, a.id)
+    STORE.archive_page(workspace.id, a.id)
     assert all(hit["pageId"] != a.id                        # text search still excludes archived
-               for hit in store.search(workspace.id, "concur")["hits"])
-    archived = store.search(workspace.id, f"id:{token}")["hits"]      # an id search does not
+               for hit in store.search(STORE.load_workspace(workspace.id), "concur")["hits"])
+    archived = store.search(STORE.load_workspace(workspace.id), f"id:{token}")["hits"]      # an id search does not
     assert [hit["pageId"] for hit in archived] == [a.id]
     assert archived[0]["archived"] is True
 
 
-def test_search_matches_a_term_wrapped_in_emphasis_or_quotes(store):
+def test_search_matches_a_term_wrapped_in_emphasis_or_quotes(STORE):
     # A wrapped term is the same word to a reader, so search has to reach it. Stripping the
     # query too keeps the two sides symmetric, so either may carry the wrapper and still meet.
-    workspace = store.create_workspace("demo")
-    page = store.create_page(
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(
         workspace.id, "test-fields", "Move `ElementBlocksSpec` from `args.py` to `fields.py`").page
-    _mutate(store, workspace.id, page.id, [
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "setBody", "args": {"text": "declare *groundingTool*, _mergeProcess_, "
                                                 "'testingTool' and \"statusRevisionToken\" here"}}])
 
     def ids(query):
-        return [hit["pageId"] for hit in store.search(workspace.id, query)["hits"]]
+        return [hit["pageId"] for hit in store.search(STORE.load_workspace(workspace.id), query)["hits"]]
 
     # the reported case: a backticked identifier carried only by the title
     assert ids("ElementBlocksSpec") == [page.id]
@@ -653,143 +691,143 @@ def test_search_matches_a_term_wrapped_in_emphasis_or_quotes(store):
     assert ids('"groundingTool"') == [page.id]
 
 
-def test_text_search_excludes_descendants_of_an_archived_page(store):
+def test_text_search_excludes_descendants_of_an_archived_page(STORE):
     # Archiving cascades onto PINNED children only, so an ordinary descendant keeps archived=False.
     # The tree hides it anyway (it recurses and stops at the archived ancestor), so text search has
     # to hide it too - otherwise search reports an archived subtree as live work.
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "Parent").page
-    child = store.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
-    grandchild = store.create_page(workspace.id, "test-fields", "Grandchild", parent_id=child.id).page
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    grandchild = STORE.create_page(workspace.id, "test-fields", "Grandchild", parent_id=child.id).page
     for page in (child, grandchild):
-        _mutate(store, workspace.id, page.id, [
+        _mutate(STORE, workspace.id, page.id, [
             {"command": "setBody", "args": {"text": "zarquon marker"}}])
 
-    found = {hit["pageId"] for hit in store.search(workspace.id, "zarquon")["hits"]}
+    found = {hit["pageId"] for hit in store.search(STORE.load_workspace(workspace.id), "zarquon")["hits"]}
     assert found == {child.id, grandchild.id}               # both visible while the parent is live
 
-    store.archive_page(workspace.id, parent.id)
-    assert store.get_page(workspace.id, child.id).archived is False        # only the ancestor is
-    assert store.get_page(workspace.id, grandchild.id).archived is False   # flagged, not these two
-    assert store.tree(workspace.id)["nodes"] == []                         # tree hides the subtree
-    assert store.search(workspace.id, "zarquon")["hits"] == []             # so search must as well
+    STORE.archive_page(workspace.id, parent.id)
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).archived is False        # only the ancestor is
+    assert store.get_page(STORE.load_workspace(workspace.id), grandchild.id).archived is False   # flagged, not these two
+    assert store.tree(STORE.load_workspace(workspace.id))["nodes"] == []                         # tree hides the subtree
+    assert store.search(STORE.load_workspace(workspace.id), "zarquon")["hits"] == []             # so search must as well
 
-    id_hits = store.search(workspace.id, f"id:{child.id}")["hits"]   # id: still reaches them
+    id_hits = store.search(STORE.load_workspace(workspace.id), f"id:{child.id}")["hits"]   # id: still reaches them
     assert [hit["pageId"] for hit in id_hits] == [child.id]
 
 
-def test_archive_hides_from_tree_and_blocks_mutation(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "Parent").page
-    child = store.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
+def test_archive_hides_from_tree_and_blocks_mutation(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
 
-    store.archive_page(workspace.id, child.id)
-    assert store.tree(workspace.id)["nodes"][0]["children"] == []            # hidden by default
-    shown = store.tree(workspace.id, include_archived=True)["nodes"][0]["children"]
+    STORE.archive_page(workspace.id, child.id)
+    assert store.tree(STORE.load_workspace(workspace.id))["nodes"][0]["children"] == []            # hidden by default
+    shown = store.tree(STORE.load_workspace(workspace.id), include_archived=True)["nodes"][0]["children"]
     assert shown[0]["id"] == child.id and shown[0]["archived"] is True       # flagged when shown
 
     with pytest.raises(IllegalCommandError):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "setSummary", "args": {"text": "x"}}
         ])
 
-    store.unarchive_page(workspace.id, child.id)
-    assert store.tree(workspace.id)["nodes"][0]["children"][0]["id"] == child.id
+    STORE.unarchive_page(workspace.id, child.id)
+    assert store.tree(STORE.load_workspace(workspace.id))["nodes"][0]["children"][0]["id"] == child.id
 
 
-def test_archive_hides_whole_subtree(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "Parent").page
-    store.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id)
-    store.archive_page(workspace.id, parent.id)
-    assert store.tree(workspace.id)["nodes"] == []                           # parent + subtree gone
+def test_archive_hides_whole_subtree(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id)
+    STORE.archive_page(workspace.id, parent.id)
+    assert store.tree(STORE.load_workspace(workspace.id))["nodes"] == []                           # parent + subtree gone
 
 
-def test_archived_pages_sort_below_siblings_stably(store):
+def test_archived_pages_sort_below_siblings_stably(STORE):
     # At every level the tree shows archived pages below non-archived ones, preserving each group's
     # explicit order (a stable partition, not a full re-sort).
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "Parent").page
-    a = store.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
-    b = store.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
-    c = store.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
-    d = store.create_page(workspace.id, "test-flow", "D", parent_id=parent.id).page
-    store.archive_page(workspace.id, b.id)
-    store.archive_page(workspace.id, d.id)
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    a = STORE.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
+    b = STORE.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
+    c = STORE.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
+    d = STORE.create_page(workspace.id, "test-flow", "D", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, b.id)
+    STORE.archive_page(workspace.id, d.id)
 
-    children = store.tree(workspace.id, include_archived=True)["nodes"][0]["children"]
+    children = store.tree(STORE.load_workspace(workspace.id), include_archived=True)["nodes"][0]["children"]
     # active A, C keep their order; archived B, D follow, also in their original order.
     assert [n["id"] for n in children] == [a.id, c.id, b.id, d.id]
 
     # The same stable partition applies to the top-level (root) pages.
-    e = store.create_page(workspace.id, "test-fields", "E").page       # active root, created after Parent
-    store.archive_page(workspace.id, parent.id)
-    roots = store.tree(workspace.id, include_archived=True)["nodes"]
+    e = STORE.create_page(workspace.id, "test-fields", "E").page       # active root, created after Parent
+    STORE.archive_page(workspace.id, parent.id)
+    roots = store.tree(STORE.load_workspace(workspace.id), include_archived=True)["nodes"]
     assert [n["id"] for n in roots] == [e.id, parent.id]               # active E first, archived Parent below
 
 
-def test_archive_workspace_toggles_status(store):
-    workspace = store.create_workspace("demo")
-    store.archive_workspace(workspace.id)
-    assert {w["id"]: w["status"] for w in store.list_workspaces()}[workspace.id] == "archived"
-    store.unarchive_workspace(workspace.id)
-    assert {w["id"]: w["status"] for w in store.list_workspaces()}[workspace.id] == "active"
+def test_archive_workspace_toggles_status(STORE):
+    workspace = STORE.create_workspace("demo")
+    STORE.archive_workspace(workspace.id)
+    assert {w["id"]: w["status"] for w in STORE.list_workspaces()}[workspace.id] == "archived"
+    STORE.unarchive_workspace(workspace.id)
+    assert {w["id"]: w["status"] for w in STORE.list_workspaces()}[workspace.id] == "active"
 
 
-def test_next_actions_partitions_edges(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-lifecycle", "F").page
+def test_next_actions_partitions_edges(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
     # In draft: beginPlanning is blocked (needs summary); abandon is an agent/either `do`. Every `do`
     # edge (transition or field-setter) carries a `commands` array - the singular `command` is gone.
-    actions = store.next_actions(workspace.id, parent.id)
+    actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     do_commands = {edge["command"] for edge in actions["do"]}
     assert "abandon" in do_commands
     blocked = {edge["command"]: edge for edge in actions["blocked"]}   # blocked keeps singular `command`
     assert "beginPlanning" in blocked and "summary.body" in blocked["beginPlanning"]["reason"]
     # Once the summary is set, beginPlanning becomes a `do`.
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "x"}}
     ])
-    do_after = store.next_actions(workspace.id, parent.id)["do"]
+    do_after = store.next_actions(STORE.load_workspace(workspace.id), parent.id)["do"]
     assert "beginPlanning" in {edge["command"] for edge in do_after}
 
 
-def test_next_actions_ship_is_a_gated_human_gate(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "F")
+def test_next_actions_ship_is_a_gated_human_gate(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "F")
     parent, child = result.page, _child(result, "test-child")
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "x"}},
         {"command": "beginPlanning"},                       # unlocks the child's parent-gated markReady
     ])
-    step_created = _mutate(store, workspace.id, child.id, [
+    step_created = _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "build"}}
     ]).created_ids
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markReady"}                            # ready so beginImplementation is unblocked
     ])
     # Address the step so the review gate opens, reach review, then reopen it: ship is now a human
     # gate that the reopened (todo) step blocks.
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepDone", "args": {"stepId": step_created[0]}}
     ])
     # One transition per batch: reach building, then submit for review in a second batch.
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "addPart", "args": {"name": "R"}},
         {"command": "beginImplementation"},
     ])
-    _mutate(store, workspace.id, parent.id, [{"command": "submitForReview"}])
-    _mutate(store, workspace.id, child.id, [
+    _mutate(STORE, workspace.id, parent.id, [{"command": "submitForReview"}])
+    _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepTodo", "args": {"stepId": step_created[0]}}
     ])
-    gates = {edge["command"]: edge for edge in store.next_actions(workspace.id, parent.id)["humanGates"]}
+    gates = {edge["command"]: edge for edge in store.next_actions(STORE.load_workspace(workspace.id), parent.id)["humanGates"]}
     assert "ship" in gates and "blockedReason" in gates["ship"]               # blocked by the reopened step
 
 
-def test_next_actions_do_lists_stage_field_setters_with_shape(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-lifecycle", "F").page
-    do = store.next_actions(workspace.id, parent.id)["do"]
+def test_next_actions_do_lists_stage_field_setters_with_shape(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    do = store.next_actions(STORE.load_workspace(workspace.id), parent.id)["do"]
     # Every `do` edge carries a singular `command` string and a `kind` - the same shape `blocked`,
     # `humanGates` and `attention` use, so all four rollup lists read alike. The `commands` array is
     # gone: after the block commands collapsed, every edge names exactly one command.
@@ -815,19 +853,19 @@ def test_next_actions_do_lists_stage_field_setters_with_shape(store):
     })
 
 
-def test_next_actions_omits_populated_instructions_against_each_edges_own_page(store):
+def test_next_actions_omits_populated_instructions_against_each_edges_own_page(STORE):
     """With omit_populated_instructions, each field edge is judged against the page it belongs to: the
     parent's written parts drop their instruction while the pinned child's empty steps keep theirs,
     until the child is written too. Without the flag every edge keeps its instruction."""
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "F")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "F")
     parent, child = result.page, _child(result, "test-child")
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "S"}}, {"command": "beginPlanning"}])
-    _mutate(store, workspace.id, parent.id, [{"command": "addPart", "args": {"name": "P"}}])
+    _mutate(STORE, workspace.id, parent.id, [{"command": "addPart", "args": {"name": "P"}}])
 
     def field_edges(**flags):
-        do = store.next_actions(workspace.id, parent.id, **flags)["do"]
+        do = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)["do"]
         return {edge["command"]: edge for edge in do if edge["kind"] == "field"}
 
     trimmed = field_edges(omit_populated_instructions=True)
@@ -835,34 +873,34 @@ def test_next_actions_omits_populated_instructions_against_each_edges_own_page(s
     assert trimmed["addStep"]["instruction"]
     assert field_edges()["addPart"]["instruction"]
 
-    _mutate(store, workspace.id, child.id, [{"command": "addStep", "args": {"text": "build"}}])
+    _mutate(STORE, workspace.id, child.id, [{"command": "addStep", "args": {"text": "build"}}])
     assert "instruction" not in field_edges(omit_populated_instructions=True)["addStep"]
     assert field_edges()["addStep"]["instruction"]
 
 
-def test_mutate_page_batch_reports_whether_the_status_moved(store):
+def test_mutate_page_batch_reports_whether_the_status_moved(STORE):
     """Content alone leaves `transitioned` False; a batch ending in a transition or a compound sets it."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-flow", "C").page
-    assert _mutate(store, workspace.id, page.id, [
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-flow", "C").page
+    assert _mutate(STORE, workspace.id, page.id, [
         {"command": "setSummary", "args": {"text": "s"}}]).transitioned is False
-    assert _mutate(store, workspace.id, page.id, [
+    assert _mutate(STORE, workspace.id, page.id, [
         {"command": "setSummary", "args": {"text": "t"}}, {"command": "open"}]).transitioned is True
-    assert _mutate(store, workspace.id, page.id, [
+    assert _mutate(STORE, workspace.id, page.id, [
         {"command": "close", "args": {"sha": "abc", "message": "done"}}]).transitioned is True
 
 
-def test_mutate_page_batch_does_not_count_an_element_status_change_as_a_transition(store):
+def test_mutate_page_batch_does_not_count_an_element_status_change_as_a_transition(STORE):
     """A step changing status is progress inside a stage, not a new stage."""
-    workspace = store.create_workspace("demo")
-    child = _child(store.create_page(workspace.id, "test-lifecycle", "F"), "test-child")
-    step_created = _mutate(store, workspace.id, child.id, [
+    workspace = STORE.create_workspace("demo")
+    child = _child(STORE.create_page(workspace.id, "test-lifecycle", "F"), "test-child")
+    step_created = _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "build"}}]).created_ids
-    assert _mutate(store, workspace.id, child.id, [
+    assert _mutate(STORE, workspace.id, child.id, [
         {"command": "markStepDone", "args": {"stepId": step_created[0]}}]).transitioned is False
 
 
-def test_next_actions_withholds_child_field_setters_until_parent_unlocks(store):
+def test_next_actions_withholds_child_field_setters_until_parent_unlocks(STORE):
     """A pinned child stays silent in the subtree rollup until its parent unlocks its stage.
 
     The child's markReady is gated on BOTH content (a step) and a ParentStateGuard. While the parent
@@ -870,11 +908,11 @@ def test_next_actions_withholds_child_field_setters_until_parent_unlocks(store):
     the blocked reason names the parent rather than the unauthored field - the child does not
     advertise work that is not due yet.
     """
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "F")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "F")
     parent, child = result.page, _child(result, "test-child")
 
-    actions = store.next_actions(workspace.id, parent.id)
+    actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     assert [e for e in actions["do"] if e["pageId"] == child.id and e["kind"] == "field"] == []
     reason = {e["command"]: e["reason"] for e in actions["blocked"] if e["pageId"] == child.id}["markReady"]
     assert "planning or later" in reason and "steps.items" not in reason
@@ -883,17 +921,17 @@ def test_next_actions_withholds_child_field_setters_until_parent_unlocks(store):
 
     # Reaching `planning` satisfies the guard: the child's addStep appears, and its blocked reason
     # switches to the content that is now genuinely the next thing to author.
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "x"}},
         {"command": "beginPlanning"},
     ])
-    actions = store.next_actions(workspace.id, parent.id)
+    actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     assert "addStep" in {e["command"] for e in actions["do"] if e["pageId"] == child.id}
     reason = {e["command"]: e["reason"] for e in actions["blocked"] if e["pageId"] == child.id}["markReady"]
     assert "steps.items" in reason
 
 
-def test_next_actions_child_guard_does_not_withhold_field_setters(store):
+def test_next_actions_child_guard_does_not_withhold_field_setters(STORE):
     """A failing CHILD-state guard must NOT silence the page's own stage setters.
 
     The mirror of the parent-guard case: `beginImplementation` requires a part AND guards on the
@@ -901,57 +939,57 @@ def test_next_actions_child_guard_does_not_withhold_field_setters(store):
     the part is still exactly what the parent's `planning` stage calls for - 'my children are
     unfinished' does not make my own authoring premature.
     """
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "F")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "F")
     parent, child = result.page, _child(result, "test-child")
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "x"}},
         {"command": "beginPlanning"},
     ])
-    assert store.get_page(workspace.id, child.id).status == "draft"   # the guard's unmet condition
-    actions = store.next_actions(workspace.id, parent.id)
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).status == "draft"   # the guard's unmet condition
+    actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     assert "addPart" in {e["command"] for e in actions["do"] if e["pageId"] == parent.id}
 
 
-def test_next_actions_terminal_state_has_no_field_setters(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-flow", "C").page
+def test_next_actions_terminal_state_has_no_field_setters(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-flow", "C").page
     # draft -> open -> closed; `closed` is terminal (authoring is locked there).
-    _mutate(store, workspace.id, page.id, [
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "setSummary", "args": {"text": "s"}}, {"command": "open"},
     ])
-    _mutate(store, workspace.id, page.id, [
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "close", "args": {"sha": "abc", "message": "done"}},
     ])
-    do = store.next_actions(workspace.id, page.id)["do"]
+    do = store.next_actions(STORE.load_workspace(workspace.id), page.id)["do"]
     assert all(edge["kind"] != "field" for edge in do)                        # no field setters when terminal
     assert "reopen" in {edge["command"] for edge in do}           # the transition still shows
 
 
-def test_attention_lists_escalated_open_questions(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-lifecycle", "F").page
-    created = _mutate(store, workspace.id, parent.id, [
+def test_attention_lists_escalated_open_questions(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    created = _mutate(STORE, workspace.id, parent.id, [
         {"command": "askQuestion", "args": {"text": "?"}}
     ]).created_ids
-    assert store.attention(workspace.id)["attention"] == []                  # not escalated yet
-    _mutate(store, workspace.id, parent.id, [
+    assert store.attention(STORE.load_workspace(workspace.id))["attention"] == []                  # not escalated yet
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "escalateQuestion", "args": {"questionId": created[0]}}
     ])
-    attention = store.attention(workspace.id)["attention"]
+    attention = store.attention(STORE.load_workspace(workspace.id))["attention"]
     assert len(attention) == 1 and attention[0]["itemId"] == created[0] and attention[0]["status"] == "open"
     # answering it (open -> answered) clears it from attention
-    _mutate(store, workspace.id, parent.id, [
+    _mutate(STORE, workspace.id, parent.id, [
         {"command": "answerQuestion", "args": {"questionId": created[0], "answer": "yes"}}
     ])
-    assert store.attention(workspace.id)["attention"] == []
+    assert store.attention(STORE.load_workspace(workspace.id))["attention"] == []
 
 
-def test_mutate_page_batch_atomic_commit(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-lifecycle", "A").page
+def test_mutate_page_batch_atomic_commit(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-lifecycle", "A").page
     # setSummary populates the field beginPlanning requires; each command is decided against the prior.
-    result = _mutate(store, workspace.id, page.id, [
+    result = _mutate(STORE, workspace.id, page.id, [
         {"command": "setSummary", "args": {"text": "S"}},
         {"command": "addPart", "args": {"name": "P"}},
         {"command": "beginPlanning"},
@@ -962,49 +1000,49 @@ def test_mutate_page_batch_atomic_commit(store):
     assert result.created_ids[1] is not None                                 # addPart's id
 
 
-def test_mutate_page_batch_aborts_and_writes_nothing(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-flow", "A").page
+def test_mutate_page_batch_aborts_and_writes_nothing(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-flow", "A").page
     with pytest.raises(PastaError):                                       # reopen illegal from `draft`
-        _mutate(store, workspace.id, page.id, [
+        _mutate(STORE, workspace.id, page.id, [
             {"command": "setSummary", "args": {"text": "S"}},
             {"command": "reopen"},
         ])
-    assert store.get_page(workspace.id, page.id).sections["summary"]["body"] == ""   # rolled back
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).sections["summary"]["body"] == ""   # rolled back
 
 
 @pytest.mark.parametrize("args", [["abc123"], "abc", 5])
-def test_a_command_whose_args_is_not_an_object_aborts_the_batch(store, args):
+def test_a_command_whose_args_is_not_an_object_aborts_the_batch(STORE, args):
     """A command's args are read before anything else about it is checked, so a value that is not an
     object must abort the batch with a validation error naming the command, not crash the read."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "A").page
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "A").page
     with pytest.raises(ValidationError, match=r"Batch aborted at command 0 \('setTitle'\): "
                                               r"A command's args must be an object"):
-        store.mutate_page_batch(workspace.id, page.id, [{"command": "setTitle", "args": args}])
-    assert store.get_page(workspace.id, page.id).title == "A"
+        STORE.mutate_page_batch(workspace.id, page.id, [{"command": "setTitle", "args": args}])
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).title == "A"
 
 
 # --- batch opaque-id chaining (a batch's own not-yet-committed ids are opaque to the anchor guard) -
-def _texts(store, workspace_id, page_id):
-    return [it["text"] for it in store.get_page(workspace_id, page_id).sections["items"]["items"]]
+def _texts(STORE, workspace_id, page_id):
+    return [it["text"] for it in store.get_page(STORE.load_workspace(workspace_id), page_id).sections["items"]["items"]]
 
 
-def _seed_items(store, *texts):
+def _seed_items(STORE, *texts):
     """A fresh test-fields page with `texts` appended; returns (workspace_id, page_id, [item ids])."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "P").page
-    created = _mutate(store,
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "P").page
+    created = _mutate(STORE,
         workspace.id, page.id, [{"command": "addItem", "args": {"text": t}} for t in texts]
     ).created_ids
     return workspace.id, page.id, created
 
 
-def test_batch_chained_add_reuses_committed_preceding_id(store):
+def test_batch_chained_add_reuses_committed_preceding_id(STORE):
     # The exact case that used to abort: two positioned adds anchored on the SAME committed id. The
     # second reuses id0 because the first insert's id is unknowable when the batch is composed.
-    ws, page_id, (id0,) = _seed_items(store, "0")
-    result = _mutate(store, ws, page_id, [
+    ws, page_id, (id0,) = _seed_items(STORE, "0")
+    result = _mutate(STORE, ws, page_id, [
         {"command": "addItem", "args": {"text": "1", "index": 1, "precedingId": id0}},
         {"command": "addItem", "args": {"text": "2", "index": 2, "precedingId": id0}},
     ])
@@ -1014,10 +1052,10 @@ def test_batch_chained_add_reuses_committed_preceding_id(store):
         id0, result.created_ids[0], result.created_ids[1]]
 
 
-def test_batch_chained_add_longer_run(store):
+def test_batch_chained_add_longer_run(STORE):
     # The skip walks past a run of >1 batch-created ids: three adds, all anchored on id0.
-    ws, page_id, (id0,) = _seed_items(store, "0")
-    result = _mutate(store, ws, page_id, [
+    ws, page_id, (id0,) = _seed_items(STORE, "0")
+    result = _mutate(STORE, ws, page_id, [
         {"command": "addItem", "args": {"text": "1", "index": 1, "precedingId": id0}},
         {"command": "addItem", "args": {"text": "2", "index": 2, "precedingId": id0}},
         {"command": "addItem", "args": {"text": "3", "index": 3, "precedingId": id0}},
@@ -1025,10 +1063,10 @@ def test_batch_chained_add_longer_run(store):
     assert [it["text"] for it in result.sections["items"]["items"]] == ["0", "1", "2", "3"]
 
 
-def test_batch_insert_between_two_just_added(store):
+def test_batch_insert_between_two_just_added(STORE):
     # Q12: index stays strict, so the in-between slot is reachable with the committed anchor.
-    ws, page_id, (id0,) = _seed_items(store, "0")
-    result = _mutate(store, ws, page_id, [
+    ws, page_id, (id0,) = _seed_items(STORE, "0")
+    result = _mutate(STORE, ws, page_id, [
         {"command": "addItem", "args": {"text": "1", "index": 1, "precedingId": id0}},   # [0, 1]
         {"command": "addItem", "args": {"text": "2", "index": 2, "precedingId": id0}},   # [0, 1, 2]
         {"command": "addItem", "args": {"text": "3", "index": 2, "precedingId": id0}},   # between 1 and 2
@@ -1036,56 +1074,56 @@ def test_batch_insert_between_two_just_added(store):
     assert [it["text"] for it in result.sections["items"]["items"]] == ["0", "1", "3", "2"]
 
 
-def test_batch_reorder_skips_batch_created(store):
+def test_batch_reorder_skips_batch_created(STORE):
     # Q13: a committed entry reorders past a same-batch insert, anchored on a committed id.
-    ws, page_id, (a_id, b_id) = _seed_items(store, "A", "B")
-    result = _mutate(store, ws, page_id, [
+    ws, page_id, (a_id, b_id) = _seed_items(STORE, "A", "B")
+    result = _mutate(STORE, ws, page_id, [
         {"command": "addItem", "args": {"text": "n1", "index": 2, "precedingId": b_id}},          # [A, B, n1]
         {"command": "reorderItem", "args": {"itemId": a_id, "toIndex": 2, "precedingId": b_id}},  # skip n1 -> anchor B
     ]).page
     assert [it["text"] for it in result.sections["items"]["items"]] == ["B", "n1", "A"]
 
 
-def test_batch_wrong_preceding_id_still_aborts(store):
+def test_batch_wrong_preceding_id_still_aborts(STORE):
     # Strict guard preserved INSIDE a batch: a precedingId that is not the committed id reached by
     # skipping batch-created ids is a genuine stale read -> the whole batch aborts, nothing written.
-    ws, page_id, (a_id, b_id) = _seed_items(store, "A", "B")
+    ws, page_id, (a_id, b_id) = _seed_items(STORE, "A", "B")
     with pytest.raises(ConflictError) as exc:
-        _mutate(store, ws, page_id, [
+        _mutate(STORE, ws, page_id, [
             {"command": "addItem", "args": {"text": "n1", "index": 2, "precedingId": b_id}},   # [A, B, n1]
             {"command": "addItem", "args": {"text": "x", "index": 3, "precedingId": a_id}},    # slot-3 anchor is B, not A
         ])
     assert "Batch aborted at command 1" in str(exc.value)
-    assert _texts(store, ws, page_id) == ["A", "B"]                     # all-or-nothing intact
+    assert _texts(STORE, ws, page_id) == ["A", "B"]                     # all-or-nothing intact
 
 
-def test_single_positioned_add_stays_strict(store):
+def test_single_positioned_add_stays_strict(STORE):
     # A one-command batch has no batch-created ids, so the guard is byte-for-byte the old strict
     # behaviour: a stale precedingId still raises.
-    ws, page_id, (a_id, b_id) = _seed_items(store, "A", "B")
+    ws, page_id, (a_id, b_id) = _seed_items(STORE, "A", "B")
     with pytest.raises(ConflictError):
-        _mutate(store, ws, page_id, [
+        _mutate(STORE, ws, page_id, [
             {"command": "addItem", "args": {"text": "X", "index": 2, "precedingId": a_id}},   # slot-2 predecessor is B
         ])
 
 
-def test_page_reorder_stays_strict_no_batch_semantics(store):
+def test_page_reorder_stays_strict_no_batch_semantics(STORE):
     # Boundary of Q13: page reorder calls resolve_anchored_slot directly with no batch context,
     # so it never gains the skip; a stale precedingId still raises (mirrors the block/element guard).
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "P").page
-    a = store.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
-    store.create_page(workspace.id, "test-flow", "B", parent_id=parent.id)
-    c = store.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "P").page
+    a = STORE.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
+    STORE.create_page(workspace.id, "test-flow", "B", parent_id=parent.id)
+    c = STORE.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
     with pytest.raises(ConflictError):
-        store.reorder_page(workspace.id, c.id, 2, a.id)    # slot-2 predecessor is B, not A
+        STORE.reorder_page(workspace.id, c.id, 2, a.id)    # slot-2 predecessor is B, not A
 
 
-def test_concurrent_writes_do_not_lose_updates(store):
+def test_concurrent_writes_do_not_lose_updates(STORE):
     """N threads each append one item to the same page; the lock must serialize
     the load-modify-save so all N survive (no lost updates)."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
 
     writer_count = 20
     barrier = threading.Barrier(writer_count)
@@ -1094,7 +1132,7 @@ def test_concurrent_writes_do_not_lose_updates(store):
     def writer(index: int) -> None:
         barrier.wait()  # maximize contention: release all writers together
         try:
-            _mutate(store, workspace.id, page.id, [
+            _mutate(STORE, workspace.id, page.id, [
                 {"command": "addItem", "args": {"text": f"item-{index}"}}
             ])
         except Exception as exc:  # noqa: BLE001 - record and assert later
@@ -1107,14 +1145,14 @@ def test_concurrent_writes_do_not_lose_updates(store):
         thread.join()
 
     assert not errors, f"concurrent writers raised: {errors}"
-    final = store.get_page(workspace.id, page.id)
+    final = store.get_page(STORE.load_workspace(workspace.id), page.id)
     assert len(final.sections["items"]["items"]) == writer_count
 
 
-def test_reader_waits_for_the_destination_copy(store, monkeypatch):
+def test_reader_waits_for_the_destination_copy(STORE, monkeypatch):
     """A read arriving mid-replace waits for it, rather than reading the old file."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
 
     replace_started = threading.Event()
     finish_replace = threading.Event()
@@ -1128,9 +1166,9 @@ def test_reader_waits_for_the_destination_copy(store, monkeypatch):
     monkeypatch.setattr(os, "replace", slow_replace)
 
     read_done = threading.Event()
-    writer = threading.Thread(target=lambda: _mutate(store,
+    writer = threading.Thread(target=lambda: _mutate(STORE,
         workspace.id, page.id, [{"command": "addItem", "args": {"text": "one"}}]))
-    reader = threading.Thread(target=lambda: (store.load_workspace(workspace.id), read_done.set()))
+    reader = threading.Thread(target=lambda: (STORE.load_workspace(workspace.id), read_done.set()))
 
     writer.start()
     assert replace_started.wait(timeout=5)
@@ -1142,11 +1180,11 @@ def test_reader_waits_for_the_destination_copy(store, monkeypatch):
     reader.join(timeout=5)
 
 
-def test_backup_write_and_live_read_share_one_lock(store, monkeypatch):
+def test_backup_write_and_live_read_share_one_lock(STORE, monkeypatch):
     """One workspace, one lock: a backup write excludes a read of its live file."""
-    workspace = store.create_workspace("demo")
-    store.create_page(workspace.id, "test-fields", "Page title")
-    loaded = store.load_workspace(workspace.id)
+    workspace = STORE.create_workspace("demo")
+    STORE.create_page(workspace.id, "test-fields", "Page title")
+    loaded = STORE.load_workspace(workspace.id)
 
     replace_started = threading.Event()
     finish_replace = threading.Event()
@@ -1160,9 +1198,9 @@ def test_backup_write_and_live_read_share_one_lock(store, monkeypatch):
     monkeypatch.setattr(os, "replace", slow_replace)
 
     read_done = threading.Event()
-    backup = threading.Thread(target=lambda: store.write_backup(
+    backup = threading.Thread(target=lambda: STORE.write_backup(
         loaded, datetime(2026, 1, 1, tzinfo=timezone.utc)))
-    reader = threading.Thread(target=lambda: (store.load_workspace(workspace.id), read_done.set()))
+    reader = threading.Thread(target=lambda: (STORE.load_workspace(workspace.id), read_done.set()))
 
     backup.start()
     assert replace_started.wait(timeout=5)
@@ -1174,15 +1212,15 @@ def test_backup_write_and_live_read_share_one_lock(store, monkeypatch):
     reader.join(timeout=5)
 
 
-def test_readers_never_see_a_partially_written_file(store):
+def test_readers_never_see_a_partially_written_file(STORE):
     """Readers hammering a workspace while writers mutate it never see a partial file.
 
     The workspace is padded so the copy is slow enough for an unlocked reader to land
     inside it."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
     for index in range(300):                       # pad the file so a copy is not instantaneous
-        _mutate(store, workspace.id, page.id, [
+        _mutate(STORE, workspace.id, page.id, [
             {"command": "addItem", "args": {"text": f"padding-{index}-" + "x" * 200}}
         ])
 
@@ -1192,13 +1230,13 @@ def test_readers_never_see_a_partially_written_file(store):
     def reader() -> None:
         while not stop.is_set():
             try:
-                _ = store.load_workspace(workspace.id)
+                _ = STORE.load_workspace(workspace.id)
             except Exception as exc:               # noqa: BLE001 - recorded and asserted below
                 errors.append(exc)
 
     def writer() -> None:
         for index in range(20):
-            _mutate(store, workspace.id, page.id, [
+            _mutate(STORE, workspace.id, page.id, [
                 {"command": "addItem", "args": {"text": f"item-{index}"}}
             ])
 
@@ -1216,225 +1254,225 @@ def test_readers_never_see_a_partially_written_file(store):
 
 
 # --- page-tree structure (reparent / reorder) --------------------------------
-def _child_ids(store, workspace_id, parent_id):
-    return store.load_workspace(workspace_id).pages[parent_id].child_ids
+def _child_ids(STORE, workspace_id, parent_id):
+    return STORE.load_workspace(workspace_id).pages[parent_id].child_ids
 
 
-def test_reparent_moves_page_between_parents(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-fields", "B").page
-    child = store.create_page(workspace.id, "test-flow", "C", parent_id=a.id).page
+def test_reparent_moves_page_between_parents(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-fields", "B").page
+    child = STORE.create_page(workspace.id, "test-flow", "C", parent_id=a.id).page
 
-    moved, siblings = store.reparent_page(workspace.id, child.id, b.id)
+    moved, siblings = STORE.reparent_page(workspace.id, child.id, b.id)
     assert moved.parent_id == b.id and siblings == [child.id]
-    assert _child_ids(store, workspace.id, a.id) == []          # gone from A
-    assert _child_ids(store, workspace.id, b.id) == [child.id]  # present under B
+    assert _child_ids(STORE, workspace.id, a.id) == []          # gone from A
+    assert _child_ids(STORE, workspace.id, b.id) == [child.id]  # present under B
 
 
-def test_reparent_to_top_level(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    child = store.create_page(workspace.id, "test-flow", "C", parent_id=a.id).page
-    moved, _ = store.reparent_page(workspace.id, child.id, None)
+def test_reparent_to_top_level(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    child = STORE.create_page(workspace.id, "test-flow", "C", parent_id=a.id).page
+    moved, _ = STORE.reparent_page(workspace.id, child.id, None)
     assert moved.parent_id is None
-    reloaded = store.load_workspace(workspace.id)
+    reloaded = STORE.load_workspace(workspace.id)
     assert child.id in reloaded.root_page_ids and reloaded.pages[a.id].child_ids == []
 
 
-def test_reparent_rejects_cycle_and_missing_parent(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    child = store.create_page(workspace.id, "test-flow", "C", parent_id=a.id).page
-    grandchild = store.create_page(workspace.id, "test-flow", "G", parent_id=child.id).page
+def test_reparent_rejects_cycle_and_missing_parent(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    child = STORE.create_page(workspace.id, "test-flow", "C", parent_id=a.id).page
+    grandchild = STORE.create_page(workspace.id, "test-flow", "G", parent_id=child.id).page
     with pytest.raises(ConflictError):                          # under itself
-        store.reparent_page(workspace.id, a.id, a.id)
+        STORE.reparent_page(workspace.id, a.id, a.id)
     with pytest.raises(ConflictError):                          # under a descendant
-        store.reparent_page(workspace.id, a.id, grandchild.id)
+        STORE.reparent_page(workspace.id, a.id, grandchild.id)
     with pytest.raises(NotFoundError):                          # unknown new parent
-        store.reparent_page(workspace.id, child.id, "test-fields:missing")
+        STORE.reparent_page(workspace.id, child.id, "test-fields:missing")
 
 
-def test_reparent_allows_duplicate_sibling_title(store):
+def test_reparent_allows_duplicate_sibling_title(STORE):
     # Sibling titles are not reserved: reparenting under a parent that already has a same-titled
     # child is allowed (the two just share a display label).
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-fields", "B").page
-    store.create_page(workspace.id, "test-flow", "Dup", parent_id=b.id)
-    dup_under_a = store.create_page(workspace.id, "test-flow", "Dup", parent_id=a.id).page
-    moved, siblings = store.reparent_page(workspace.id, dup_under_a.id, b.id)   # B already has a "Dup"
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-fields", "B").page
+    STORE.create_page(workspace.id, "test-flow", "Dup", parent_id=b.id)
+    dup_under_a = STORE.create_page(workspace.id, "test-flow", "Dup", parent_id=a.id).page
+    moved, siblings = STORE.reparent_page(workspace.id, dup_under_a.id, b.id)   # B already has a "Dup"
     assert moved.parent_id == b.id and siblings[-1] == dup_under_a.id
-    assert [store.get_page(workspace.id, cid).title for cid in siblings] == ["Dup", "Dup"]
+    assert [store.get_page(STORE.load_workspace(workspace.id), cid).title for cid in siblings] == ["Dup", "Dup"]
     # A same-parent reparent still works (moves to end).
-    x = store.create_page(workspace.id, "test-flow", "X", parent_id=a.id).page
-    moved, siblings = store.reparent_page(workspace.id, x.id, a.id)
+    x = STORE.create_page(workspace.id, "test-flow", "X", parent_id=a.id).page
+    moved, siblings = STORE.reparent_page(workspace.id, x.id, a.id)
     assert moved.parent_id == a.id and siblings[-1] == x.id
 
 
-def test_reorder_page_moves_among_siblings(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "P").page
-    a = store.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
-    b = store.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
-    c = store.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
+def test_reorder_page_moves_among_siblings(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "P").page
+    a = STORE.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
+    b = STORE.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
+    c = STORE.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
     # Move C between A and B -> after removing C the list is [A, B]; slot 1's predecessor is A.
-    _, siblings = store.reorder_page(workspace.id, c.id, 1, a.id)
+    _, siblings = STORE.reorder_page(workspace.id, c.id, 1, a.id)
     assert siblings == [a.id, c.id, b.id]
 
 
-def test_reorder_page_front_and_stale_guard(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "P").page
-    a = store.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
-    b = store.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
-    c = store.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
-    _, siblings = store.reorder_page(workspace.id, c.id, 0, None)   # front
+def test_reorder_page_front_and_stale_guard(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "P").page
+    a = STORE.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
+    b = STORE.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
+    c = STORE.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
+    _, siblings = STORE.reorder_page(workspace.id, c.id, 0, None)   # front
     assert siblings == [c.id, a.id, b.id]
     with pytest.raises(ConflictError):                             # slot-1 predecessor is A, not B
-        store.reorder_page(workspace.id, c.id, 1, b.id)
+        STORE.reorder_page(workspace.id, c.id, 1, b.id)
 
 
-def test_reorder_top_level_pages(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-fields", "B").page
-    c = store.create_page(workspace.id, "test-fields", "C").page
-    _, roots = store.reorder_page(workspace.id, a.id, 2, c.id)     # move A to the end -> [B, C, A]
+def test_reorder_top_level_pages(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-fields", "B").page
+    c = STORE.create_page(workspace.id, "test-fields", "C").page
+    _, roots = STORE.reorder_page(workspace.id, a.id, 2, c.id)     # move A to the end -> [B, C, A]
     assert roots == [b.id, c.id, a.id]
 
 
-def test_reorder_page_to_current_position_is_a_noop(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "P").page
-    a = store.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
-    b = store.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
-    _, siblings = store.reorder_page(workspace.id, b.id, 1, a.id)   # B stays after A
+def test_reorder_page_to_current_position_is_a_noop(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "P").page
+    a = STORE.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
+    b = STORE.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
+    _, siblings = STORE.reorder_page(workspace.id, b.id, 1, a.id)   # B stays after A
     assert siblings == [a.id, b.id]
 
 
-def test_rename_page_changes_title(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Old").page
-    renamed = store.rename_page(workspace.id, page.id, "New")
+def test_rename_page_changes_title(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Old").page
+    renamed = STORE.rename_page(workspace.id, page.id, "New")
     assert renamed.title == "New"
-    assert store.get_page(workspace.id, page.id).title == "New"   # persisted
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).title == "New"   # persisted
 
 
-def test_rename_allows_duplicate_sibling_title(store):
+def test_rename_allows_duplicate_sibling_title(STORE):
     # Sibling titles are not reserved, so a rename may collide a page's title with a sibling's.
-    workspace = store.create_workspace("demo")
-    store.create_page(workspace.id, "test-fields", "Same")
-    other = store.create_page(workspace.id, "test-flow", "Other").page
-    renamed = store.rename_page(workspace.id, other.id, "Same")   # no ConflictError
+    workspace = STORE.create_workspace("demo")
+    STORE.create_page(workspace.id, "test-fields", "Same")
+    other = STORE.create_page(workspace.id, "test-flow", "Other").page
+    renamed = STORE.rename_page(workspace.id, other.id, "Same")   # no ConflictError
     assert renamed.title == "Same"
-    titles = [store.get_page(workspace.id, pid).title
-              for pid in store.load_workspace(workspace.id).root_page_ids]
+    titles = [store.get_page(STORE.load_workspace(workspace.id), pid).title
+              for pid in STORE.load_workspace(workspace.id).root_page_ids]
     assert titles == ["Same", "Same"]
 
 
-def test_rename_rejects_blank_title(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Old").page
+def test_rename_rejects_blank_title(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Old").page
     with pytest.raises(ValidationError):
-        store.rename_page(workspace.id, page.id, "   ")
+        STORE.rename_page(workspace.id, page.id, "   ")
 
 
-def test_rename_missing_page_rejected(store):
-    workspace = store.create_workspace("demo")
+def test_rename_missing_page_rejected(STORE):
+    workspace = STORE.create_workspace("demo")
     with pytest.raises(NotFoundError):
-        store.rename_page(workspace.id, "test-fields:missing", "New")
+        STORE.rename_page(workspace.id, "test-fields:missing", "New")
 
 
-def test_set_title_command_renames_via_batch(store):
+def test_set_title_command_renames_via_batch(STORE):
     # The setTitle page command is the batch-surface alias for rename_page: it changes the title and
     # persists, and rejects a blank title (aborting the whole batch, so nothing is written).
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Old").page
-    renamed = _mutate(store, workspace.id, page.id, [
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Old").page
+    renamed = _mutate(STORE, workspace.id, page.id, [
         {"command": "setTitle", "args": {"title": "New"}}
     ]).page
     assert renamed.title == "New"
-    assert store.get_page(workspace.id, page.id).title == "New"   # persisted
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).title == "New"   # persisted
     with pytest.raises(ValidationError):
-        _mutate(store, workspace.id, page.id, [
+        _mutate(STORE, workspace.id, page.id, [
             {"command": "setTitle", "args": {"title": "   "}}
         ])
-    assert store.get_page(workspace.id, page.id).title == "New"   # blank rejected, title unchanged
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).title == "New"   # blank rejected, title unchanged
 
 
 # --- page reference graph (link / unlink) ------------------------------------
-def test_link_and_unlink_page(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-flow", "B").page
-    _, links = store.link_page(workspace.id, a.id, b.id, "depends-on")
+def test_link_and_unlink_page(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-flow", "B").page
+    _, links = STORE.link_page(workspace.id, a.id, b.id, "depends-on")
     assert links == [{"to": b.id, "role": "depends-on"}]
-    assert store.get_page(workspace.id, a.id).links == [{"to": b.id, "role": "depends-on"}]  # persisted
-    _, links = store.unlink_page(workspace.id, a.id, b.id, "depends-on")
+    assert store.get_page(STORE.load_workspace(workspace.id), a.id).links == [{"to": b.id, "role": "depends-on"}]  # persisted
+    _, links = STORE.unlink_page(workspace.id, a.id, b.id, "depends-on")
     assert links == []
-    assert store.get_page(workspace.id, a.id).links == []
+    assert store.get_page(STORE.load_workspace(workspace.id), a.id).links == []
 
 
-def test_link_rejections(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-flow", "B").page
+def test_link_rejections(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-flow", "B").page
     with pytest.raises(NotFoundError):                       # missing target
-        store.link_page(workspace.id, a.id, "test-fields:missing", "rel")
+        STORE.link_page(workspace.id, a.id, "test-fields:missing", "rel")
     with pytest.raises(NotFoundError):                       # missing source
-        store.link_page(workspace.id, "test-fields:missing", b.id, "rel")
+        STORE.link_page(workspace.id, "test-fields:missing", b.id, "rel")
     with pytest.raises(ValidationError):                     # self-link
-        store.link_page(workspace.id, a.id, a.id, "rel")
+        STORE.link_page(workspace.id, a.id, a.id, "rel")
     with pytest.raises(ValidationError):                     # empty role
-        store.link_page(workspace.id, a.id, b.id, "   ")
-    store.link_page(workspace.id, a.id, b.id, "rel")
+        STORE.link_page(workspace.id, a.id, b.id, "   ")
+    STORE.link_page(workspace.id, a.id, b.id, "rel")
     with pytest.raises(ConflictError):                       # duplicate (to, role)
-        store.link_page(workspace.id, a.id, b.id, "rel")
+        STORE.link_page(workspace.id, a.id, b.id, "rel")
 
 
-def test_link_rejects_archived_source_but_allows_archived_target(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-flow", "B").page
-    store.archive_page(workspace.id, b.id)                   # target may be archived
-    _, links = store.link_page(workspace.id, a.id, b.id, "depends-on")
+def test_link_rejects_archived_source_but_allows_archived_target(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-flow", "B").page
+    STORE.archive_page(workspace.id, b.id)                   # target may be archived
+    _, links = STORE.link_page(workspace.id, a.id, b.id, "depends-on")
     assert links == [{"to": b.id, "role": "depends-on"}]
-    store.archive_page(workspace.id, a.id)                   # source archived -> cannot link from it
+    STORE.archive_page(workspace.id, a.id)                   # source archived -> cannot link from it
     with pytest.raises(IllegalCommandError):
-        store.link_page(workspace.id, a.id, b.id, "another")
+        STORE.link_page(workspace.id, a.id, b.id, "another")
 
 
-def test_add_link_command_matches_link_tool(store):
+def test_add_link_command_matches_link_tool(STORE):
     # The addLink page command adds the same edge as the top-level link tool, via a batch.
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-flow", "B").page
-    _mutate(store, workspace.id, a.id,
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-flow", "B").page
+    _mutate(STORE, workspace.id, a.id,
                             [{"command": "addLink", "args": {"toId": b.id, "role": "depends-on"}}])
-    assert store.get_page(workspace.id, a.id).links == [{"to": b.id, "role": "depends-on"}]
+    assert store.get_page(STORE.load_workspace(workspace.id), a.id).links == [{"to": b.id, "role": "depends-on"}]
 
 
-def test_add_link_command_enforces_link_rules_and_is_atomic(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-flow", "B").page
+def test_add_link_command_enforces_link_rules_and_is_atomic(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-flow", "B").page
     with pytest.raises(NotFoundError):                       # missing target
-        _mutate(store, workspace.id, a.id,
+        _mutate(STORE, workspace.id, a.id,
                                 [{"command": "addLink", "args": {"toId": "test-flow:missing", "role": "rel"}}])
     with pytest.raises(ValidationError):                     # self-link
-        _mutate(store, workspace.id, a.id,
+        _mutate(STORE, workspace.id, a.id,
                                 [{"command": "addLink", "args": {"toId": a.id, "role": "rel"}}])
     # A duplicate (to, role) WITHIN one batch is caught against the working copy, and the all-or-nothing
     # batch means nothing is persisted - proving _check_link sees links accrued earlier in the batch.
     with pytest.raises(ConflictError):
-        _mutate(store, workspace.id, a.id, [
+        _mutate(STORE, workspace.id, a.id, [
             {"command": "addLink", "args": {"toId": b.id, "role": "rel"}},
             {"command": "addLink", "args": {"toId": b.id, "role": "rel"}}])
-    assert store.get_page(workspace.id, a.id).links == []   # atomic: the aborted batch wrote nothing
+    assert store.get_page(STORE.load_workspace(workspace.id), a.id).links == []   # atomic: the aborted batch wrote nothing
 
 
-def test_compound_step_gets_the_link_precheck(store, monkeypatch):
+def test_compound_step_gets_the_link_precheck(STORE, monkeypatch):
     # A compound whose step is an addLink must reject a missing target exactly as addLink does.
     from src.pagetypes import _registry
     from src.pagetypes.core.commands import CompoundCommand, add_link_cmd, set_title_cmd
@@ -1453,161 +1491,161 @@ def test_compound_step_gets_the_link_precheck(store, monkeypatch):
     )
     registered = _registry.registered_pagetypes
     monkeypatch.setattr(_registry, "registered_pagetypes", lambda: {**registered(), adhoc.tag: adhoc})
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, adhoc.tag, "A").page
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, adhoc.tag, "A").page
     with pytest.raises(NotFoundError):
-        _mutate(store, workspace.id, page.id,
+        _mutate(STORE, workspace.id, page.id,
                 [{"command": "linkAndClose", "args": {"toId": "test-flow:missing", "role": "rel"}}])
-    after = store.get_page(workspace.id, page.id)
+    after = store.get_page(STORE.load_workspace(workspace.id), page.id)
     assert after.links == [] and after.status == "open"
 
 
-def test_unlink_missing_edge_rejected(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-flow", "B").page
+def test_unlink_missing_edge_rejected(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-flow", "B").page
     with pytest.raises(NotFoundError):
-        store.unlink_page(workspace.id, a.id, b.id, "nope")
+        STORE.unlink_page(workspace.id, a.id, b.id, "nope")
 
 
-def test_content_mutation_preserves_links(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    b = store.create_page(workspace.id, "test-flow", "B").page
-    store.link_page(workspace.id, a.id, b.id, "depends-on")
-    _mutate(store, workspace.id, a.id, [
+def test_content_mutation_preserves_links(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    b = STORE.create_page(workspace.id, "test-flow", "B").page
+    STORE.link_page(workspace.id, a.id, b.id, "depends-on")
+    _mutate(STORE, workspace.id, a.id, [
         {"command": "setBody", "args": {"text": "hi"}}   # a content mutation of A
     ])
-    assert store.get_page(workspace.id, a.id).links == [{"to": b.id, "role": "depends-on"}]
+    assert store.get_page(STORE.load_workspace(workspace.id), a.id).links == [{"to": b.id, "role": "depends-on"}]
 
 
-def test_render_markdown_shows_references_before_child_pages(store):
-    workspace = store.create_workspace("demo")
-    a = store.create_page(workspace.id, "test-fields", "A").page
-    target = store.create_page(workspace.id, "test-flow", "Target").page
-    store.link_page(workspace.id, a.id, target.id, "depends-on")
-    md = store.render_markdown(workspace.id, a.id)
+def test_render_markdown_shows_references_before_child_pages(STORE):
+    workspace = STORE.create_workspace("demo")
+    a = STORE.create_page(workspace.id, "test-fields", "A").page
+    target = STORE.create_page(workspace.id, "test-flow", "Target").page
+    STORE.link_page(workspace.id, a.id, target.id, "depends-on")
+    md = store.render_markdown(STORE.load_workspace(workspace.id), a.id)
     assert "## References" in md
     assert f"- [Target](/{workspace.id}/page/{target.id}) *test-flow* · `draft` - depends-on" in md
     assert md.index("## References") < md.index("## Child pages")   # References before Child pages
 
 
 # --- pinned auto-created children (protected from structural ops) -------------
-def test_pinned_child_cannot_be_reparented(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feat")
+def test_pinned_child_cannot_be_reparented(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     child = _child(result, "test-child")
-    other = store.create_page(workspace.id, "test-fields", "Other").page
+    other = STORE.create_page(workspace.id, "test-fields", "Other").page
     with pytest.raises(IllegalCommandError):
-        store.reparent_page(workspace.id, child.id, other.id)
+        STORE.reparent_page(workspace.id, child.id, other.id)
     with pytest.raises(IllegalCommandError):
-        store.reparent_page(workspace.id, child.id, None)          # even to top level
+        STORE.reparent_page(workspace.id, child.id, None)          # even to top level
 
 
-def test_pinned_child_cannot_be_reordered(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feat")
-    child = _child(result, "test-child")
-    with pytest.raises(IllegalCommandError):
-        store.reorder_page(workspace.id, child.id, 0, None)
-
-
-def test_pinned_child_cannot_be_archived_or_unarchived_individually(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feat")
+def test_pinned_child_cannot_be_reordered(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     child = _child(result, "test-child")
     with pytest.raises(IllegalCommandError):
-        store.archive_page(workspace.id, child.id)
+        STORE.reorder_page(workspace.id, child.id, 0, None)
+
+
+def test_pinned_child_cannot_be_archived_or_unarchived_individually(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    child = _child(result, "test-child")
     with pytest.raises(IllegalCommandError):
-        store.unarchive_page(workspace.id, child.id)
+        STORE.archive_page(workspace.id, child.id)
+    with pytest.raises(IllegalCommandError):
+        STORE.unarchive_page(workspace.id, child.id)
 
 
-def test_archiving_parent_cascades_to_pinned_children(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feat")
+def test_archiving_parent_cascades_to_pinned_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     parent_id = result.page.id
     child_ids = [c.id for c in result.children]
-    store.archive_page(workspace.id, parent_id)
-    reloaded = store.load_workspace(workspace.id)
+    STORE.archive_page(workspace.id, parent_id)
+    reloaded = STORE.load_workspace(workspace.id)
     assert reloaded.pages[parent_id].archived is True
     assert all(reloaded.pages[cid].archived is True for cid in child_ids)    # cascaded onto pinned children
-    store.unarchive_page(workspace.id, parent_id)
-    reloaded = store.load_workspace(workspace.id)
+    STORE.unarchive_page(workspace.id, parent_id)
+    reloaded = STORE.load_workspace(workspace.id)
     assert reloaded.pages[parent_id].archived is False
     assert all(reloaded.pages[cid].archived is False for cid in child_ids)   # restored with the parent
 
 
-def test_schedule_page_deletion_also_archives(store):
+def test_schedule_page_deletion_also_archives(STORE):
     # Scheduling implies archiving, so a page queued for deletion is never left in a live view.
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    stored = store.get_page(workspace.id, page.id)
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    stored = store.get_page(STORE.load_workspace(workspace.id), page.id)
     assert stored.delete_scheduled is True
     assert stored.archived is True
 
 
-def test_unschedule_page_deletion_leaves_the_page_archived(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.unschedule_page_deletion(workspace.id, page.id)
-    stored = store.get_page(workspace.id, page.id)
+def test_unschedule_page_deletion_leaves_the_page_archived(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.unschedule_page_deletion(workspace.id, page.id)
+    stored = store.get_page(STORE.load_workspace(workspace.id), page.id)
     assert stored.delete_scheduled is False
     assert stored.archived is True                                          # only the deletion is called off
 
 
-def test_unarchiving_cancels_a_scheduled_deletion(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.unarchive_page(workspace.id, page.id)
-    stored = store.get_page(workspace.id, page.id)
+def test_unarchiving_cancels_a_scheduled_deletion(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.unarchive_page(workspace.id, page.id)
+    stored = store.get_page(STORE.load_workspace(workspace.id), page.id)
     assert stored.archived is False
     assert stored.delete_scheduled is False                                 # anything findable is not scheduled
 
 
-def test_archiving_a_page_does_not_schedule_it(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Page title").page
-    store.archive_page(workspace.id, page.id)
-    assert store.get_page(workspace.id, page.id).delete_scheduled is False
+def test_archiving_a_page_does_not_schedule_it(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
+    STORE.archive_page(workspace.id, page.id)
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).delete_scheduled is False
 
 
-def test_scheduling_a_parent_cascades_to_pinned_children(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feat")
+def test_scheduling_a_parent_cascades_to_pinned_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     parent_id = result.page.id
     child_ids = [c.id for c in result.children]
-    store.schedule_page_deletion(workspace.id, parent_id)
-    reloaded = store.load_workspace(workspace.id)
+    STORE.schedule_page_deletion(workspace.id, parent_id)
+    reloaded = STORE.load_workspace(workspace.id)
     assert reloaded.pages[parent_id].delete_scheduled is True
     assert all(reloaded.pages[cid].delete_scheduled is True for cid in child_ids)
     assert all(reloaded.pages[cid].archived is True for cid in child_ids)
 
 
-def test_pinned_child_cannot_be_scheduled_individually(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feat")
+def test_pinned_child_cannot_be_scheduled_individually(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     child = _child(result, "test-child")
     with pytest.raises(IllegalCommandError):
-        store.schedule_page_deletion(workspace.id, child.id)
+        STORE.schedule_page_deletion(workspace.id, child.id)
 
 
-def test_non_pinned_child_is_still_mutable(store):
-    workspace = store.create_workspace("demo")
-    parent_id = store.create_page(workspace.id, "test-lifecycle", "Feat").page.id
+def test_non_pinned_child_is_still_mutable(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent_id = STORE.create_page(workspace.id, "test-lifecycle", "Feat").page.id
     # a manually-created child of the parent (NOT an auto-child type) is unprotected
-    manual = store.create_page(workspace.id, "test-fields", "Notes", parent_id=parent_id).page
-    other = store.create_page(workspace.id, "test-fields", "Elsewhere").page
-    store.reparent_page(workspace.id, manual.id, other.id)          # allowed
-    store.archive_page(workspace.id, manual.id)                     # allowed
-    assert store.get_page(workspace.id, manual.id).archived is True
+    manual = STORE.create_page(workspace.id, "test-fields", "Notes", parent_id=parent_id).page
+    other = STORE.create_page(workspace.id, "test-fields", "Elsewhere").page
+    STORE.reparent_page(workspace.id, manual.id, other.id)          # allowed
+    STORE.archive_page(workspace.id, manual.id)                     # allowed
+    assert store.get_page(STORE.load_workspace(workspace.id), manual.id).archived is True
 
 
-def test_lifecycle_still_auto_creates_child_from_specs(store):
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Feat")
+def test_lifecycle_still_auto_creates_child_from_specs(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     assert sorted(c.type for c in result.children) == ["test-child"]
 
 
@@ -1617,25 +1655,25 @@ NOW = datetime(2026, 8, 13, 9, 5, tzinfo=timezone.utc)
 AFTER_EXPIRY = datetime(2026, 8, 19, 9, 5, tzinfo=timezone.utc)
 
 
-def test_backup_writes_under_a_subdirectory_and_is_not_listed_as_a_workspace(store, tmp_path):
-    workspace = store.create_workspace("demo")
-    store.create_page(workspace.id, "test-fields", "Keep me")
+def test_backup_writes_under_a_subdirectory_and_is_not_listed_as_a_workspace(STORE, tmp_path):
+    workspace = STORE.create_workspace("demo")
+    STORE.create_page(workspace.id, "test-fields", "Keep me")
 
-    path = store.write_backup(store.load_workspace(workspace.id),
+    path = STORE.write_backup(STORE.load_workspace(workspace.id),
                               datetime(2026, 8, 13, 12, 5, 0, tzinfo=timezone.utc))
 
     token = workspace.id.replace(":", "_")
     assert path == tmp_path / "backups" / token / "20260813T120500Z.json"
     assert path.exists()
     assert ":" not in path.name                       # Windows-legal
-    assert len(store.list_workspaces()) == 1          # the "*.json" glob must not see it
+    assert len(STORE.list_workspaces()) == 1          # the "*.json" glob must not see it
 
 
-def test_backup_is_a_loadable_workspace_document(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Keep me").page
+def test_backup_is_a_loadable_workspace_document(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Keep me").page
 
-    path = store.write_backup(store.load_workspace(workspace.id),
+    path = STORE.write_backup(STORE.load_workspace(workspace.id),
                               datetime(2026, 8, 13, 12, 5, tzinfo=timezone.utc))
 
     restored = workspace_from_dict(json.loads(path.read_text(encoding="utf-8")))
@@ -1643,39 +1681,39 @@ def test_backup_is_a_loadable_workspace_document(store):
     assert restored.pages[page.id].title == "Keep me"
 
 
-def test_cleanup_stamps_a_scheduled_page_but_does_not_delete_it(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Bye").page
-    store.schedule_page_deletion(workspace.id, page.id)
+def test_cleanup_stamps_a_scheduled_page_but_does_not_delete_it(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Bye").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
 
-    report = store.cleanup_workspace(workspace.id, NOW)
+    report = STORE.cleanup_workspace(workspace.id, NOW)
 
     assert report.stamped == 1 and report.pruned == [] and report.backup is None
-    assert store.get_page(workspace.id, page.id).expires_at == "2026-08-18T12:00:00+00:00"
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at == "2026-08-18T12:00:00+00:00"
 
 
-def test_cleanup_prunes_only_after_the_expiry_passes(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Bye").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.cleanup_workspace(workspace.id, NOW)                  # stamps for 2026-08-18
+def test_cleanup_prunes_only_after_the_expiry_passes(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Bye").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.cleanup_workspace(workspace.id, NOW)                  # stamps for 2026-08-18
 
-    store.cleanup_workspace(workspace.id, NOW)                  # same hour: still no-op
-    assert store.get_page(workspace.id, page.id) is not None
+    STORE.cleanup_workspace(workspace.id, NOW)                  # same hour: still no-op
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id) is not None
 
-    report = store.cleanup_workspace(workspace.id, AFTER_EXPIRY)
+    report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
     assert report.pruned == [page.id]
     with pytest.raises(NotFoundError):
-        store.get_page(workspace.id, page.id)
+        store.get_page(STORE.load_workspace(workspace.id), page.id)
 
 
-def test_cleanup_writes_a_backup_before_pruning(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Bye").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.cleanup_workspace(workspace.id, NOW)
+def test_cleanup_writes_a_backup_before_pruning(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Bye").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.cleanup_workspace(workspace.id, NOW)
 
-    report = store.cleanup_workspace(workspace.id, AFTER_EXPIRY)
+    report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
 
     assert report.backup is not None
     # The backup must still hold the page that this very run deleted.
@@ -1683,216 +1721,216 @@ def test_cleanup_writes_a_backup_before_pruning(store):
     assert page.id in saved["pages"]
 
 
-def test_cleanup_clears_the_stamp_when_a_page_is_unarchived(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Back").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.cleanup_workspace(workspace.id, NOW)
-    store.unarchive_page(workspace.id, page.id)
+def test_cleanup_clears_the_stamp_when_a_page_is_unarchived(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Back").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.cleanup_workspace(workspace.id, NOW)
+    STORE.unarchive_page(workspace.id, page.id)
 
-    report = store.cleanup_workspace(workspace.id, NOW)
+    report = STORE.cleanup_workspace(workspace.id, NOW)
 
     assert report.cleared == 1
-    assert store.get_page(workspace.id, page.id).expires_at is None
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at is None
 
 
-def test_cleanup_prunes_a_scheduled_parent_with_its_shadowed_children(store):
-    workspace = store.create_workspace("demo")
-    parent = store.create_page(workspace.id, "test-fields", "Parent").page
-    child = store.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
-    store.schedule_page_deletion(workspace.id, parent.id)
+def test_cleanup_prunes_a_scheduled_parent_with_its_shadowed_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.schedule_page_deletion(workspace.id, parent.id)
     # The child is neither archived nor scheduled - it is hidden only because its parent is.
-    assert store.get_page(workspace.id, child.id).archived is False
-    assert store.get_page(workspace.id, child.id).delete_scheduled is False
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).archived is False
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).delete_scheduled is False
 
-    store.cleanup_workspace(workspace.id, NOW)
-    report = store.cleanup_workspace(workspace.id, AFTER_EXPIRY)
+    STORE.cleanup_workspace(workspace.id, NOW)
+    report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
 
     assert sorted(report.pruned) == sorted([parent.id, child.id])
-    assert store.load_workspace(workspace.id).root_page_ids == []
+    assert STORE.load_workspace(workspace.id).root_page_ids == []
 
 
-def test_cleanup_does_not_stamp_an_archived_page_nobody_scheduled(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Keep me").page
-    store.archive_page(workspace.id, page.id)
+def test_cleanup_does_not_stamp_an_archived_page_nobody_scheduled(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Keep me").page
+    STORE.archive_page(workspace.id, page.id)
 
-    report = store.cleanup_workspace(workspace.id, NOW)
+    report = STORE.cleanup_workspace(workspace.id, NOW)
 
     assert report.stamped == 0 and report.pruned == []
-    assert store.get_page(workspace.id, page.id).expires_at is None
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at is None
 
 
-def test_cleanup_clears_a_stamp_left_on_an_archived_page_nobody_scheduled(store):
+def test_cleanup_clears_a_stamp_left_on_an_archived_page_nobody_scheduled(STORE):
     # A stamp written under the old rule is dropped by the next sweep rather than acted on.
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Keep me").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.cleanup_workspace(workspace.id, NOW)
-    store.unschedule_page_deletion(workspace.id, page.id)
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Keep me").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.cleanup_workspace(workspace.id, NOW)
+    STORE.unschedule_page_deletion(workspace.id, page.id)
 
-    report = store.cleanup_workspace(workspace.id, AFTER_EXPIRY)
+    report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
 
     assert report.cleared == 1 and report.pruned == []
-    assert store.get_page(workspace.id, page.id).expires_at is None
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at is None
 
 
-def test_cleanup_deletes_a_scheduled_page_once_its_expiry_passes(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Bye").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.cleanup_workspace(workspace.id, NOW)
-    assert store.get_page(workspace.id, page.id).expires_at == "2026-08-18T12:00:00+00:00"
+def test_cleanup_deletes_a_scheduled_page_once_its_expiry_passes(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Bye").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.cleanup_workspace(workspace.id, NOW)
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at == "2026-08-18T12:00:00+00:00"
 
-    report = store.cleanup_workspace(workspace.id, AFTER_EXPIRY)
+    report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
 
     assert page.id in report.pruned
     assert report.backup is not None                    # deleted only behind a backup
 
 
-def test_cleanup_rejects_a_naive_datetime(store):
+def test_cleanup_rejects_a_naive_datetime(STORE):
     # Comparing naive vs aware raises deep inside classify with a useless message;
     # fail fast at the boundary instead.
-    workspace = store.create_workspace("demo")
+    workspace = STORE.create_workspace("demo")
     with pytest.raises(ValidationError):
-        store.cleanup_workspace(workspace.id, datetime(2026, 8, 13, 9, 5))
+        STORE.cleanup_workspace(workspace.id, datetime(2026, 8, 13, 9, 5))
 
 
-def test_cleanup_aborts_without_deleting_when_the_backup_cannot_be_written(store, monkeypatch):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Bye").page
-    store.schedule_page_deletion(workspace.id, page.id)
-    store.cleanup_workspace(workspace.id, NOW)
+def test_cleanup_aborts_without_deleting_when_the_backup_cannot_be_written(STORE, monkeypatch):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Bye").page
+    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.cleanup_workspace(workspace.id, NOW)
 
     def boom(*args, **kwargs):
         raise OSError("disk full")
     monkeypatch.setattr(Store, "write_backup", boom)
 
-    report = store.cleanup_workspace(workspace.id, AFTER_EXPIRY)
+    report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
 
     assert report.error is not None and "disk full" in report.error
     assert report.pruned == [] and report.stamped == 0
     # Page and stamp must both be exactly as they were - no half-applied pass.
-    assert store.get_page(workspace.id, page.id).expires_at == "2026-08-18T12:00:00+00:00"
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at == "2026-08-18T12:00:00+00:00"
 
 
-def test_cleanup_leaves_an_archived_workspace_alone(store):
+def test_cleanup_leaves_an_archived_workspace_alone(STORE):
     # archiveWorkspace is a listing flag, not a deletion request: its pages are
     # individually unarchived, so they stay findable and nothing is stamped.
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "Still here").page
-    store.archive_workspace(workspace.id)
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Still here").page
+    STORE.archive_workspace(workspace.id)
 
-    report = store.cleanup_workspace(workspace.id, NOW)
+    report = STORE.cleanup_workspace(workspace.id, NOW)
 
     assert report.stamped == 0 and report.pruned == []
-    assert store.get_page(workspace.id, page.id).expires_at is None
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at is None
 
 
 # --- block-bearing element fields --------------------------------------------
-def _page_with_one_item(store, workspace_id):
+def _page_with_one_item(STORE, workspace_id):
     """A test-element-blocks page holding one item, and that item's id."""
-    page = store.create_page(workspace_id, "test-element-blocks", "Plan").page
-    created = _mutate(store, workspace_id, page.id, [
+    page = STORE.create_page(workspace_id, "test-element-blocks", "Plan").page
+    created = _mutate(STORE, workspace_id, page.id, [
         {"command": "addItem", "args": {"text": "one"}},
     ]).created_ids
     return page, created[0]
 
 
-def _detail(store, workspace_id, page_id):
-    return store.get_page(workspace_id, page_id).sections["items"]["items"][0]["detail"]
+def _detail(STORE, workspace_id, page_id):
+    return store.get_page(STORE.load_workspace(workspace_id), page_id).sections["items"]["items"][0]["detail"]
 
 
-def test_one_batch_authors_two_complete_elements(store):
+def test_one_batch_authors_two_complete_elements(STORE):
     """The shape the do edge advertises, run as one batch with no read-back in the middle."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-element-blocks", "Plan").page
-    created = _mutate(store, workspace.id, page.id, [
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-element-blocks", "Plan").page
+    created = _mutate(STORE, workspace.id, page.id, [
         {"command": "addItem", "args": {"text": "one", "detail": [
             {"kind": "paragraph", "inlines": ["first"]},
             {"kind": "code", "language": "python", "source": "x = 1"}]}},
         {"command": "addItem", "args": {"text": "two", "detail": [
             {"kind": "paragraph", "inlines": ["second"]}]}},
     ]).created_ids
-    items = store.get_page(workspace.id, page.id).sections["items"]["items"]
+    items = store.get_page(STORE.load_workspace(workspace.id), page.id).sections["items"]["items"]
     assert created == [item["id"] for item in items]         # the two ELEMENT ids, in order
     assert [block["kind"] for block in items[0]["detail"]] == ["paragraph", "code"]
     assert [block["kind"] for block in items[1]["detail"]] == ["paragraph"]
     assert items[1]["detail"][0]["inlines"] == ["second"]
 
 
-def test_a_dangling_ref_in_a_created_element_block_aborts_the_batch(store):
+def test_a_dangling_ref_in_a_created_element_block_aborts_the_batch(STORE):
     """collect_ref_ids reaches into a block created with its element, so the store's existing
     precheck still sees it - without that branch the ref would be written dangling."""
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-element-blocks", "Plan").page
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-element-blocks", "Plan").page
     with pytest.raises(ValidationError, match="inline reference"):
-        _mutate(store, workspace.id, page.id, [
+        _mutate(STORE, workspace.id, page.id, [
             {"command": "addItem", "args": {"text": "one", "detail": [
                 {"kind": "paragraph", "inlines": [{"ref": "test-fields:nope"}]}]}},
         ])
-    assert store.get_page(workspace.id, page.id).sections["items"]["items"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).sections["items"]["items"] == []
 
 
-def test_a_dangling_ref_in_an_element_block_aborts_the_batch(store):
+def test_a_dangling_ref_in_an_element_block_aborts_the_batch(STORE):
     """The store needs no change for the new commands: _check_inline_refs walks every arg by its
     declared content shape, so an element-scoped paragraph is checked like a page-level one."""
-    workspace = store.create_workspace("demo")
-    page, item_id = _page_with_one_item(store, workspace.id)
+    workspace = STORE.create_workspace("demo")
+    page, item_id = _page_with_one_item(STORE, workspace.id)
     with pytest.raises(ValidationError, match="inline reference"):
-        _mutate(store, workspace.id, page.id, [
+        _mutate(STORE, workspace.id, page.id, [
             {"command": "addItemDetail", "args": {"itemId": item_id, "blocks": [{"kind": "paragraph", "inlines": ["ok"]}]}},
             {"command": "addItemDetail",
              "args": {"itemId": item_id, "blocks": [{"kind": "paragraph", "inlines": [{"ref": "test-fields:nope"}]}]}},
         ])
     # All-or-nothing: neither paragraph was written.
-    assert _detail(store, workspace.id, page.id) == []
+    assert _detail(STORE, workspace.id, page.id) == []
     # A ref to a real page is accepted and stored verbatim.
-    target = store.create_page(workspace.id, "test-fields", "Target").page
-    _mutate(store, workspace.id, page.id, [
+    target = STORE.create_page(workspace.id, "test-fields", "Target").page
+    _mutate(STORE, workspace.id, page.id, [
         {"command": "addItemDetail",
          "args": {"itemId": item_id, "blocks": [{"kind": "paragraph", "inlines": ["see ", {"ref": target.id}]}]}},
     ])
-    assert _detail(store, workspace.id, page.id)[0]["inlines"] == ["see ", {"ref": target.id}]
+    assert _detail(STORE, workspace.id, page.id)[0]["inlines"] == ["see ", {"ref": target.id}]
 
 
-def test_element_block_inserts_compose_within_one_batch(store):
+def test_element_block_inserts_compose_within_one_batch(STORE):
     """Two positioned inserts anchored on the SAME committed id compose in command order: the
     batch guard walks left past the id the batch itself just created."""
-    workspace = store.create_workspace("demo")
-    page, item_id = _page_with_one_item(store, workspace.id)
-    first = _mutate(store, workspace.id, page.id, [
+    workspace = STORE.create_workspace("demo")
+    page, item_id = _page_with_one_item(STORE, workspace.id)
+    first = _mutate(STORE, workspace.id, page.id, [
         {"command": "addItemDetail", "args": {"itemId": item_id, "blocks": [{"kind": "paragraph", "inlines": ["anchor"]}]}},
     ]).created_ids
     anchor = first[0]
-    created = _mutate(store, workspace.id, page.id, [
+    created = _mutate(STORE, workspace.id, page.id, [
         {"command": "addItemDetail",
          "args": {"itemId": item_id, "blocks": [{"kind": "code", "language": "python", "source": "x = 1"}], "index": 1, "precedingId": anchor}},
         {"command": "addItemDetail",
          "args": {"itemId": item_id, "blocks": [{"kind": "paragraph", "inlines": ["second"]}], "index": 1, "precedingId": anchor}},
     ]).created_ids
     code_id, paragraph_id = created
-    assert [block["id"] for block in _detail(store, workspace.id, page.id)] == [
+    assert [block["id"] for block in _detail(STORE, workspace.id, page.id)] == [
         anchor, paragraph_id, code_id
     ]
 
 
-def test_a_multi_block_add_composes_within_one_batch(store):
+def test_a_multi_block_add_composes_within_one_batch(STORE):
     """Every id a command creates enters the batch's anchored-slot context, not just the reported one.
 
     A block add returns the first of the run positionally, so if mutate_page_batch tracked only
     result.created_id the guard could not skip the rest - and a later positioned insert anchored
     on a committed block would be rejected as a stale read.
     """
-    workspace = store.create_workspace("demo")
-    doc = store.create_page(workspace.id, "test-blocks", "Doc").page
-    page = _mutate(store, workspace.id, doc.id, [
+    workspace = STORE.create_workspace("demo")
+    doc = STORE.create_page(workspace.id, "test-blocks", "Doc").page
+    page = _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [{"kind": "paragraph", "inlines": ["anchor"]}]}}
     ]).page
     anchor = page.sections["body"]["body"][0]["id"]
     # One batch: a run of three blocks, then an insert anchored on the committed block. The three
     # ids the first command created are not nameable by the caller, so the guard must skip them.
-    page = _mutate(store, workspace.id, doc.id, [
+    page = _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [
             {"kind": "paragraph", "inlines": ["a"]},
             {"kind": "paragraph", "inlines": ["b"]},
@@ -1906,12 +1944,12 @@ def test_a_multi_block_add_composes_within_one_batch(store):
     assert [block["inlines"][0] for block in body] == ["anchor", "d", "a", "b", "c"]
 
 
-def test_createdids_stays_one_id_per_command(store):
+def test_createdids_stays_one_id_per_command(STORE):
     """The response contract is unchanged: one id per command, positionally - a block add that
     creates a run reports the first, exactly as an element add reports the element."""
-    workspace = store.create_workspace("demo")
-    doc = store.create_page(workspace.id, "test-blocks", "Doc").page
-    result = _mutate(store, workspace.id, doc.id, [
+    workspace = STORE.create_workspace("demo")
+    doc = STORE.create_page(workspace.id, "test-blocks", "Doc").page
+    result = _mutate(STORE, workspace.id, doc.id, [
         {"command": "addBody", "args": {"blocks": [
             {"kind": "paragraph", "inlines": ["a"]},
             {"kind": "paragraph", "inlines": ["b"]},
@@ -1924,75 +1962,75 @@ def test_createdids_stays_one_id_per_command(store):
     assert result.created_ids[1] == body[2]["id"]
 
 
-def test_a_ref_checked_block_is_checked_when_created_with_its_element(store):
+def test_a_ref_checked_block_is_checked_when_created_with_its_element(STORE):
     """Integrity the command-level check could never give.
 
-    store._check_ref reads args[ref.arg] as one scalar, so a questionId buried in an array entry
+    Store._check_ref reads args[ref.arg] as one scalar, so a questionId buried in an array entry
     was invisible to it. With the ref check on the kind, a block created together with its
     element is checked too - this case fails on the per-kind surface.
     """
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent, child = result.page, _child(result, "test-child")
     # A dangling questionId inside a block argument aborts the whole commit.
     with pytest.raises(ValidationError, match="does not reference an existing element"):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addDecisions", "args": {"blocks": [
                 {"kind": "decision", "questionId": "nope", "text": "x"}]}}
         ])
-    assert store.get_page(workspace.id, child.id).sections["decisions"]["body"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["decisions"]["body"] == []
     # The same block resolves once the parent has the question.
-    asked = _mutate(store, workspace.id, parent.id, [
+    asked = _mutate(STORE, workspace.id, parent.id, [
         {"command": "askQuestion", "args": {"text": "contrast?"}}
     ]).created_ids
-    page = _mutate(store, workspace.id, child.id, [
+    page = _mutate(STORE, workspace.id, child.id, [
         {"command": "addDecisions", "args": {"blocks": [
             {"kind": "decision", "questionId": asked[0], "text": "WCAG AA"}]}}
     ]).page
     assert page.sections["decisions"]["body"][0]["questionId"] == asked[0]
 
 
-def test_a_dangling_ref_in_a_later_add_aborts_the_whole_batch(store):
+def test_a_dangling_ref_in_a_later_add_aborts_the_whole_batch(STORE):
     """A block already written by an earlier command in the batch is rolled back with it - the
     per-block check runs before anything commits."""
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent, child = result.page, _child(result, "test-child")
-    asked = _mutate(store, workspace.id, parent.id, [
+    asked = _mutate(STORE, workspace.id, parent.id, [
         {"command": "askQuestion", "args": {"text": "contrast?"}}
     ]).created_ids
     with pytest.raises(ValidationError, match="does not reference an existing element"):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addDecisions", "args": {"blocks": [
                 {"kind": "decision", "questionId": asked[0], "text": "first"}]}},
             {"command": "addDecisions", "args": {"blocks": [
                 {"kind": "decision", "questionId": "nope", "text": "second"}]}},
         ])
     # Nothing was written, not even the first command's block.
-    assert store.get_page(workspace.id, child.id).sections["decisions"]["body"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["decisions"]["body"] == []
 
 
-def test_a_ref_checked_block_created_with_its_element_is_checked(store):
+def test_a_ref_checked_block_created_with_its_element_is_checked(STORE):
     """The strictly-new integrity, and the case that fails on the per-kind surface.
 
     addStep(note=[...]) creates the element and its blocks in one command, so the questionId
-    lives inside an array entry. store._check_ref reads args[ref.arg] as one scalar and cannot
+    lives inside an array entry. Store._check_ref reads args[ref.arg] as one scalar and cannot
     see it; _check_block_refs walks the block argument and resolves the ref carried by the kind.
     """
-    workspace = store.create_workspace("demo")
-    result = store.create_page(workspace.id, "test-lifecycle", "Dark mode")
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")
     parent, child = result.page, _child(result, "test-child")
     with pytest.raises(ValidationError, match="does not reference an existing element"):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addStep", "args": {"text": "one", "note": [
                 {"kind": "decision", "questionId": "nope", "text": "x"}]}}
         ])
-    assert store.get_page(workspace.id, child.id).sections["steps"]["items"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["steps"]["items"] == []
     # The same element commits once the parent carries the question.
-    asked = _mutate(store, workspace.id, parent.id, [
+    asked = _mutate(STORE, workspace.id, parent.id, [
         {"command": "askQuestion", "args": {"text": "contrast?"}}
     ]).created_ids
-    page = _mutate(store, workspace.id, child.id, [
+    page = _mutate(STORE, workspace.id, child.id, [
         {"command": "addStep", "args": {"text": "one", "note": [
             {"kind": "decision", "questionId": asked[0], "text": "WCAG AA"}]}}
     ]).page
@@ -2000,23 +2038,23 @@ def test_a_ref_checked_block_created_with_its_element_is_checked(store):
     assert step["note"][0]["questionId"] == asked[0]
     # And the element-scoped add gets the same check.
     with pytest.raises(ValidationError, match="does not reference an existing element"):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addStepNote", "args": {"stepId": step["id"], "blocks": [
                 {"kind": "decision", "questionId": "nope", "text": "x"}]}}
         ])
 
 
 @pytest.mark.parametrize("blocks", [5, True, 1.5])
-def test_a_non_array_block_argument_is_left_to_validation(store, blocks):
+def test_a_non_array_block_argument_is_left_to_validation(STORE, blocks):
     """The block-ref precheck reads arguments before they are validated, so a value of the wrong
     shape must reach the argument validation and be rejected there, not crash the precheck."""
-    workspace = store.create_workspace("demo")
-    child = _child(store.create_page(workspace.id, "test-lifecycle", "Dark mode"), "test-child")
+    workspace = STORE.create_workspace("demo")
+    child = _child(STORE.create_page(workspace.id, "test-lifecycle", "Dark mode"), "test-child")
     with pytest.raises(ValidationError, match="must be of type 'array'"):
-        _mutate(store, workspace.id, child.id, [
+        _mutate(STORE, workspace.id, child.id, [
             {"command": "addDecisions", "args": {"blocks": blocks}}
         ])
-    assert store.get_page(workspace.id, child.id).sections["decisions"]["body"] == []
+    assert store.get_page(STORE.load_workspace(workspace.id), child.id).sections["decisions"]["body"] == []
 
 
 # --- status_revision_token: the per-command optimistic-concurrency stamp ---------
@@ -2028,12 +2066,12 @@ def revstore(tmp_path):
     return Store(tmp_path, revision_factory=lambda: f"{next(seq):06d}")
 
 
-def test_create_assigns_a_six_digit_revision(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-fields", "P").page
+def test_create_assigns_a_six_digit_revision(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "P").page
     token = page.status_revision_token
     assert isinstance(token, str) and len(token) == 6 and token.isdigit()
-    assert store.get_page(workspace.id, page.id).status_revision_token == token   # persisted + surfaced
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).status_revision_token == token   # persisted + surfaced
 
 
 def test_create_and_auto_children_each_get_a_fresh_revision(revstore):
@@ -2050,7 +2088,7 @@ def test_wrong_revision_token_aborts_and_writes_nothing(revstore):
     with pytest.raises(ConflictError, match="does not match"):
         revstore.mutate_page_batch(workspace.id, page.id, [
             {"command": "addItem", "args": {"statusRevisionToken": "wrong", "text": "x"}}])
-    assert revstore.get_page(workspace.id, page.id).sections["items"]["items"] == []
+    assert store.get_page(revstore.load_workspace(workspace.id), page.id).sections["items"]["items"] == []
 
 
 def test_token_is_read_from_args_and_stripped_before_the_command(revstore):
@@ -2101,7 +2139,7 @@ def test_a_command_after_a_transition_in_one_batch_is_rejected(revstore):
             {"command": "open", "args": {"statusRevisionToken": token}},                       # transitions
             {"command": "setSummary", "args": {"statusRevisionToken": token, "text": "s"}},     # stale now
         ])
-    assert revstore.get_page(workspace.id, page.id).status == "draft"       # all-or-nothing
+    assert store.get_page(revstore.load_workspace(workspace.id), page.id).status == "draft"       # all-or-nothing
 
 
 def test_rejection_after_a_transition_names_the_revision_the_rollback_leaves(revstore):
@@ -2116,7 +2154,7 @@ def test_rejection_after_a_transition_names_the_revision_the_rollback_leaves(rev
             {"command": "setSummary", "args": {"statusRevisionToken": token, "text": "s"}},     # stale now
         ])
     message = str(exc.value)
-    kept = revstore.get_page(workspace.id, page.id).status_revision_token
+    kept = store.get_page(revstore.load_workspace(workspace.id), page.id).status_revision_token
     assert kept == token                                        # the rollback restores nothing else
     assert repr(kept) in message                                # what survives is named
     assert "000002" not in message                              # the discarded token is not
@@ -2141,19 +2179,19 @@ def test_set_page_status_regenerates_the_revision(revstore):
     assert updated.status_revision_token != token and updated.status_revision_token.isdigit()
 
 
-def test_legacy_page_without_a_token_bootstraps_on_first_transition(store):
-    workspace = store.create_workspace("demo")
-    page = store.create_page(workspace.id, "test-flow", "C").page
+def test_legacy_page_without_a_token_bootstraps_on_first_transition(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-flow", "C").page
     # Simulate a page stored before this feature: clear its token on disk.
-    loaded = store.load_workspace(workspace.id)
+    loaded = STORE.load_workspace(workspace.id)
     loaded.pages[page.id].status_revision_token = None
-    store._touch_and_save(loaded)
+    STORE._touch_and_save(loaded)
 
     # A command presenting no token matches the null current token, and content keeps it null.
-    store.mutate_page_batch(workspace.id, page.id, [{"command": "setSummary", "args": {"text": "s"}}])
-    assert store.get_page(workspace.id, page.id).status_revision_token is None
+    STORE.mutate_page_batch(workspace.id, page.id, [{"command": "setSummary", "args": {"text": "s"}}])
+    assert store.get_page(STORE.load_workspace(workspace.id), page.id).status_revision_token is None
     # The first status transition assigns the first real token.
-    opened = store.mutate_page_batch(workspace.id, page.id, [{"command": "open"}]).page
+    opened = STORE.mutate_page_batch(workspace.id, page.id, [{"command": "open"}]).page
     assert opened.status == "open"
     assert opened.status_revision_token is not None and opened.status_revision_token.isdigit()
 
@@ -2161,14 +2199,14 @@ def test_legacy_page_without_a_token_bootstraps_on_first_transition(store):
 def test_render_markdown_shows_the_revision(revstore):
     workspace = revstore.create_workspace("demo")
     page = revstore.create_page(workspace.id, "test-fields", "P").page      # token "000001"
-    assert "rev `000001`" in revstore.render_markdown(workspace.id, page.id)
+    assert "rev `000001`" in store.render_markdown(revstore.load_workspace(workspace.id), page.id)
 
 
 def test_next_actions_edges_carry_the_revision(revstore):
     workspace = revstore.create_workspace("demo")
     page = revstore.create_page(workspace.id, "test-lifecycle", "F").page
     token = page.status_revision_token
-    actions = revstore.next_actions(workspace.id, page.id)
+    actions = store.next_actions(revstore.load_workspace(workspace.id), page.id)
     edges = [e for e in actions["do"] + actions["blocked"] + actions["humanGates"]
              if e["pageId"] == page.id]
     assert edges and all(edge["statusRevisionToken"] == token for edge in edges)

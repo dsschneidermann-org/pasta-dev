@@ -198,7 +198,7 @@ def test_archive_page_via_server(mcp):
     # The tool has no archived escape hatch: `includeArchived` is not a parameter, so FastMCP
     # rejects it on argument validation rather than quietly ignoring it. An archived page is
     # still reachable by id through `getPage`, and through the web UI's ?archived=true view -
-    # Store.tree keeps its include_archived flag for exactly that route.
+    # store.tree keeps its include_archived flag for exactly that route.
     with pytest.raises(ToolError):
         call(mcp, "tree", {"workspaceId": wid, "includeArchived": True})
     assert call(mcp, "getPage", {"workspaceId": wid, "pageId": page["id"]})["archived"] is True
@@ -661,3 +661,57 @@ def test_a_recorded_call_asks_for_a_live_publish_of_its_workspace(mcp, monkeypat
     workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
     call(mcp, "tree", {"workspaceId": workspace_id})
     assert asked == [workspace_id]
+
+
+def _count_loads(monkeypatch):
+    """The workspace ids server.STORE reads a workspace file for from here on, in order."""
+    loads = []
+    load = server.STORE.load_workspace
+
+    def counted(workspace_id):
+        loads.append(workspace_id)
+        return load(workspace_id)
+
+    monkeypatch.setattr(server.STORE, "load_workspace", counted)
+    return loads
+
+
+def _workspace_with_page(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    page = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-fields", "title": "Page"})
+    return workspace_id, page
+
+
+@pytest.mark.parametrize("tool, page_args", [
+    pytest.param("tree", lambda page_id: {}, id="tree"),
+    pytest.param("getPage", lambda page_id: {"pageId": page_id}, id="getPage"),
+    pytest.param("describeMutations", lambda page_id: {"pageId": page_id}, id="describeMutations"),
+    pytest.param("outline", lambda page_id: {"pageId": page_id}, id="outline"),
+    pytest.param("renderPage", lambda page_id: {"pageId": page_id}, id="renderPage-page"),
+    pytest.param("renderPage", lambda page_id: {}, id="renderPage-workspace"),
+    pytest.param("search", lambda page_id: {"query": "page"}, id="search"),
+    pytest.param("nextActions", lambda page_id: {"pageId": page_id}, id="nextActions-page"),
+    pytest.param("nextActions", lambda page_id: {}, id="nextActions-workspace"),
+    pytest.param("attention", lambda page_id: {}, id="attention"),
+    pytest.param("getWorkspaceGuidance", lambda page_id: {}, id="getWorkspaceGuidance"),
+])
+def test_a_read_tool_reads_the_workspace_file_once(mcp, monkeypatch, tool, page_args):
+    workspace_id, page = _workspace_with_page(mcp)
+    loads = _count_loads(monkeypatch)
+    call(mcp, tool, {"workspaceId": workspace_id, **page_args(page["id"])})
+    assert loads == [workspace_id]
+
+
+def test_create_page_reads_the_workspace_file_once(mcp, monkeypatch):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    loads = _count_loads(monkeypatch)
+    call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-fields", "title": "Page"})
+    assert loads == [workspace_id]
+
+
+def test_mutate_page_batch_reads_the_workspace_file_once(mcp, monkeypatch):
+    workspace_id, page = _workspace_with_page(mcp)
+    loads = _count_loads(monkeypatch)
+    call(mcp, "mutatePageBatch", {"workspaceId": workspace_id, "pageId": page["id"], "commands": [
+        {"command": "setBody", "args": {"statusRevisionToken": page["statusRevisionToken"], "text": "The body."}}]})
+    assert loads == [workspace_id]

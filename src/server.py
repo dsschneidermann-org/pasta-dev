@@ -26,7 +26,7 @@ import mcp.types as mt
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
-from . import cleanup
+from . import cleanup, store
 from .activity_log import ActivityEntry, call_entry
 from .activity_timeline import build_activity_timeline
 from .describe import describe_mutations, describe_page_type
@@ -266,7 +266,7 @@ async def route_tree(request: Request, workspaceIdPart: str, archived: str | Non
         workspace_id = f"ws:{workspaceIdPart}"
         workspace = STORE.load_workspace(workspace_id)
         show_archived = True if archived == "true" else False
-        pages_tree = STORE.tree(workspace_id, show_archived)
+        pages_tree = store.tree(workspace, show_archived)
         rows = render_rows_html(pages_tree, show_archived)
         board = render_board_html(pages_tree, show_archived)
         activity_digest, (entries, events) = _activity_items(workspace_id)
@@ -319,7 +319,7 @@ async def route_guidance(request: Request, workspaceIdPart: str):
     with _guard_http():
         workspace_id = f"ws:{workspaceIdPart}"
         workspace = STORE.load_workspace(workspace_id)
-        guidance = STORE.get_workspace_guidance(workspace_id)
+        guidance = store.get_workspace_guidance(workspace)
         return templates.TemplateResponse(
             request=request,
             name="guidance.html",
@@ -344,7 +344,7 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
         if page_type is None:
             raise PastaError(f"Page '{pageId}' has unregistered type '{page.type}'.")
         show_archived = True if archived == "true" else False
-        nav = render_nav_html(STORE.tree(workspace_id, show_archived), show_archived)
+        nav = render_nav_html(store.tree(workspace, show_archived), show_archived)
         # ?markdown=true shows the page's Markdown exactly as renderPage returns it, as source text.
         markdown_view = markdown == "true"
         if markdown_view:
@@ -628,7 +628,7 @@ async def tree(workspaceId: str) -> dict[str, Any]:
     `getPage` with its id (which does not filter on archived), or the web UI's ?archived=true
     view."""
     with _guard_tool():
-        return STORE.tree(workspaceId)
+        return store.tree(STORE.load_workspace(workspaceId))
 
 
 @mcp.tool
@@ -637,7 +637,7 @@ async def getPage(workspaceId: str, pageId: str) -> dict[str, Any]:
     the tool response limit and are **persisted to a temp JSON file on disk** instead of being
     inlined."""
     with _guard_tool():
-        return page_to_dict(STORE.get_page(workspaceId, pageId))
+        return page_to_dict(store.get_page(STORE.load_workspace(workspaceId), pageId))
 
 
 @mcp.tool
@@ -662,7 +662,7 @@ async def listPageTypes() -> dict[str, list[str]]:
 async def describeMutations(workspaceId: str, pageId: str) -> dict[str, Any]:
     """List the commands a page can run now - each with its arg schema and current legality."""
     with _guard_tool():
-        page = STORE.get_page(workspaceId, pageId)
+        page = store.get_page(STORE.load_workspace(workspaceId), pageId)
         page_type = get_page_type(page.type)
         if page_type is None:
             raise _PastaToolError(f"Page '{pageId}' has unregistered type '{page.type}'.")
@@ -679,7 +679,7 @@ async def outline(workspaceId: str, pageId: str) -> dict[str, Any]:
     """A page's current status and section tree (key, name, order, field kinds). Structure only,
     no body content - the cheap way to read one page's status."""
     with _guard_tool():
-        return STORE.outline(workspaceId, pageId)
+        return store.outline(STORE.load_workspace(workspaceId), pageId)
 
 
 @mcp.tool
@@ -688,7 +688,7 @@ async def renderPage(workspaceId: str, pageId: str | None = None) -> dict[str, s
     Large pages exceed the tool response limit and are **persisted to a temp JSON file on disk**
     instead of being inlined."""
     with _guard_tool():
-        return {"markdown": STORE.render_markdown(workspaceId, pageId)}
+        return {"markdown": store.render_markdown(STORE.load_workspace(workspaceId), pageId)}
 
 
 @mcp.tool
@@ -699,7 +699,7 @@ async def search(workspaceId: str, query: str, limit: int = 20) -> dict[str, Any
     with `id:` to resolve a full or partial page id instead (e.g. `id:msakene4`); id search
     spans archived pages too, and every hit carries an `archived` flag."""
     with _guard_tool():
-        return STORE.search(workspaceId, query, limit)
+        return store.search(STORE.load_workspace(workspaceId), query, limit)
 
 
 @mcp.tool
@@ -708,7 +708,7 @@ async def nextActions(workspaceId: str, pageId: str | None = None) -> dict[str, 
     legal now), `blocked` (agent edges with the unmet precondition to fix), `humanGates`
     (sign-off edges - stop), and `attention` (items awaiting a human)."""
     with _guard_tool():
-        result = STORE.next_actions(workspaceId, pageId)
+        result = store.next_actions(STORE.load_workspace(workspaceId), pageId)
         if pageId is not None:
             _record_guidance_emitted(workspaceId, pageId)
         return result
@@ -718,7 +718,7 @@ async def nextActions(workspaceId: str, pageId: str | None = None) -> dict[str, 
 async def attention(workspaceId: str) -> dict[str, Any]:
     """Scan a workspace for element instances awaiting a human (e.g. an escalated open question)."""
     with _guard_tool():
-        return STORE.attention(workspaceId)
+        return store.attention(STORE.load_workspace(workspaceId))
 
 
 # --- Writes ------------------------------------------------------------------
@@ -741,7 +741,7 @@ async def createPage(workspaceId: str, type: str, title: str, parentId: str | No
     with _guard_tool():
         result = STORE.create_page(workspaceId, type, title, parentId)
         page = result.page
-        next_actions = STORE.next_actions(workspaceId, page.id)
+        next_actions = store.next_actions(result.workspace, page.id)
         _record_guidance_emitted(workspaceId, page.id)
         await ws_reloader.update()
         events_publisher.schedule(workspaceId)
@@ -781,8 +781,8 @@ async def mutatePageBatch(
         page = result.page
         emit_in_full = result.transitioned or page_events.is_due(
             workspaceId, pageId, GUIDANCE_EMITTED, time.monotonic())
-        next_actions = STORE.next_actions(
-            workspaceId, pageId, omit_populated_instructions=not emit_in_full,
+        next_actions = store.next_actions(
+            result.workspace, pageId, omit_populated_instructions=not emit_in_full,
             omit_stage_guidance=not emit_in_full)
         if emit_in_full:
             _record_guidance_emitted(workspaceId, pageId)
@@ -805,7 +805,7 @@ async def getWorkspaceGuidance(workspaceId: str) -> dict[str, Any]:
     text (null when unset or cleared), sorted by field, plus under `undeclared` the stored text of
     any field no page type declares any longer."""
     with _guard_tool():
-        return STORE.get_workspace_guidance(workspaceId)
+        return store.get_workspace_guidance(STORE.load_workspace(workspaceId))
 
 
 @mcp.tool
