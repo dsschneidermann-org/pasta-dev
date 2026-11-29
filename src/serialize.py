@@ -24,6 +24,8 @@ def page_to_dict(page: Page) -> dict[str, Any]:
         "links": [dict(link) for link in page.links],
         "expires_at": page.expires_at,
         "delete_scheduled": page.delete_scheduled,
+        "archived_at": page.archived_at,
+        "kept": page.kept,
         "status_revision_token": page.status_revision_token,
     }
 
@@ -41,6 +43,8 @@ def page_from_dict(data: dict[str, Any]) -> Page:
         links=[dict(link) for link in data.get("links", [])],
         expires_at=data.get("expires_at"),
         delete_scheduled=data.get("delete_scheduled", False),
+        archived_at=data.get("archived_at"),
+        kept=data.get("kept", False),
         status_revision_token=data.get("status_revision_token"),
     )
 

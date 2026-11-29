@@ -56,7 +56,7 @@ def test_tree_route_links_pages_workspace_scoped(client):
 
 
 def _topline(page_html: str) -> str:
-    start = page_html.index('<nav id="topline" class="topline" aria-label="Views">')
+    start = page_html.index('<nav id="topline"')
     return page_html[start:page_html.index("</nav>", start)]
 
 
@@ -74,7 +74,7 @@ def test_the_workspace_page_opens_with_the_one_top_line_and_its_view_switch_firs
     workspace = server.STORE.create_workspace("demo")
     text = client.get(f"/{workspace.id}").text
     line = _topline(text)
-    assert _in_order(line, 'id="view-switch"', ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+    assert _in_order(line, 'id="view-switch"', ">Live</a>", ">Archive</a>", ">Timeline</a>", ">Guidance</a>",
                      'id="ac-open"')
     assert ">Show board</span>" in line and ">Show rows</span>" in line
     assert 'id="markdown-switch"' not in line
@@ -112,12 +112,12 @@ def test_the_page_view_opens_with_the_same_top_line_without_a_view_switch(client
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "P").page
     text = client.get(f"/{workspace.id}/page/{page.id}").text
-    assert _in_order(_topline(text), ">Show archived</a>", ">Timeline</a>", ">Guidance</a>",
+    assert _in_order(_topline(text), ">Live</a>", ">Timeline</a>", ">Guidance</a>",
                      'id="markdown-switch"', 'id="ac-open"')
     assert 'id="view-switch"' not in text
     assert text.index('<nav id="topline"') < text.index('<div id="layout">')
     sidebar = text[text.index('<nav id="sidebar">'):text.index('<main id="main">')]
-    assert "archived</a>" not in sidebar
+    assert "mode-switch" not in sidebar
 
 
 def test_the_page_view_nav_shows_a_dot_and_the_title_with_type_and_status_in_its_tooltip(client):
@@ -143,16 +143,19 @@ def test_page_view_renders_body_and_sidebar(client):
     assert 'id="sidebar"' in response.text               # the nav sidebar layout
 
 
-def test_sidebar_workspace_link_keeps_the_archived_view(client):
+def _sidebar(page_html: str) -> str:
+    return page_html[page_html.index('<nav id="sidebar">'):page_html.index('<main id="main">')]
+
+
+def test_the_sidebar_workspace_link_goes_to_the_view_the_page_is_in(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
-    part = workspace.id.removeprefix("ws:")
+    gone = server.STORE.create_page(workspace.id, "test-fields", "Gone").page
+    server.STORE.archive_page(workspace.id, gone.id)
     workspace_link = '<a href="/{}"><strong>Workspace</strong></a>'
-    shown = client.get(f"/ws:{part}/page/{page.id}?archived=true").text
-    assert f'href="/{workspace.id}/page/{page.id}?archived=true"' in shown   # tree links keep it
-    assert workspace_link.format(f"{workspace.id}?archived=true") in shown
-    hidden = client.get(f"/ws:{part}/page/{page.id}").text
-    assert workspace_link.format(workspace.id) in hidden
+    assert workspace_link.format(f"{workspace.id}?archived=true") in client.get(f"/{workspace.id}/page/{gone.id}").text
+    for query in ("", "?archived=true"):                        # an old link's ?archived=true changes nothing
+        assert workspace_link.format(workspace.id) in client.get(f"/{workspace.id}/page/{page.id}{query}").text
 
 
 def test_page_view_has_model_toggle_to_page_type_doc(client):
@@ -236,7 +239,131 @@ def test_a_page_action_never_returns_anywhere_but_its_own_page():
     assert server.page_view_after_action("demo", "test-fields:p1", "https://elsewhere.example/?next=/") == page
 
 
-def test_page_actions_post_with_fetch_and_leave_the_redirect_unfollowed(client):
+def test_a_listing_action_returns_to_the_listing_it_was_posted_from():
+    page = "/ws:demo/page/test-fields:p1"
+    assert server.page_view_after_action("demo", "test-fields:p1", "http://host/ws:demo?archived=true") == \
+        "/ws:demo?archived=true"
+    assert server.page_view_after_action("demo", "test-fields:p1", "http://host/ws:demo") == "/ws:demo"
+    assert server.page_view_after_action("demo", "test-fields:p1", "http://host/ws:other?archived=true") == page
+
+
+def test_keep_and_unkeep_routes_set_keep_and_return_to_the_listing(client, monkeypatch):
+    sent = []
+
+    async def record_update():
+        sent.append("update")
+
+    monkeypatch.setattr(server.ws_reloader, "update", record_update)
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
+    server.STORE.schedule_page_deletion(workspace.id, page.id)
+    part = workspace.id.removeprefix("ws:")
+    listing = f"http://testserver/ws:{part}?archived=true"
+    response = client.post(f"/ws:{part}/page/{page.id}/keep", headers={"referer": listing}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == f"/ws:{part}?archived=true"
+    stored = store.get_page(server.STORE.load_workspace(workspace.id), page.id)
+    assert stored.kept is True and stored.delete_scheduled is False
+    client.post(f"/ws:{part}/page/{page.id}/unkeep", headers={"referer": listing}, follow_redirects=False)
+    assert store.get_page(server.STORE.load_workspace(workspace.id), page.id).kept is False
+    assert sent == ["update", "update"]
+
+
+def test_keep_on_a_live_page_answers_the_error_page(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
+    response = client.post(f"/{workspace.id}/page/{page.id}/keep", follow_redirects=False)
+    assert response.status_code == 500 and "is not archived" in response.text
+
+
+def test_the_whole_archive_delete_route_sets_the_named_unkept_roots_and_returns_to_the_archive(client):
+    workspace = server.STORE.create_workspace("demo")
+    old, kept, live = (server.STORE.create_page(workspace.id, "test-fields", title).page
+                       for title in ("Old", "Kept", "Live"))
+    for page in (old, kept):
+        server.STORE.archive_page(workspace.id, page.id)
+    server.STORE.keep_page(workspace.id, kept.id)
+    part = workspace.id.removeprefix("ws:")
+    response = client.post(f"/ws:{part}/archive/schedule-delete", data={"ids": [old.id, kept.id, live.id]},
+                           follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == f"/ws:{part}?archived=true"
+    loaded = server.STORE.load_workspace(workspace.id)
+    assert loaded.pages[old.id].delete_scheduled is True
+    assert loaded.pages[kept.id].delete_scheduled is False
+    assert loaded.pages[live.id].delete_scheduled is False and loaded.pages[live.id].archived is False
+    assert client.post(f"/ws:{part}/archive/schedule-delete", follow_redirects=False).status_code == 303
+
+
+_SCRIPT_POST = {"X-Pasta-Fetch": "1"}
+
+
+@pytest.mark.parametrize("action, data", [
+    pytest.param("archive", None, id="archive"),
+    pytest.param("unarchive", None, id="unarchive"),
+    pytest.param("keep", None, id="keep"),
+    pytest.param("unkeep", None, id="unkeep"),
+    pytest.param("schedule-delete", None, id="schedule-delete"),
+    pytest.param("unschedule-delete", None, id="unschedule-delete"),
+    pytest.param("status", {"status": "open"}, id="status"),
+])
+def test_a_page_action_answers_a_script_post_204_and_a_form_post_303(client, action, data):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-flow", "Page title").page
+    server.STORE.archive_page(workspace.id, page.id)                 # Keep and un-Keep need an archived page
+    path = f"/{workspace.id}/page/{page.id}/{action}"
+    script = client.post(path, data=data, headers=_SCRIPT_POST, follow_redirects=False)
+    assert script.status_code == 204 and script.content == b"" and "location" not in script.headers
+    form = client.post(path, data=data, follow_redirects=False)
+    assert form.status_code == 303 and form.headers["location"] == f"/{workspace.id}/page/{page.id}"
+
+
+def test_the_whole_archive_delete_answers_a_script_post_204_and_a_form_post_303(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Old").page
+    server.STORE.archive_page(workspace.id, page.id)
+    path = f"/{workspace.id}/archive/schedule-delete"
+    script = client.post(path, data={"ids": [page.id]}, headers=_SCRIPT_POST, follow_redirects=False)
+    assert script.status_code == 204 and script.content == b""
+    assert server.STORE.load_workspace(workspace.id).pages[page.id].delete_scheduled is True
+    form = client.post(path, data={"ids": [page.id]}, follow_redirects=False)
+    assert form.status_code == 303 and form.headers["location"] == f"/{workspace.id}?archived=true"
+
+
+def test_a_failed_script_post_answers_the_error_page_not_204(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
+    response = client.post(f"/{workspace.id}/page/{page.id}/keep", headers=_SCRIPT_POST, follow_redirects=False)
+    assert response.status_code == 500 and "is not archived" in response.text
+
+
+def test_the_archive_view_lists_only_archived_pages_under_the_banner(client):
+    workspace = server.STORE.create_workspace("demo")
+    live = server.STORE.create_page(workspace.id, "test-fields", "Live page").page
+    gone = server.STORE.create_page(workspace.id, "test-fields", "Gone page").page
+    server.STORE.archive_page(workspace.id, gone.id)
+    archive_text = client.get(f"/{workspace.id}?archived=true").text
+    rows = _rows_view(archive_text)
+    assert "Gone page" in rows and "Live page" not in rows and "(A)" not in archive_text
+    assert '<section id="archive-banner"' in archive_text and f'name="ids" value="{gone.id}"' in archive_text
+    assert f'action="/{workspace.id}/page/{gone.id}/unarchive"' in rows
+    live_text = client.get(f"/{workspace.id}").text
+    assert "Gone page" not in _rows_view(live_text) and "Live page" in _rows_view(live_text)
+    assert 'id="archive-banner"' not in live_text
+    assert f'action="/{workspace.id}/page/{live.id}/archive"' in _rows_view(live_text)
+
+
+def test_the_page_view_nav_lists_the_archive_when_the_page_is_in_it(client):
+    workspace = server.STORE.create_workspace("demo")
+    live = server.STORE.create_page(workspace.id, "test-fields", "Live page").page
+    gone = server.STORE.create_page(workspace.id, "test-fields", "Gone page").page
+    server.STORE.archive_page(workspace.id, gone.id)
+    archived = _sidebar(client.get(f"/{workspace.id}/page/{gone.id}").text)
+    assert f'href="/{workspace.id}/page/{gone.id}"' in archived and f"/page/{live.id}" not in archived
+    assert "row-button" not in archived
+    shown = _sidebar(client.get(f"/{workspace.id}/page/{live.id}?archived=true").text)
+    assert f'href="/{workspace.id}/page/{live.id}"' in shown and f"/page/{gone.id}" not in shown
+
+
+def test_page_actions_post_with_fetch_and_post_the_form_on_anything_but_204(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-flow", "Page title").page
     text = client.get(f"/ws:{workspace.id.removeprefix('ws:')}/page/{page.id}").text
@@ -248,7 +375,8 @@ def test_page_actions_post_with_fetch_and_leave_the_redirect_unfollowed(client):
     assert script.index("if (window.__ws_reloader_open)") < script.index("form.submit()")
     assert 'method: "POST"' in script
     assert 'redirect: "manual"' in script
-    assert 'response.type === "opaqueredirect"' in script
+    assert '"X-Pasta-Fetch": "1"' in script
+    assert "accepted = response.status === 204" in script
 
 
 def test_unarchive_route_restores_page(client):
@@ -678,6 +806,51 @@ def test_the_status_tokens_are_defined_for_both_themes():
         assert all(f"--status-{category}:" in block for category in ("todo", "progress", "ended"))
 
 
+def test_the_archive_tokens_are_defined_for_both_themes():
+    css = _styles()
+    for theme in ("light", "dark"):
+        block = _theme_block(css, theme)
+        assert all(f"{token}:" in block for token in ("--archive-tint", "--archive-accent", "--text-on-archive-accent"))
+
+
+def test_the_archive_styles_mark_the_place_fill_a_pressed_keep_and_never_hide_the_buttons():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    for selector in ('.row-button-keep[aria-pressed="true"]', ".topline.in-archive",
+                     "#workspace-listing.in-archive .workspace-view", ".archive-banner {", ".row-meta {",
+                     ".row-tree .row-line {", ".card-actions {", ".mode-switch [aria-current] {"):
+        assert selector in css, selector
+    hidden = r"\.row-(?:actions|action|button)[^{]*\{[^}]*(?:display:\s*none|visibility:\s*hidden|opacity:\s*0[;}\s])"
+    assert not re.search(hidden, css)
+    assert '.row-tree .row[data-category="ended"] > .row-line > a .row-title' in css
+    assert ".row-tree .row-toc > .row-line > a .row-title" in css
+
+
+def test_the_board_is_three_columns_one_on_a_narrow_screen_and_no_chip_has_a_fill_of_its_own():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    three = "grid-template-columns: repeat(3, minmax(0, 1fr))"
+    assert re.search(r"(?:^|\n)\.board \{[^}]*" + re.escape(three), css)
+    assert re.search(r"\.board-reference \.cards \{[^}]*" + re.escape(three), css)
+    narrow = css[css.index("@media (max-width: 600px)"):]
+    narrow = narrow[:narrow.index("\n}")]
+    assert ".board { grid-template-columns: 1fr; }" in narrow
+    assert ".board-reference .cards { grid-template-columns: 1fr; }" in narrow
+
+
+def test_an_empty_board_column_is_hidden_on_a_narrow_screen():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    narrow = css[css.index("@media (max-width: 600px)"):]
+    narrow = narrow[:narrow.index("\n}")]
+    assert ".board-col[data-empty] { display: none; }" in narrow
+
+
+def test_the_card_button_line_clicks_through_and_a_hovered_button_shows_the_link_style():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    assert re.search(r"\.card-actions \{[^}]*pointer-events: none;", css)
+    assert ".card-actions .row-button { pointer-events: auto; }" in css
+    assert ".card:has(.card-actions .row-button:hover) .card-title a { text-decoration: underline; }" in css
+    assert '.tag-status[data-category="progress"]' not in css
+
+
 def test_the_listing_styles_take_every_colour_from_a_theme_token(client):
     css = _styles()
     section = re.sub(r"/\*.*?\*/", "", css[css.index("/* Status categories"):], flags=re.S)
@@ -869,15 +1042,18 @@ def test_the_markdown_view_leaves_out_web_only_text(client):
     assert "Fixture presentation" not in text and WEB_ONLY_NOTE not in text
 
 
-def test_the_markdown_view_body_ignores_the_archived_view(client):
+def test_the_markdown_view_ignores_archived_true(client):
     workspace = server.STORE.create_workspace("demo")
     parent = server.STORE.create_page(workspace.id, "test-fields", "Parent").page
     child = server.STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
+    gone = server.STORE.create_page(workspace.id, "test-fields", "Gone").page
+    server.STORE.archive_page(workspace.id, gone.id)
     text = client.get(f"{_page_path(workspace, parent)}?markdown=true&archived=true").text
     source = _source_text(text)
     assert source == store.render_markdown(server.STORE.load_workspace(workspace.id), parent.id)
     assert f"/{workspace.id}/page/{child.id})" in source and "?archived=true" not in source
-    assert f"/{workspace.id}/page/{child.id}?archived=true" in text        # the sidebar keeps it
+    sidebar = _sidebar(text)                                       # the live nav: the parent is live
+    assert f'href="/{workspace.id}/page/{child.id}"' in sidebar and f"/page/{gone.id}" not in sidebar
 
 
 def test_a_markdown_value_other_than_true_shows_the_structured_page(client):
@@ -904,11 +1080,11 @@ def test_the_page_view_links_to_its_raw_markdown_before_the_activity(client):
     assert switch < line.index('class="ac-sep"', switch) < line.index('id="ac-open"')
 
 
-def test_the_raw_markdown_link_keeps_the_archived_view(client):
+def test_the_raw_markdown_link_never_carries_archived_true(client):
     workspace = server.STORE.create_workspace("demo")
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
     text = client.get(f"{path}?archived=true").text
-    assert f'<a id="markdown-switch" href="{path}?markdown=true&amp;archived=true">Raw markdown</a>' in text
+    assert f'<a id="markdown-switch" href="{path}?markdown=true">Raw markdown</a>' in text
 
 
 def test_the_markdown_view_links_back_to_the_rendered_page(client):
@@ -916,24 +1092,70 @@ def test_the_markdown_view_links_back_to_the_rendered_page(client):
     path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
     assert (f'<a id="markdown-switch" href="{path}">Rendered page</a>'
             in client.get(f"{path}?markdown=true").text)
-    assert (f'<a id="markdown-switch" href="{path}?archived=true">Rendered page</a>'
+    assert (f'<a id="markdown-switch" href="{path}">Rendered page</a>'
             in client.get(f"{path}?markdown=true&archived=true").text)
 
 
-def test_the_archived_toggle_keeps_the_markdown_view(client):
-    workspace = server.STORE.create_workspace("demo")
-    path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
-    assert (f'href="{path}?markdown=true&amp;archived=true">Show archived</a>'
-            in client.get(f"{path}?markdown=true").text)
-    assert (f'href="{path}?markdown=true">Hide archived</a>'
-            in client.get(f"{path}?markdown=true&archived=true").text)
+def _unfile(workspace_id, page_id):
+    """Leave a page filed under nothing the tree reaches: its parent no longer lists it."""
+    loaded = server.STORE.load_workspace(workspace_id)
+    loaded.pages[loaded.pages[page_id].parent_id].child_ids.remove(page_id)
+    server.STORE._write_file(server.STORE._path_for(workspace_id), loaded)
 
 
-def test_the_archived_toggle_of_the_structured_view_is_unchanged(client):
+@pytest.mark.parametrize("state, in_archive", [
+    pytest.param("live", False, id="live"),
+    pytest.param("archived", True, id="archived"),
+    pytest.param("beneath", True, id="beneath-an-archived-parent"),
+    pytest.param("unfiled", True, id="filed-nowhere"),
+])
+def test_the_page_view_top_line_marks_where_the_page_is_and_links_the_workspace_views(client, state, in_archive):
     workspace = server.STORE.create_workspace("demo")
-    path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
-    assert f'href="{path}?archived=true">Show archived</a>' in client.get(path).text
-    assert f'href="{path}">Hide archived</a>' in client.get(f"{path}?archived=true").text
+    parent = server.STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = server.STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
+    if state == "archived":
+        server.STORE.archive_page(workspace.id, child.id)
+    elif state == "beneath":
+        server.STORE.archive_page(workspace.id, parent.id)
+    elif state == "unfiled":
+        _unfile(workspace.id, child.id)
+    marked = ' aria-current="true"'
+    switch = (f'<a class="mode-live" href="/{workspace.id}"{"" if in_archive else marked}>Live</a> / '
+              f'<a class="mode-archive" href="/{workspace.id}?archived=true"{marked if in_archive else ""}>Archive</a>')
+    tag = f'<nav id="topline" class="topline{" in-archive" if in_archive else ""}" aria-label="Views">'
+    for query in ("", "?archived=true", "?markdown=true"):       # the view's mode never moves the mark
+        text = client.get(f"/{workspace.id}/page/{child.id}{query}").text
+        assert tag in text and switch in _topline(text), query
+
+
+def test_the_top_line_switches_between_live_and_archive_and_marks_the_place(client):
+    workspace = server.STORE.create_workspace("demo")
+    path = f"/{workspace.id}"
+    live = client.get(path).text
+    assert (f'<a class="mode-live" href="{path}" aria-current="page">Live</a> / '
+            f'<a class="mode-archive" href="{path}?archived=true">Archive</a>') in _topline(live)
+    assert '<nav id="topline" class="topline" aria-label="Views">' in live and '<div id="workspace-listing">' in live
+    assert "<title>demo - Pasta</title>" in live
+    archive = client.get(f"{path}?archived=true").text
+    assert '<nav id="topline" class="topline in-archive" aria-label="Views">' in archive
+    assert (f'<a class="mode-live" href="{path}">Live</a> / '
+            f'<a class="mode-archive" href="{path}?archived=true" aria-current="page">Archive</a>') in _topline(archive)
+    assert '<div id="workspace-listing" class="in-archive">' in archive
+    assert "<title>demo - Pasta</title>" in archive and "<h1>demo</h1>" in archive
+    assert archive.index('<section id="activity"') < archive.index('id="archive-banner"') < archive.index('id="workspace-rows"')
+
+
+def test_the_listing_buttons_post_with_fetch_and_the_whole_archive_delete_confirms_first(client):
+    workspace = server.STORE.create_workspace("demo")
+    text = client.get(f"/{workspace.id}?archived=true").text
+    script = text[text.index("function initListingActions()"):]
+    assert 'closest(".row-action, #delete-all-form")' in script
+    assert script.index("window.confirm(") < script.index("if (window.__ws_reloader_open)") < script.index("form.submit()")
+    assert 'redirect: "manual"' in script
+    assert '"X-Pasta-Fetch": "1"' in script
+    assert "accepted = response.status === 204" in script
+    assert "window.__listing_actions_loaded" in script and "scrollTo" not in script
+    assert "function initListingActions()" in client.get(f"/{workspace.id}").text   # live mode too
 
 
 def test_the_raw_markdown_styles_are_scoped_and_take_colours_from_both_themes(client):

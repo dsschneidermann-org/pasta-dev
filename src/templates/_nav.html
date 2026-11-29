@@ -29,7 +29,7 @@
 {% include "_topline.html" %}
 <div id="layout">
     <nav id="sidebar">
-        <a href="/{{ workspace_id }}{% if show_archived %}?archived=true{% endif %}"><strong>Workspace</strong></a>
+        <a href="/{{ workspace_id }}{% if in_archive %}?archived=true{% endif %}"><strong>Workspace</strong></a>
         {{ nav | safe }}
     </nav>
     <main id="main">
