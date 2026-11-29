@@ -130,8 +130,8 @@ def test_the_board_has_a_column_per_category_in_order_with_counts():
     out = render_board_html(WORK)
     assert out.startswith('<section class="toc-board"><h2 class="toc-board-title"><a href="/ws:demo/page/toc:f">'
                           'Features</a>')
-    assert ('<span class="board-summary"><span class="board-count" data-category="todo">2 to do</span> · '
-            '<span class="board-count" data-category="progress">1 in progress</span> · '
+    assert ('<span class="board-summary"><span class="board-count" data-category="todo">2 to do</span>   '
+            '<span class="board-count" data-category="progress">1 in progress</span>   '
             '<span class="board-count" data-category="ended">1 ended</span></span>') in out
     columns = [out.index(f'<section class="board-col" data-category="{category}">')
                for category in ("todo", "progress", "ended")]

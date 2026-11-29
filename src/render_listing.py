@@ -210,7 +210,7 @@ def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any
         body = f'<div class="board board-reference">{cards(pages)}</div>'
     else:
         groups = _groups(pages)
-        summary = " · ".join((f'<span class="board-count" data-category="{category}">'
+        summary = "   ".join((f'<span class="board-count" data-category="{category}">'
                                f'{len(members)} {CATEGORY_LABELS[category].lower()}</span>')
                               for category, members in groups)
         columns = "".join((f'<section class="board-col" data-category="{category}"><h3 class="board-col-title">'
