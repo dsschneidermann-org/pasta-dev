@@ -204,6 +204,8 @@ body.dark {
     color: var(--category, var(--text-muted)); white-space: nowrap; }
 .tag-status[data-category="progress"] { background: var(--background-alt); font-weight: 700; }
 .tag-blank { visibility: hidden; }
+/* On the page view the chip is as tall as in the rows, where flex layout already makes it a block. */
+.pasta-page .tag-status { display: inline-block; }
 
 /* A category dot: hollow to do, half-filled in progress, filled ended - a shape as well as a colour. */
 .dot { display: inline-block; box-sizing: border-box; flex: 0 0 auto; width: 0.6rem; height: 0.6rem;
