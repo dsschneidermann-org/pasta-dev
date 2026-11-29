@@ -221,6 +221,7 @@ body.dark {
 #workspace-board { display: none; }
 :root.workspace-view-board #workspace-board { display: block; }
 :root.workspace-view-board #workspace-rows { display: none; }
+.workspace-view { margin: 0 0 2rem; }
 
 /* Rows: the whole row is the click target and the title reads as text. */
 .row-tree ul.rows { list-style: none; margin: 0; padding: 0; }
