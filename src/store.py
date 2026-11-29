@@ -1208,6 +1208,12 @@ def archive_tree(workspace: Workspace) -> dict[str, Any]:
     return {"workspaceId": workspace.id, "name": workspace.name, "nodes": walk(workspace.root_page_ids)}
 
 
+def in_archive(workspace: Workspace, page_id: str) -> bool:
+    """Whether a page is out of the live tree: archived itself, beneath an archived page, or filed
+    under nothing the tree reaches - the walk the cleanup sweep reads."""
+    return page_id not in cleanup.reachability(workspace).findable
+
+
 def outline(workspace: Workspace, page_id: str) -> dict[str, Any]:
     """A page's current status and section tree (key, name, order, field kinds) - structure,
     no body."""

@@ -868,6 +868,18 @@ def test_archive_tree_marks_a_pinned_root_and_survives_dangling_ids_and_cycles(p
     assert store.archive_tree(_hand_built())["nodes"] == []
 
 
+def test_in_archive_holds_for_an_archived_page_its_subtree_and_a_page_filed_nowhere():
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:a", "simple-change", "toc:f", True),
+                            ("simple-change:a1", "simple-change", "simple-change:a", False),
+                            ("simple-change:live", "simple-change", "toc:f", False),
+                            ("simple-change:loose", "simple-change", "toc:f", False))
+    workspace.pages["toc:f"].child_ids.remove("simple-change:loose")      # parent_id remains; nothing lists it
+    assert {page_id: store.in_archive(workspace, page_id) for page_id in workspace.pages} == {
+        "toc:f": False, "simple-change:a": True, "simple-change:a1": True,
+        "simple-change:live": False, "simple-change:loose": True}
+
+
 def test_next_actions_partitions_edges(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
