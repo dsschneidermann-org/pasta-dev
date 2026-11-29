@@ -280,6 +280,7 @@ async def route_tree(request: Request, workspaceIdPart: str, archived: str | Non
                 "workspace_id": workspace_id,
                 "workspace_name": workspace.name,
                 "show_archived": show_archived,
+                "in_archive": show_archived,
                 "rows": rows,
                 "board": board,
                 # The archive banner and its Set whole archive to delete, in archive mode only.
@@ -367,6 +368,8 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, archiv
                 "workspace_id": workspace_id,
                 "workspace_name": workspace.name,
                 "show_archived": show_archived,
+                # Where the page is, for the top line: in the archive when the live tree does not reach it.
+                "in_archive": store.in_archive(workspace, page.id),
                 "markdown_view": markdown_view,
                 "nav": nav,
                 "body": body,

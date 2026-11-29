@@ -320,8 +320,8 @@ body.dark {
 .mode-switch { white-space: nowrap; }
 .mode-switch a { text-decoration: none; }
 .mode-switch a:hover { text-decoration: underline; }
-.mode-switch [aria-current="page"] { font-weight: 700; color: var(--text-bright); }
-.mode-switch .mode-archive[aria-current="page"] { color: var(--archive-accent); }
+.mode-switch [aria-current] { font-weight: 700; color: var(--text-bright); }
+.mode-switch .mode-archive[aria-current] { color: var(--archive-accent); }
 .topline.in-archive { padding: 0.3rem 0.6rem; background: var(--archive-tint);
     border-left: 4px solid var(--archive-accent); border-radius: 4px; }
 .archive-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; margin: 0 0 1rem;

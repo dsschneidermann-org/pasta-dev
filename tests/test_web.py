@@ -815,7 +815,7 @@ def test_the_archive_styles_mark_the_place_fill_a_pressed_keep_and_never_hide_th
     css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
     for selector in ('.row-button-keep[aria-pressed="true"]', ".topline.in-archive",
                      "#workspace-listing.in-archive .workspace-view", ".archive-banner {", ".row-meta {",
-                     ".row-tree .row-line {", ".card-actions {"):
+                     ".row-tree .row-line {", ".card-actions {", ".mode-switch [aria-current] {"):
         assert selector in css, selector
     hidden = r"\.row-(?:actions|action|button)[^{]*\{[^}]*(?:display:\s*none|visibility:\s*hidden|opacity:\s*0[;}\s])"
     assert not re.search(hidden, css)
@@ -1067,12 +1067,36 @@ def test_the_markdown_view_links_back_to_the_rendered_page(client):
             in client.get(f"{path}?markdown=true&archived=true").text)
 
 
-def test_the_live_archive_switch_keeps_the_markdown_view(client):
+def _unfile(workspace_id, page_id):
+    """Leave a page filed under nothing the tree reaches: its parent no longer lists it."""
+    loaded = server.STORE.load_workspace(workspace_id)
+    loaded.pages[loaded.pages[page_id].parent_id].child_ids.remove(page_id)
+    server.STORE._write_file(server.STORE._path_for(workspace_id), loaded)
+
+
+@pytest.mark.parametrize("state, in_archive", [
+    pytest.param("live", False, id="live"),
+    pytest.param("archived", True, id="archived"),
+    pytest.param("beneath", True, id="beneath-an-archived-parent"),
+    pytest.param("unfiled", True, id="filed-nowhere"),
+])
+def test_the_page_view_top_line_marks_where_the_page_is_and_links_the_workspace_views(client, state, in_archive):
     workspace = server.STORE.create_workspace("demo")
-    path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
-    line = _topline(client.get(f"{path}?markdown=true").text)
-    assert f'<a class="mode-live" href="{path}?markdown=true" aria-current="page">Live</a>' in line
-    assert f'<a class="mode-archive" href="{path}?markdown=true&amp;archived=true">Archive</a>' in line
+    parent = server.STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = server.STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
+    if state == "archived":
+        server.STORE.archive_page(workspace.id, child.id)
+    elif state == "beneath":
+        server.STORE.archive_page(workspace.id, parent.id)
+    elif state == "unfiled":
+        _unfile(workspace.id, child.id)
+    marked = ' aria-current="true"'
+    switch = (f'<a class="mode-live" href="/{workspace.id}"{"" if in_archive else marked}>Live</a> / '
+              f'<a class="mode-archive" href="/{workspace.id}?archived=true"{marked if in_archive else ""}>Archive</a>')
+    tag = f'<nav id="topline" class="topline{" in-archive" if in_archive else ""}" aria-label="Views">'
+    for query in ("", "?archived=true", "?markdown=true"):       # the view's mode never moves the mark
+        text = client.get(f"/{workspace.id}/page/{child.id}{query}").text
+        assert tag in text and switch in _topline(text), query
 
 
 def test_the_top_line_switches_between_live_and_archive_and_marks_the_place(client):
@@ -1090,14 +1114,6 @@ def test_the_top_line_switches_between_live_and_archive_and_marks_the_place(clie
     assert '<div id="workspace-listing" class="in-archive">' in archive
     assert "<title>demo - Archive - Pasta</title>" in archive and "<h1>demo - Archive</h1>" in archive
     assert archive.index('<section id="activity"') < archive.index('id="archive-banner"') < archive.index('id="workspace-rows"')
-
-
-def test_the_page_view_switch_links_live_and_archive(client):
-    workspace = server.STORE.create_workspace("demo")
-    path = _page_path(workspace, server.STORE.create_page(workspace.id, "test-fields", "P").page)
-    assert f'<a class="mode-archive" href="{path}?archived=true">Archive</a>' in client.get(path).text
-    shown = client.get(f"{path}?archived=true").text
-    assert f'<a class="mode-live" href="{path}">Live</a>' in shown and 'class="topline in-archive"' in shown
 
 
 def test_the_listing_buttons_post_with_fetch_and_the_whole_archive_delete_confirms_first(client):
