@@ -28,7 +28,7 @@ from src.render import WEB_ONLY_NOTE
 from src.serialize import workspace_to_dict
 from src.source_link import SourceLink, read_remote_url, to_source_link
 from src.store import Store
-from src import store as reads
+from src import store
 
 
 @pytest.fixture
@@ -98,13 +98,13 @@ def test_the_workspace_rows_group_a_toc_and_leave_the_stored_order_alone(client,
     closed = server.STORE.create_page(workspace.id, "simple-change", "Closed one", toc.id).page
     server.STORE.set_page_status(workspace.id, closed.id, "closed")
     draft = server.STORE.create_page(workspace.id, "simple-change", "Draft one", toc.id).page
-    before = reads.tree(server.STORE.load_workspace(workspace.id))
+    before = store.tree(server.STORE.load_workspace(workspace.id))
     # The activity above the views names the same pages, so the order is read inside the rows view.
     rows = _rows_view(client.get(f"/{workspace.id}").text)
     assert f'id="rows-group-{toc.id}-todo" data-category="todo" data-morph-keep="open" open>' in rows
     assert f'id="rows-group-{toc.id}-ended" data-category="ended" data-morph-keep="open">' in rows
     assert rows.index("Draft one") < rows.index("Closed one")
-    assert reads.tree(server.STORE.load_workspace(workspace.id)) == before
+    assert store.tree(server.STORE.load_workspace(workspace.id)) == before
     assert [child["id"] for child in before["nodes"][0]["children"]] == [closed.id, draft.id]
 
 
@@ -195,7 +195,7 @@ def test_archive_route_archives_and_flips_button(client):
     # POST the Archive button -> 303 back to the page, so the browser loads it again with a GET.
     response = client.post(f"/ws:{part}/page/{page.id}/archive", follow_redirects=False)
     assert response.status_code == 303
-    assert reads.get_page(server.STORE.load_workspace(workspace.id), page.id).archived is True
+    assert store.get_page(server.STORE.load_workspace(workspace.id), page.id).archived is True
 
 
 def test_a_page_action_post_redirects_back_to_the_page_and_updates_open_tabs(client, monkeypatch):
@@ -259,7 +259,7 @@ def test_unarchive_route_restores_page(client):
 
     response = client.post(f"/ws:{part}/page/{page.id}/unarchive", follow_redirects=False)
     assert response.status_code == 303
-    assert reads.get_page(server.STORE.load_workspace(workspace.id), page.id).archived is False
+    assert store.get_page(server.STORE.load_workspace(workspace.id), page.id).archived is False
 
 
 def test_page_view_shows_set_to_delete_button(client):
@@ -294,7 +294,7 @@ def test_schedule_delete_route_schedules_and_archives(client):
 
     response = client.post(f"/ws:{part}/page/{page.id}/schedule-delete", follow_redirects=False)
     assert response.status_code == 303
-    stored = reads.get_page(server.STORE.load_workspace(workspace.id), page.id)
+    stored = store.get_page(server.STORE.load_workspace(workspace.id), page.id)
     assert stored.delete_scheduled is True
     assert stored.archived is True
 
@@ -307,7 +307,7 @@ def test_unschedule_delete_route_cancels_but_keeps_the_page_archived(client):
 
     response = client.post(f"/ws:{part}/page/{page.id}/unschedule-delete", follow_redirects=False)
     assert response.status_code == 303
-    stored = reads.get_page(server.STORE.load_workspace(workspace.id), page.id)
+    stored = store.get_page(server.STORE.load_workspace(workspace.id), page.id)
     assert stored.delete_scheduled is False
     assert stored.archived is True
 
@@ -345,7 +345,7 @@ def test_status_route_sets_state_bypassing_fsm(client):
 
     response = client.post(f"/ws:{part}/page/{page.id}/status", data={"status": "closed"}, follow_redirects=False)
     assert response.status_code == 303
-    assert reads.get_page(server.STORE.load_workspace(workspace.id), page.id).status == "closed"
+    assert store.get_page(server.STORE.load_workspace(workspace.id), page.id).status == "closed"
 
 
 def test_set_page_status_rejects_unknown_state(client):
@@ -856,7 +856,7 @@ def test_the_markdown_view_shows_the_render_page_text_as_source(client):
     page = server.STORE.create_page(workspace.id, "test-fields", "Page <b>title</b>").page
     response = client.get(f"{_page_path(workspace, page)}?markdown=true")
     assert response.status_code == 200
-    assert _source_text(response.text) == reads.render_markdown(server.STORE.load_workspace(workspace.id), page.id)
+    assert _source_text(response.text) == store.render_markdown(server.STORE.load_workspace(workspace.id), page.id)
     assert "# Page &lt;b&gt;title&lt;/b&gt;" in response.text
     assert '<span class="section-title">## Basics</span>' in response.text
     assert '<strong class="field-name">**label:**</strong>' in response.text
@@ -875,7 +875,7 @@ def test_the_markdown_view_body_ignores_the_archived_view(client):
     child = server.STORE.create_page(workspace.id, "test-flow", "Child", parent_id=parent.id).page
     text = client.get(f"{_page_path(workspace, parent)}?markdown=true&archived=true").text
     source = _source_text(text)
-    assert source == reads.render_markdown(server.STORE.load_workspace(workspace.id), parent.id)
+    assert source == store.render_markdown(server.STORE.load_workspace(workspace.id), parent.id)
     assert f"/{workspace.id}/page/{child.id})" in source and "?archived=true" not in source
     assert f"/{workspace.id}/page/{child.id}?archived=true" in text        # the sidebar keeps it
 
@@ -1204,7 +1204,7 @@ def test_guidance_lists_every_declared_field_with_its_description_and_text(clien
     server.STORE.set_workspace_guidance(workspace.id, "buildTool", "use pytest")
     response = client.get(f"/{workspace.id}/guidance")
     assert response.status_code == 200
-    for field in reads.get_workspace_guidance(server.STORE.load_workspace(workspace.id))["fields"]:
+    for field in store.get_workspace_guidance(server.STORE.load_workspace(workspace.id))["fields"]:
         assert field["field"] in response.text
         assert field["description"] in response.text
     assert "use pytest" in response.text

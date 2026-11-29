@@ -28,7 +28,7 @@ from src.pagetypes.core.validation import validate_page_types, validate_workspac
 from src.pagetypes._registry import get_page_type, workspace_guidance_fields
 from src.serialize import workspace_from_dict, workspace_to_dict
 from src.store import Store, workspace_guidance, workspace_guidance_overview
-from src import store as reads
+from src import store
 from src.describe import describe_page_type
 
 LIFECYCLE = get_page_type("test-lifecycle")
@@ -47,7 +47,7 @@ def _wg_type(tag, states, *specs):
 
 
 @pytest.fixture
-def store(tmp_path):
+def STORE(tmp_path):
     return Store(tmp_path)
 
 
@@ -66,11 +66,11 @@ def call(mcp, name, args=None):
     return asyncio.run(_run())
 
 
-def _mutate_store(store, workspace_id, page_id, commands):
-    token = reads.get_page(store.load_workspace(workspace_id), page_id).status_revision_token
+def _mutate_store(STORE, workspace_id, page_id, commands):
+    token = store.get_page(STORE.load_workspace(workspace_id), page_id).status_revision_token
     stamped = [{**command, "args": {"statusRevisionToken": token, **(command.get("args") or {})}}
                for command in commands]
-    return store.mutate_page_batch(workspace_id, page_id, stamped)
+    return STORE.mutate_page_batch(workspace_id, page_id, stamped)
 
 
 def _mutate_server(mcp, args):
@@ -271,26 +271,26 @@ def test_configurable_fields_are_the_fixtures_in_test_mode():
     assert fields["buildTool"].guidance_for == ("building", "review")
 
 
-# --- store.set_workspace_guidance --------------------------------------------
-def test_set_workspace_guidance_persists_and_validates(store):
-    workspace = store.create_workspace("demo")
+# --- STORE.set_workspace_guidance --------------------------------------------
+def test_set_workspace_guidance_persists_and_validates(STORE):
+    workspace = STORE.create_workspace("demo")
     wid = workspace.id
-    store.set_workspace_guidance(wid, "buildTool", "use pytest")
-    assert store.load_workspace(wid).guidance_config == {"buildTool": "use pytest"}
+    STORE.set_workspace_guidance(wid, "buildTool", "use pytest")
+    assert STORE.load_workspace(wid).guidance_config == {"buildTool": "use pytest"}
     # Empty string is accepted (a clear).
-    store.set_workspace_guidance(wid, "buildTool", "")
-    assert store.load_workspace(wid).guidance_config == {"buildTool": ""}
+    STORE.set_workspace_guidance(wid, "buildTool", "")
+    assert STORE.load_workspace(wid).guidance_config == {"buildTool": ""}
     # An undeclared field is rejected, naming the declared ones.
     with pytest.raises(ValidationError, match="not a workspace guidance field"):
-        store.set_workspace_guidance(wid, "nope", "x")
+        STORE.set_workspace_guidance(wid, "nope", "x")
 
 
 # --- store.get_workspace_guidance --------------------------------------------
-def test_get_workspace_guidance_reads_every_declared_field(store):
-    wid = store.create_workspace("demo").id
-    store.set_workspace_guidance(wid, "buildTool", "use pytest")
-    store.set_workspace_guidance(wid, "reviewHint", "")
-    assert reads.get_workspace_guidance(store.load_workspace(wid)) == {
+def test_get_workspace_guidance_reads_every_declared_field(STORE):
+    wid = STORE.create_workspace("demo").id
+    STORE.set_workspace_guidance(wid, "buildTool", "use pytest")
+    STORE.set_workspace_guidance(wid, "reviewHint", "")
+    assert store.get_workspace_guidance(STORE.load_workspace(wid)) == {
         "workspaceId": wid,
         "fields": [
             {"field": "buildTool", "description": "the build tool this workspace uses",
@@ -302,68 +302,68 @@ def test_get_workspace_guidance_reads_every_declared_field(store):
     }
 
 
-def test_get_workspace_guidance_surfaces_stored_text_for_an_undeclared_field(store):
-    wid = store.create_workspace("demo").id
-    workspace = store.load_workspace(wid)
+def test_get_workspace_guidance_surfaces_stored_text_for_an_undeclared_field(STORE):
+    wid = STORE.create_workspace("demo").id
+    workspace = STORE.load_workspace(wid)
     workspace.guidance_config["retiredField"] = "old rule"   # left by a server declaring more fields
-    store._touch_and_save(workspace)
-    assert reads.get_workspace_guidance(store.load_workspace(wid))["undeclared"] == {"retiredField": "old rule"}
+    STORE._touch_and_save(workspace)
+    assert store.get_workspace_guidance(STORE.load_workspace(wid))["undeclared"] == {"retiredField": "old rule"}
 
 
-def test_get_workspace_guidance_does_not_write(store):
-    wid = store.create_workspace("demo").id
-    store.set_workspace_guidance(wid, "buildTool", "use pytest")
-    before = workspace_to_dict(store.load_workspace(wid))
-    _ = reads.get_workspace_guidance(store.load_workspace(wid))
-    assert workspace_to_dict(store.load_workspace(wid)) == before   # updated_at included
+def test_get_workspace_guidance_does_not_write(STORE):
+    wid = STORE.create_workspace("demo").id
+    STORE.set_workspace_guidance(wid, "buildTool", "use pytest")
+    before = workspace_to_dict(STORE.load_workspace(wid))
+    _ = store.get_workspace_guidance(STORE.load_workspace(wid))
+    assert workspace_to_dict(STORE.load_workspace(wid)) == before   # updated_at included
 
 
-def test_get_workspace_guidance_unknown_workspace_is_not_found(store):
+def test_get_workspace_guidance_unknown_workspace_is_not_found(STORE):
     with pytest.raises(NotFoundError, match="not found"):
-        _ = reads.get_workspace_guidance(store.load_workspace("ws:missing"))
+        _ = store.get_workspace_guidance(STORE.load_workspace("ws:missing"))
 
 
 # --- store.next_actions guidance injection -----------------------------------
-def test_next_actions_injects_guidance_for_focused_page(store):
-    workspace = store.create_workspace("demo")
+def test_next_actions_injects_guidance_for_focused_page(STORE):
+    workspace = STORE.create_workspace("demo")
     wid = workspace.id
-    page = store.create_page(wid, "test-lifecycle", "F").page
+    page = STORE.create_page(wid, "test-lifecycle", "F").page
     pid = page.id
-    store.set_workspace_guidance(wid, "buildTool", "use pytest")
-    store.set_workspace_guidance(wid, "reviewHint", "look hard")
+    STORE.set_workspace_guidance(wid, "buildTool", "use pytest")
+    STORE.set_workspace_guidance(wid, "reviewHint", "look hard")
 
-    store.set_page_status(wid, pid, "review")
-    actions = reads.next_actions(store.load_workspace(wid), pid)
+    STORE.set_page_status(wid, pid, "review")
+    actions = store.next_actions(STORE.load_workspace(wid), pid)
     assert actions["guidance_buildTool"] == "BUILD TOOL GUIDANCE: use pytest"
     assert actions["guidance_reviewHint"] == "REVIEW HINT GUIDANCE: look hard"
     # Stage guidance for the focused page is included too, behind its own label.
     assert actions["guidance"] == PAGE_STATUS_GUIDANCE + status_guidance(LIFECYCLE.fsm, "review")
 
-    store.set_page_status(wid, pid, "building")
-    actions = reads.next_actions(store.load_workspace(wid), pid)
+    STORE.set_page_status(wid, pid, "building")
+    actions = store.next_actions(STORE.load_workspace(wid), pid)
     assert actions["guidance_buildTool"] == "BUILD TOOL GUIDANCE: use pytest"
     assert "guidance_reviewHint" not in actions                   # building not in reviewHint's set
 
 
-def test_next_actions_whole_workspace_has_no_guidance(store):
-    workspace = store.create_workspace("demo")
+def test_next_actions_whole_workspace_has_no_guidance(STORE):
+    workspace = STORE.create_workspace("demo")
     wid = workspace.id
-    pid = store.create_page(wid, "test-lifecycle", "F").page.id
-    store.set_workspace_guidance(wid, "draftHint", "drafting")
-    actions = reads.next_actions(store.load_workspace(wid), None)                       # no focused page
+    pid = STORE.create_page(wid, "test-lifecycle", "F").page.id
+    STORE.set_workspace_guidance(wid, "draftHint", "drafting")
+    actions = store.next_actions(STORE.load_workspace(wid), None)                       # no focused page
     assert not any(key.startswith("guidance") for key in actions)
 
 
-def test_next_actions_omit_stage_guidance_leaves_out_every_guidance_key(store):
+def test_next_actions_omit_stage_guidance_leaves_out_every_guidance_key(STORE):
     """The flag removes both kinds of guidance key and nothing else."""
-    workspace = store.create_workspace("demo")
+    workspace = STORE.create_workspace("demo")
     wid = workspace.id
-    pid = store.create_page(wid, "test-lifecycle", "F").page.id
-    store.set_workspace_guidance(wid, "buildTool", "use pytest")
-    store.set_page_status(wid, pid, "review")
-    full = reads.next_actions(store.load_workspace(wid), pid)
+    pid = STORE.create_page(wid, "test-lifecycle", "F").page.id
+    STORE.set_workspace_guidance(wid, "buildTool", "use pytest")
+    STORE.set_page_status(wid, pid, "review")
+    full = store.next_actions(STORE.load_workspace(wid), pid)
     assert "guidance" in full and "guidance_buildTool" in full
-    omitted = reads.next_actions(store.load_workspace(wid), pid, omit_stage_guidance=True)
+    omitted = store.next_actions(STORE.load_workspace(wid), pid, omit_stage_guidance=True)
     assert omitted == {key: value for key, value in full.items() if not key.startswith("guidance")}
 
 
