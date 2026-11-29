@@ -463,8 +463,7 @@ async def route_unkeep_page(request: Request, workspaceIdPart: str, pageId: str)
 # pinned, so a live page or one kept since the listing was drawn is never touched. It only sets the
 # flag the page view's Set to delete sets, so the sweep still waits out the grace period.
 @app.post("/ws:{workspaceIdPart}/archive/schedule-delete", response_class=RedirectResponse)
-async def route_schedule_archive_deletion(request: Request, workspaceIdPart: str,
-                                          ids: Annotated[list[str] | None, Form()] = None):
+async def route_schedule_archive_deletion(workspaceIdPart: str, ids: Annotated[list[str] | None, Form()] = None):
     with _guard_http():
         workspace_id = f"ws:{workspaceIdPart}"
         _ = STORE.schedule_archive_deletion(workspace_id, ids or [])

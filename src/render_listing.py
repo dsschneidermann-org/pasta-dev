@@ -80,9 +80,9 @@ def _actions(workspace_id: str, node: dict[str, Any], parent: dict[str, Any] | N
         pressed = state["kept"] and not state["deleteScheduled"]
         restore = _post(workspace_id, node, "unarchive",
                         '<button type="submit" class="row-button row-button-restore">Restore</button>')
+        aria_pressed = "true" if pressed else "false"
         keep = _post(workspace_id, node, "unkeep" if pressed else "keep",
-                     '<button type="submit" class="row-button row-button-keep" '
-                     f'aria-pressed="{"true" if pressed else "false"}">Keep</button>')
+                     f'<button type="submit" class="row-button row-button-keep" aria-pressed="{aria_pressed}">Keep</button>')
         buttons = [keep, restore] if card else [restore, keep]
     return f'<div class="{"card-actions" if card else "row-actions"}">{"".join(buttons)}</div>'
 
