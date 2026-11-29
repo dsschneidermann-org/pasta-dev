@@ -3,7 +3,7 @@
 import copy
 import re
 
-from src.render_listing import render_board_html, render_nav_html, render_rows_html
+from src.render_listing import render_archive_banner_html, render_board_html, render_nav_html, render_rows_html
 
 
 def _node(id, type, status, title=None, children=()):
@@ -278,3 +278,26 @@ def test_the_archive_line_and_buttons_escape_ids_and_the_nav_has_neither():
     nav = render_nav_html(ARCHIVE, archive=True)
     assert "row-meta" not in nav and "row-button" not in nav
     assert 'href="/ws:demo/page/test-flow:kept?archived=true"' in nav
+
+
+_BANNER = '<section id="archive-banner" class="archive-banner" aria-label="Archive"><h2>Archive</h2>'
+
+
+def test_the_archive_banner_counts_the_archive_and_names_the_candidates():
+    out = render_archive_banner_html(ARCHIVE)
+    assert out.startswith(_BANNER)
+    assert "<p>4 archived pages with 1 beneath. 1 set to keep, 2 set to delete.</p>" in out
+    assert ('<form id="delete-all-form" method="post" action="/ws:demo/archive/schedule-delete">'
+            '<input type="hidden" name="ids" value="test-flow:plain">'
+            '<button type="submit">Set whole archive to delete</button></form></section>') in out
+
+
+def test_the_banner_disables_the_button_without_candidates_and_says_when_nothing_is_archived():
+    tree = _tree(_node("toc:f", "toc", "active", "F", [_root("test-flow:k", kept=True),
+                                                       _root("test-flow:p", pinned=True)]))
+    out = render_archive_banner_html(tree)
+    assert "<p>2 archived pages with 0 beneath. 1 set to keep, 0 set to delete.</p>" in out
+    assert '<button type="submit" disabled>Set whole archive to delete</button>' in out and 'name="ids"' not in out
+    one = render_archive_banner_html(_tree(_root("test-flow:x")))
+    assert "<p>1 archived page with 0 beneath. 0 set to keep, 0 set to delete.</p>" in one
+    assert render_archive_banner_html(_tree()) == f"{_BANNER}<p>Nothing is archived.</p></section>"

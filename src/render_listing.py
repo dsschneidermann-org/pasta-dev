@@ -1,5 +1,5 @@
-"""The web UI's listings of a workspace tree: the workspace page's rows and board views and the page
-view's nav. Pure: a store.tree() or store.archive_tree() result in, an HTML string out.
+"""The web UI's listings of a workspace tree: the workspace page's rows and board views, the page
+view's nav, and the archive banner. Pure: a store.tree() or store.archive_tree() result in, an HTML string out.
 
 Grouping by status category is display only. The stored child order holds inside every group, and the
 tree payload is read, never changed.
@@ -236,3 +236,36 @@ def render_board_html(tree: dict[str, Any], archive: bool = False) -> str:
         _board(workspace_id, node, node["children"], node, archive, _is_reference_toc(node)) if _is_toc(node)
         else _board(workspace_id, node, [node], None, archive, reference=False)
         for node in nodes)
+
+
+def render_archive_banner_html(tree: dict[str, Any]) -> str:
+    """The archive banner over a store.archive_tree() result: how many archive roots, how many pages
+    beneath them, how many kept and how many set to delete, and the Set whole archive to delete form.
+    The form names its candidates - the roots not kept, not already set to delete and not pinned - and
+    the store checks each again when it lands. With nothing archived it says so and has no form."""
+    roots: list[dict[str, Any]] = []
+
+    def collect(nodes: list[dict[str, Any]]) -> None:
+        for node in nodes:
+            if "archive" in node:
+                roots.append(node)
+            else:
+                collect(node["children"])
+
+    collect(tree.get("nodes", []))
+    head = '<section id="archive-banner" class="archive-banner" aria-label="Archive"><h2>Archive</h2>'
+    if not roots:
+        return f"{head}<p>Nothing is archived.</p></section>"
+    states = [root["archive"] for root in roots]
+    beneath = sum(_descendants(root) for root in roots)
+    kept = sum(1 for state in states if state["kept"] and not state["deleteScheduled"])
+    scheduled = sum(1 for state in states if state["deleteScheduled"])
+    candidates = [root["id"] for root, state in zip(roots, states)
+                  if not state["kept"] and not state["deleteScheduled"] and not state["pinned"]]
+    inputs = "".join(f'<input type="hidden" name="ids" value="{_escape(page_id)}">' for page_id in candidates)
+    disabled = "" if candidates else " disabled"
+    workspace_id = str(tree.get("workspaceId"))
+    return (f"{head}<p>{_count(len(roots), 'archived page')} with {beneath} beneath. "
+            f"{kept} set to keep, {scheduled} set to delete.</p>"
+            f'<form id="delete-all-form" method="post" action="/{_escape(workspace_id)}/archive/schedule-delete">'
+            f'{inputs}<button type="submit"{disabled}>Set whole archive to delete</button></form></section>')
