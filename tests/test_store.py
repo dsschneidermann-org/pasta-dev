@@ -724,8 +724,8 @@ def test_archive_hides_from_tree_and_blocks_mutation(STORE):
 
     STORE.archive_page(workspace.id, child.id)
     assert store.tree(STORE.load_workspace(workspace.id))["nodes"][0]["children"] == []            # hidden by default
-    shown = store.tree(STORE.load_workspace(workspace.id), include_archived=True)["nodes"][0]["children"]
-    assert shown[0]["id"] == child.id and shown[0]["archived"] is True       # flagged when shown
+    shown = store.archive_tree(STORE.load_workspace(workspace.id))["nodes"]
+    assert [node["id"] for node in shown] == [child.id] and "archive" in shown[0]   # lifted past its live parent
 
     with pytest.raises(IllegalCommandError):
         _mutate(STORE, workspace.id, child.id, [
@@ -744,27 +744,19 @@ def test_archive_hides_whole_subtree(STORE):
     assert store.tree(STORE.load_workspace(workspace.id))["nodes"] == []                           # parent + subtree gone
 
 
-def test_archived_pages_sort_below_siblings_stably(STORE):
-    # At every level the tree shows archived pages below non-archived ones, preserving each group's
-    # explicit order (a stable partition, not a full re-sort).
+def test_tree_leaves_archived_pages_out_and_keeps_the_stored_order(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
-    a = STORE.create_page(workspace.id, "test-flow", "A", parent_id=parent.id).page
-    b = STORE.create_page(workspace.id, "test-flow", "B", parent_id=parent.id).page
-    c = STORE.create_page(workspace.id, "test-flow", "C", parent_id=parent.id).page
-    d = STORE.create_page(workspace.id, "test-flow", "D", parent_id=parent.id).page
+    a, b, c, d = (STORE.create_page(workspace.id, "test-flow", title, parent_id=parent.id).page
+                  for title in "ABCD")
     STORE.archive_page(workspace.id, b.id)
     STORE.archive_page(workspace.id, d.id)
-
-    children = store.tree(STORE.load_workspace(workspace.id), include_archived=True)["nodes"][0]["children"]
-    # active A, C keep their order; archived B, D follow, also in their original order.
-    assert [n["id"] for n in children] == [a.id, c.id, b.id, d.id]
-
-    # The same stable partition applies to the top-level (root) pages.
-    e = STORE.create_page(workspace.id, "test-fields", "E").page       # active root, created after Parent
-    STORE.archive_page(workspace.id, parent.id)
-    roots = store.tree(STORE.load_workspace(workspace.id), include_archived=True)["nodes"]
-    assert [n["id"] for n in roots] == [e.id, parent.id]               # active E first, archived Parent below
+    loaded = STORE.load_workspace(workspace.id)
+    children = store.tree(loaded)["nodes"][0]["children"]
+    assert [node["id"] for node in children] == [a.id, c.id]
+    assert all(set(node) == {"id", "title", "type", "status", "children"} for node in children)
+    with pytest.raises(TypeError):
+        store.tree(loaded, include_archived=True)
 
 
 def test_archive_workspace_toggles_status(STORE):

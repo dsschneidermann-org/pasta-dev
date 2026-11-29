@@ -1134,37 +1134,29 @@ def get_page(workspace: Workspace, page_id: str) -> Page:
     return page
 
 
-def tree(workspace: Workspace, include_archived: bool = False) -> dict[str, Any]:
-    """An ordered outline of the page tree - structure/metadata only, no body content.
+def tree(workspace: Workspace) -> dict[str, Any]:
+    """An ordered outline of the live page tree - structure/metadata only, no body content.
 
-    Archived pages (and their subtrees) are hidden unless `include_archived`, in which case
-    they are shown flagged `archived: true`.
+    Archived pages and their subtrees are always left out, and the rest keep their stored order. The
+    web UI's archive listing is archive_tree.
     """
-
-    def ordered(ids: list[str]) -> list[str]:
-        """Stable partition: archived pages sink below non-archived ones at this level, with each
-        group's explicit reorder/reparent order preserved (`sorted` is stable, `False < True`)."""
-        return sorted(ids, key=lambda page_id: workspace.pages[page_id].archived)
 
     def node(page_id: str) -> dict[str, Any] | None:
         page = workspace.pages[page_id]
-        if page.archived and not include_archived:
+        if page.archived:
             return None
-        entry: dict[str, Any] = {
+        return {
             "id": page.id,
             "title": page.title,
             "type": page.type,
             "status": page.status,
-            "children": [child for child in map(node, ordered(page.child_ids)) if child is not None],
+            "children": [child for child in map(node, page.child_ids) if child is not None],
         }
-        if page.archived:
-            entry["archived"] = True
-        return entry
 
     return {
         "workspaceId": workspace.id,
         "name": workspace.name,
-        "nodes": [root for root in map(node, ordered(workspace.root_page_ids)) if root is not None],
+        "nodes": [root for root in map(node, workspace.root_page_ids) if root is not None],
     }
 
 
