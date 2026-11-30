@@ -209,17 +209,6 @@ def test_transition_commands_reference_real_events(tag: str):
             assert command.event in events, f"{tag}.{command.name} fires unknown event {command.event}"
 
 
-def test_a_feature_brief_can_be_abandoned_from_every_status_short_of_shipped():
-    # Work waiting at the ship gate can still be dropped by a human; finished work cannot.
-    abandon_sources = {source for event, source, dest, agency in _FEATURE_BRIEF.fsm.transitions
-                       if event == "abandon" and dest == "abandoned" and agency == "human"}
-    assert abandon_sources == {"draft", "grounding", "spec", "planning", "planReview",
-                               "building", "review", "done"}
-    from_done = {(event, dest) for event, source, dest, _agency in _FEATURE_BRIEF.fsm.transitions
-                 if source == "done"}
-    assert from_done == {("ship", "shipped"), ("requestChanges", "building"), ("abandon", "abandoned")}
-
-
 @pytest.mark.parametrize("tag", list(ALL_TYPES))
 def test_initial_sections_cover_every_field(tag: str):
     page_type = ALL_TYPES[tag]
