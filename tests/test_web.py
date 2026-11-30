@@ -882,22 +882,78 @@ def test_the_archive_styles_mark_the_place_fill_a_pressed_keep_and_never_hide_th
     assert ".row-tree .row-toc > .row-line > a .row-title" in css
 
 
+def _media(css: str, query: str) -> list[str]:
+    """The body of every `@media (<query>)` block in `css`."""
+    return re.findall(r"@media \(" + re.escape(query) + r"\) \{(.*?)\n\}", css, flags=re.S)
+
+
+def _narrow_board(css: str) -> str:
+    """The one narrow-screen block that holds the board's rules - at 620px, the front page's width too."""
+    blocks = [block for block in _media(css, "max-width: 620px") if ".board {" in block]
+    assert len(blocks) == 1
+    return blocks[0]
+
+
 def test_the_board_is_three_columns_one_on_a_narrow_screen_and_no_chip_has_a_fill_of_its_own():
     css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
     three = "grid-template-columns: repeat(3, minmax(0, 1fr))"
     assert re.search(r"(?:^|\n)\.board \{[^}]*" + re.escape(three), css)
     assert re.search(r"\.board-reference \.cards \{[^}]*" + re.escape(three), css)
-    narrow = css[css.index("@media (max-width: 600px)"):]
-    narrow = narrow[:narrow.index("\n}")]
+    narrow = _narrow_board(css)
     assert ".board { grid-template-columns: 1fr; }" in narrow
     assert ".board-reference .cards { grid-template-columns: 1fr; }" in narrow
+    assert "max-width: 600px" not in css
 
 
 def test_an_empty_board_column_is_hidden_on_a_narrow_screen():
     css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
-    narrow = css[css.index("@media (max-width: 600px)"):]
-    narrow = narrow[:narrow.index("\n}")]
-    assert ".board-col[data-empty] { display: none; }" in narrow
+    assert ".board-col[data-empty] { display: none; }" in _narrow_board(css)
+
+
+def test_the_front_page_is_three_columns_then_two_then_one_at_the_card_view_s_width():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    assert re.search(r"\.st-grid \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)", css)
+    assert any(".st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }" in block
+               for block in _media(css, "max-width: 969px"))
+    assert any(".st-grid { grid-template-columns: 1fr; }" in block for block in _media(css, "max-width: 620px"))
+
+
+def test_every_small_tile_is_five_and_a_half_rem_tall_whatever_its_text():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    tile = re.search(r"(?:^|\n)\.st-tile \{([^}]*)\}", css).group(1)
+    assert "height: 5.5rem;" in tile and "box-sizing: border-box;" in tile and "overflow: hidden;" in tile
+
+
+def test_the_rotating_tile_starts_on_last_activity_fades_and_turns_every_five_seconds():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    shown = re.search(r"(body:not\(\[data-rot\]\) \.st-face-0,[^{]*)\{([^}]*)\}", css)
+    assert shown is not None
+    for face in ('body[data-rot="0"] .st-face-0', 'body[data-rot="1"] .st-face-1', 'body[data-rot="2"] .st-face-2'):
+        assert face in shown.group(1)
+    assert "opacity: 1;" in shown.group(2) and "transition: opacity 0.35s linear 0.35s" in shown.group(2)
+    assert re.search(r"\.st-face \{[^}]*opacity: 0;[^}]*transition: opacity 0.35s linear,", css)
+    assert any(".st-face" in block and "transition: none" in block
+               for block in _media(css, "prefers-reduced-motion: reduce"))
+    script = (Path(server.__file__).parent / "templates" / "_overview.js").read_text(encoding="utf-8")
+    assert "EVERY = 5000" in script and "% 3" in script
+    assert '"a.st-panel:hover, a.st-panel:focus-within"' in script
+
+
+def test_every_front_page_colour_is_a_token_both_themes_define():
+    css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
+    sheets = [(Path(server.__file__).parent / "static" / "water.css" / f"{theme}.min.css").read_text(encoding="utf-8")
+              for theme in ("light", "dark")]
+    names: set[str] = set()
+    for selector, body in re.findall(r"([^{}]*\.st-[^{}]*)\{([^}]*)\}", css):
+        for value in re.findall(r"(?:^|[;\s])(?:color|background|border(?:-[a-z]+)?|box-shadow|outline)\s*:\s*([^;]+);",
+                                body):
+            assert "#" not in value and "rgb" not in value, (selector, value)
+            names.update(re.findall(r"var\((--[a-z-]+)\)", value))
+    assert names
+    for name in names:
+        in_water = all(f"{name}:" in sheet for sheet in sheets)
+        in_themes = all(f"{name}:" in _theme_block(css, theme) for theme in ("light", "dark"))
+        assert in_water or in_themes, name
 
 
 def test_the_card_button_line_clicks_through_and_a_hovered_button_shows_the_link_style():
