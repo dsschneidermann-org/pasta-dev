@@ -1,31 +1,58 @@
+_list:
+    #!/bin/bash
+    just --list --unsorted
 
+# Call MCP tools and see the results. Server must be running.
+probe:
+    uv run python scripts/mcp_probe.py
+
+# Walk a feature-brief through its lifecycle, then archive it. Server must be running. Pass args through, e.g. `--keep`.
+probe-brief *ARGS:
+    uv run python scripts/feature_brief_probe.py {{ARGS}}
+
+# Run tests.
+test:
+    uv run pytest
+
+# Run tests with testmon (incremental).
+testincr:
+    uv run pytest --testmon
+
+# Basedpyright type checks.
+types:
+    uv run basedpyright
+
+# Run validation on the pasta workspace file.
+validate:
+    uv run python scripts/validate_workspace.py
+
+# Build sphinx docs for page-types.
 docs:
     rm -rf docsite/page-types
     uv run python scripts/gen_page_type_docs.py
     uv run sphinx-build -a docsite -b html docsite/_build/html
 
-probe:
-    uv run python scripts/mcp_probe.py
+# Start pasta MCP server (use this or `dev`).
+main: restore-workspace
+    uv run python main.py
 
-# Walk a real feature-brief through its whole lifecycle, printing each stage's `do` rollup,
-# then archive it. Server must be running. Pass args through, e.g. `just brief-probe --keep`.
-brief-probe *ARGS:
-    uv run python scripts/feature_brief_probe.py {{ARGS}}
+_sphinx:
+    uv run sphinx-autobuild docsite -q -b html docsite/_build/html \
+    --watch src --port 8081 \
+    --pre-build 'uv run python scripts/gen_page_type_docs.py'
 
-test:
-    uv run pytest
+# Start pasta MCP server with live page-type docs rebuild.
+[parallel]
+dev: main _sphinx
 
-testincr:
-    uv run pytest --testmon
+# Update gitnexus wiki.
+sync-wiki:
+    gitnexus analyze --index-only --force
+    uv run python scripts/reset_stale_wiki.py
+    gitnexus wiki
+    cp -f .gitnexus/wiki/index.html ../pasta.dennis-s.dk/index.html
 
-types:
-    uv run basedpyright
-
-validate:
-    uv run python scripts/validate_workspace.py
-
-# Copy pasta's own workspace and its event log into `.pasta-data/snapshot/` and commit the copies on
-# the current branch. Only the copies are tracked, so a pull updates them and never the live files.
+# Copy pasta's own workspace into `.pasta-data/snapshot` and commit. Only the copies are tracked.
 commit-workspace:
     #!/bin/bash
     set -e
@@ -39,9 +66,8 @@ commit-workspace:
     fi
     git commit -m "Snapshot pasta's workspace and its event log" -- $files
 
-# Copy each workspace in the data dir's `snapshot/` back in when it has no live file of its own,
-# with its event log unless a live one exists. A live file is never replaced.
-_restore-workspace:
+# Copy each workspace in the data dir's `.pasta-data/snapshot` back in. A live file is never replaced.
+restore-workspace:
     #!/bin/bash
     set -e
     data="${PASTA_DATA_DIR:-.pasta-data}"
@@ -55,20 +81,3 @@ _restore-workspace:
         fi
         echo "Restored $name from $data/snapshot/"
     done
-
-main: _restore-workspace
-    uv run python main.py
-
-sphinx:
-    uv run sphinx-autobuild docsite -q -b html docsite/_build/html \
-    --watch src --port 8081 \
-    --pre-build 'uv run python scripts/gen_page_type_docs.py'
-
-[parallel]
-dev: main sphinx
-
-sync-wiki:
-    gitnexus analyze --index-only --force
-    uv run python scripts/reset_stale_wiki.py
-    gitnexus wiki
-    cp -f .gitnexus/wiki/index.html ../pasta.dennis-s.dk/index.html
