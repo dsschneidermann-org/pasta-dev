@@ -367,8 +367,8 @@ body.dark {
 .st-total .st-l { display: block; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase;
     color: var(--text-muted); }
 .st-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.6rem; }
-.st-panel { display: flex; flex-direction: column; gap: 0.9rem; padding: 0.9rem 1.2rem 1.1rem 1.2rem; border-radius: 14px;
-    border: 1px solid var(--border); background: var(--background-alt); color: inherit; text-decoration: none;
+.st-panel { display: flex; flex-direction: column; gap: 0.9rem; padding: 0.9rem 1.2rem 1.1rem 1.2rem;
+    border-radius: 14px; border: 1px solid var(--border); background: var(--background-alt); color: inherit; text-decoration: none;
     transition: border-color 0.1s linear, box-shadow 0.1s linear; }
 a.st-panel:hover { text-decoration: none; border-color: var(--links); box-shadow: 0 0 0 1px var(--links); }
 a.st-panel:focus-visible { outline: 3px solid var(--links); outline-offset: 2px; }
@@ -429,7 +429,6 @@ body[data-rot="1"] .st-dots i:nth-child(2) { background: var(--text-muted); }
     border-radius: 8px; background: var(--background-body); border: 1px solid var(--border); color: var(--text-main);
     font: 0.85rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .st-copy { margin-top: 0.6rem; }
-/* Two columns at 1000px and below. */
 @media (max-width: 1000px) {
     .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
