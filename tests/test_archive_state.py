@@ -59,6 +59,14 @@ def test_a_page_on_a_live_path_stays_live_when_a_root_also_lists_it():
     assert state.is_live("shared") and state.subtree("arch") == {"arch"}
 
 
+def test_an_archive_root_another_root_also_lists_keeps_its_own_subtree():
+    ws = _ws(_p("root", ["a", "b"]), _p("a", ["b"], archived=True), _p("b", ["kid"], archived=True), _p("kid"),
+             roots=["root"])
+    state = archive_state(ws)
+    assert state.archive_roots == ("a", "b")
+    assert state.subtree("a") == {"a"} and state.subtree("b") == {"b", "kid"}
+
+
 def test_every_page_is_live_or_under_exactly_one_root():
     ws = _ws(_p("root", ["arch"]), _p("arch", ["kid"], archived=True), _p("kid"),
              _p("lost", ["lost-kid"]), _p("lost-kid"), roots=["root"])

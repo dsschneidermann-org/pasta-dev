@@ -42,44 +42,47 @@ def archive_state(workspace: Workspace) -> ArchiveState:
     live: set[str] = set()
     archive_roots: list[str] = []
     root_of: dict[str, str] = {}
+    reached: set[str] = set()            # every page the live walk reached: the live pages and the archive roots
 
     stack = list(reversed(workspace.root_page_ids))
     while stack:
         page_id = stack.pop()
         page = pages.get(page_id)
-        if page is None or page_id in live or page_id in root_of:
+        if page is None or page_id in reached:
             continue
+        reached.add(page_id)
         if page.archived:
             archive_roots.append(page_id)
-            root_of[page_id] = page_id
         else:
             live.add(page_id)
             stack.extend(reversed(page.child_ids))
 
-    def claim(head: str) -> None:
-        stack = list(reversed(pages[head].child_ids))
+    def claim_subtree_for_root(root: str) -> None:
+        root_of[root] = root
+        stack = list(reversed(pages[root].child_ids))
         while stack:
             page_id = stack.pop()
             page = pages.get(page_id)
-            if page is None or page_id in live or page_id in root_of:
+            # A live page (or an archive root) found here is double parented: the live walk already
+            # reached it through another parent, so it keeps that place.
+            if page is None or page_id in reached or page_id in root_of:
                 continue
-            root_of[page_id] = head
+            root_of[page_id] = root
             stack.extend(reversed(page.child_ids))
 
     for root in archive_roots:
-        claim(root)
+        claim_subtree_for_root(root)
 
-    remaining = [page_id for page_id in pages if page_id not in live and page_id not in root_of]
-    listed = {child for page_id in remaining for child in pages[page_id].child_ids}
-    disconnected: list[str] = []
-    for page_id in [*(p for p in remaining if p not in listed), *remaining]:
+    remaining = [page_id for page_id in pages if page_id not in reached and page_id not in root_of]
+    children_of_remaining = {child for page_id in remaining for child in pages[page_id].child_ids}
+    disconnected_roots: list[str] = []
+    for page_id in [*(p for p in remaining if p not in children_of_remaining), *remaining]:
         if page_id not in root_of:
-            disconnected.append(page_id)
-            root_of[page_id] = page_id
-            claim(page_id)
+            disconnected_roots.append(page_id)
+            claim_subtree_for_root(page_id)
 
     members: dict[str, set[str]] = {}
     for page_id, root in root_of.items():
         members.setdefault(root, set()).add(page_id)
-    return ArchiveState(frozenset(live), tuple(archive_roots), tuple(disconnected), root_of,
+    return ArchiveState(frozenset(live), tuple(archive_roots), tuple(disconnected_roots), root_of,
                         {root: frozenset(page_ids) for root, page_ids in members.items()})
