@@ -1969,6 +1969,48 @@ def test_cleanup_deletes_a_scheduled_page_once_its_expiry_passes(STORE):
     assert report.backup is not None                    # deleted only behind a backup
 
 
+def _orphan(STORE, workspace_id, page_id):
+    """File a page nowhere: nothing the tree reaches lists it any more."""
+    loaded = STORE.load_workspace(workspace_id)
+    loaded.root_page_ids.remove(page_id)
+    STORE._touch_and_save(loaded)
+
+
+def test_cleanup_leaves_an_orphan_nobody_set_to_delete(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Lost").page
+    _orphan(STORE, workspace.id, page.id)
+    assert STORE.cleanup_workspace(workspace.id, NOW).stamped == 0
+    assert STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned == []
+    assert page.id in STORE.load_workspace(workspace.id).pages
+
+
+def test_cleanup_deletes_an_orphan_set_to_delete_after_its_grace_period(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Lost").page
+    kid = STORE.create_page(workspace.id, "test-fields", "Kid", parent_id=page.id).page
+    _orphan(STORE, workspace.id, page.id)
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[page.id].delete_scheduled = True
+    STORE._touch_and_save(loaded)
+    assert STORE.cleanup_workspace(workspace.id, NOW).stamped == 1
+    assert sorted(STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned) == sorted([page.id, kid.id])
+
+
+def test_cleanup_deletes_a_page_beneath_a_root_only_with_its_root(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.schedule_page_deletion(workspace.id, child.id)
+    STORE.cleanup_workspace(workspace.id, NOW)                                   # the child, a root, is stamped
+    STORE.archive_page(workspace.id, parent.id)                                  # now it sits beneath a root
+    assert STORE.cleanup_workspace(workspace.id, NOW).cleared == 1                # its own stamp is dropped
+    assert STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned == []      # and it never goes alone
+    STORE.schedule_page_deletion(workspace.id, parent.id)
+    STORE.cleanup_workspace(workspace.id, NOW)
+    assert sorted(STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned) == sorted([parent.id, child.id])
+
+
 def test_cleanup_rejects_a_naive_datetime(STORE):
     # Comparing naive vs aware raises deep inside classify with a useless message;
     # fail fast at the boundary instead.

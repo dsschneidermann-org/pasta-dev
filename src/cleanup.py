@@ -1,8 +1,8 @@
 """The recurring workspace cleanup job: stamp, back up, prune.
 
-Hourly at five past, each workspace is swept and a uniform expiry stamped on pages that
-are out of sight and scheduled for deletion, and on pages filed nowhere. Once that
-expiry passes the page and its subtree are deleted, backup first.
+Hourly at five past, each workspace is swept and a uniform expiry stamped on the archive
+roots and disconnected roots that are set to delete. Once that expiry passes the root and
+every page beneath it are deleted, backup first.
 
 Classification is pure, so it unit-tests with no filesystem; the store owns the
 transaction. This module never imports store - the dependency runs store -> cleanup.
@@ -21,11 +21,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import Collection
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .archive_state import archive_state
 from .model import Workspace
 
 CLEANUP_MINUTE = 5           # the sweep fires at :05 past every hour
@@ -61,43 +63,10 @@ def seconds_until_next_run(now: datetime) -> float:
 
 
 @dataclass(frozen=True)
-class Reachability:
-    findable: set[str]   # reached from root_page_ids via child_ids, nothing archived on the path
-    hidden: set[str]     # reached, but some page on the path (maybe itself) is archived
-    unfiled: set[str]    # never reached by the walk at all
-
-
-def reachability(workspace: Workspace) -> Reachability:
-    """Sort every page into findable / hidden / unfiled.
-
-    Walks down from root_page_ids through child_ids - the structure the tree renders
-    from. `parent_id` is ignored, so a stale pointer cannot cause a deletion. `hidden`
-    covers an archived page and the pages beneath it, which keep `archived=False` yet
-    cannot be found.
-    """
-    findable: set[str] = set()
-    hidden: set[str] = set()
-    seen: set[str] = set()
-    stack: list[tuple[str, bool]] = [(page_id, False) for page_id in reversed(workspace.root_page_ids)]
-    while stack:
-        page_id, shadowed = stack.pop()
-        if page_id in seen:
-            continue                       # cycle guard
-        page = workspace.pages.get(page_id)
-        if page is None:
-            continue                       # dangling child id; the validator reports it
-        seen.add(page_id)
-        shadowed = shadowed or page.archived
-        (hidden if shadowed else findable).add(page_id)
-        stack.extend((child_id, shadowed) for child_id in reversed(page.child_ids))
-    return Reachability(findable=findable, hidden=hidden, unfiled=set(workspace.pages) - seen)
-
-
-@dataclass(frozen=True)
 class Sweep:
-    stamp: dict[str, str]   # page id -> expiry to write; only pages carrying none today
-    clear: list[str]        # page ids findable again - drop the stamp
-    prune: list[str]        # maximal subtree-root ids whose expiry is at or before now
+    stamp: dict[str, str]          # root id -> expiry to write; only roots carrying none today
+    clear: list[str]               # page ids that are no target - drop the stamp
+    prune: dict[str, list[str]]    # expired root id -> every page id removed with it, root included
 
 
 @dataclass(frozen=True)
@@ -129,47 +98,34 @@ def _descendants(workspace: Workspace, page_id: str) -> set[str]:
 def classify(workspace: Workspace, now: datetime) -> Sweep:
     """Decide one workspace's pass: what to stamp, clear and prune.
 
-    A page already carrying an expiry is never re-stamped, or the deadline would move
-    every hour and nothing would ever expire; a page that is findable again has its
-    stamp dropped. A hidden page is a target only once someone schedules it, while a
-    page filed nowhere is a target on its own. `prune` names only maximal subtree
-    roots, so a nested expired page is removed once, with its parent.
+    Only a root someone set to delete is a target - an archive root or a disconnected root - and it
+    goes with every page the rule lists beneath it. A delete flag beneath a root is ignored. A page
+    already carrying an expiry is never re-stamped, or the deadline would move every hour.
     """
-    reach = reachability(workspace)
-    # A page out of sight is a deletion candidate only once someone schedules it. A page filed
-    # nowhere is one on its own, because nobody can reach it to schedule it.
-    scheduled = {page_id for page_id in reach.hidden
-                 if workspace.pages[page_id].delete_scheduled}
-    targets = scheduled | reach.unfiled
+    state = archive_state(workspace)
+    targets = {root for root in (*state.archive_roots, *state.disconnected_roots)
+               if workspace.pages[root].delete_scheduled}
     expiry = expiry_for(now)
     stamp = {page_id: expiry for page_id in sorted(targets)
              if workspace.pages[page_id].expires_at is None}
     clear = [page_id for page_id in sorted(workspace.pages)
              if page_id not in targets and workspace.pages[page_id].expires_at is not None]
-    expired = {page_id for page_id in targets
-               if (stamped := workspace.pages[page_id].expires_at) is not None
-               and datetime.fromisoformat(stamped) <= now}
-    covered = {child for page_id in expired for child in _descendants(workspace, page_id) - {page_id}}
-    return Sweep(stamp=stamp, clear=clear, prune=sorted(expired - covered))
+    prune = {root: sorted(state.subtree(root)) for root in sorted(targets)
+             if (stamped := workspace.pages[root].expires_at) is not None
+             and datetime.fromisoformat(stamped) <= now}
+    return Sweep(stamp=stamp, clear=clear, prune=prune)
 
 
-def delete_subtree(workspace: Workspace, root_id: str) -> set[str]:
-    """Remove `root_id` and every descendant in place, returning the ids removed.
-
-    The whole subtree goes and the root is unlinked from wherever it was filed;
-    deleting the flagged page alone would leave its children filed nowhere. Links from
-    surviving pages to removed ones are stripped so none dangle.
-    """
-    removed = _descendants(workspace, root_id)
-    for page_id in removed:
+def delete_subtree(workspace: Workspace, removed: Collection[str]) -> None:
+    """Remove the pages in `removed` in place, unlinking each from wherever it was filed and
+    stripping links that survivors hold to them, so nothing is left dangling."""
+    gone = set(removed)
+    for page_id in gone:
         _ = workspace.pages.pop(page_id, None)
-    if root_id in workspace.root_page_ids:
-        workspace.root_page_ids.remove(root_id)
+    workspace.root_page_ids = [page_id for page_id in workspace.root_page_ids if page_id not in gone]
     for page in workspace.pages.values():
-        if root_id in page.child_ids:
-            page.child_ids.remove(root_id)
-        page.links = [link for link in page.links if link.get("to") not in removed]
-    return removed
+        page.child_ids = [child_id for child_id in page.child_ids if child_id not in gone]
+        page.links = [link for link in page.links if link.get("to") not in gone]
 
 
 # --- the sweep pass ----------------------------------------------------------

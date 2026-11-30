@@ -34,6 +34,7 @@ from typing import Any, final
 
 from . import activity_log, cleanup, commands, fsm, render
 from .activity_log import ActivityEntry, page_additions
+from .archive_state import archive_state
 from .errors import ConflictError, PastaError, IllegalCommandError, NotFoundError, ValidationError
 from .event_log import LOG_SUFFIX, Event, PageMark, lifecycle_events, page_marks, parse_jsonl, to_jsonl
 from .ids import IdFactory, RevisionFactory, default_id_factory, default_revision_factory, new_id
@@ -559,8 +560,9 @@ class Store:
             for page_id, expiry in sweep.stamp.items():
                 workspace.pages[page_id].expires_at = expiry
             pruned: list[str] = []
-            for root_id in sweep.prune:
-                pruned.extend(sorted(cleanup.delete_subtree(workspace, root_id)))
+            for removed in sweep.prune.values():
+                cleanup.delete_subtree(workspace, removed)
+                pruned.extend(removed)
             self._touch_and_save(workspace)
             return cleanup.SweepReport(
                 workspace_id, len(sweep.stamp), len(sweep.clear), pruned, backup, None
@@ -1209,9 +1211,8 @@ def archive_tree(workspace: Workspace) -> dict[str, Any]:
 
 
 def in_archive(workspace: Workspace, page_id: str) -> bool:
-    """Whether a page is out of the live tree: archived itself, beneath an archived page, or filed
-    under nothing the tree reaches - the walk the cleanup sweep reads."""
-    return page_id not in cleanup.reachability(workspace).findable
+    """Whether a page is out of the live tree - archived, beneath an archived page, or disconnected."""
+    return not archive_state(workspace).is_live(page_id)
 
 
 def outline(workspace: Workspace, page_id: str) -> dict[str, Any]:
