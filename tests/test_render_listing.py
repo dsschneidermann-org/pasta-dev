@@ -314,3 +314,30 @@ def test_the_banner_disables_the_button_without_candidates_and_says_when_nothing
     one = render_archive_banner_html(_tree(_root("test-flow:x")))
     assert "<p>1 archived page with 0 beneath. 0 set to keep, 0 set to delete.</p>" in one
     assert render_archive_banner_html(_tree()) == f"{_BANNER}<p>Nothing is archived.</p></section>"
+
+
+DISCONNECTED = _tree(
+    _node("toc:f", "toc", "active", "Features", [_root("test-flow:a", "Archived one")]),
+    {**_node("disconnected", "toc", "active", "Disconnected pages", [
+        _root("test-flow:lost", "Lost one", [_node("test-flow:lost-kid", "test-flow", "closed", "Lost kid")])]),
+     "disconnected": True},
+)
+
+
+def test_the_disconnected_section_is_a_heading_without_a_link_and_its_roots_get_restore_and_keep():
+    rows, nav, board = (render_rows_html(DISCONNECTED, archive=True), render_nav_html(DISCONNECTED, archive=True),
+                        render_board_html(DISCONNECTED, archive=True))
+    for out in (rows, nav, board):
+        assert "Disconnected pages" in out and "/page/disconnected" not in out
+    assert ('<span class="row-link"><span class="tag-status tag-blank" aria-hidden="true"></span>'
+            '<span class="row-title">Disconnected pages</span></span>') in rows
+    assert '<h2 class="toc-board-title">Disconnected pages<span class="board-summary">' in board
+    for out in (rows, board):
+        assert 'action="/ws:demo/page/test-flow:lost/unarchive"' in out and 'action="/ws:demo/page/test-flow:lost/keep"' in out
+        assert "test-flow:lost-kid/unarchive" not in out and "test-flow:lost-kid/keep" not in out
+
+
+def test_the_banner_counts_disconnected_roots_and_offers_them_to_the_whole_archive_delete():
+    out = render_archive_banner_html(DISCONNECTED)
+    assert "<p>2 archived pages with 1 beneath. 0 set to keep, 0 set to delete.</p>" in out
+    assert '<input type="hidden" name="ids" value="test-flow:lost">' in out

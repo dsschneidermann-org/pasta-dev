@@ -233,7 +233,7 @@ body.dark {
 /* Rows: the whole row is the click target and the title reads as text. */
 .row-tree ul.rows { list-style: none; margin: 0; padding: 0; }
 .row-tree ul.rows ul.rows, .row-tree details.group { margin-left: 1.2rem; }
-.row-tree a.row-link { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.2rem 0.4rem;
+.row-tree .row-link { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.2rem 0.4rem;
     border-radius: 4px; color: var(--text-main); text-decoration: none; }
 .row-tree a.row-link:hover, .row-tree a.row-link:focus-visible { background: var(--background-alt);
     color: var(--text-bright); }
@@ -251,7 +251,7 @@ body.dark {
 .row-tree details.group .count { font-weight: normal; }
 
 /* The nav's compact rows: a dot and the title, a long title clamped to two lines. */
-#sidebar .row-tree a.row-link { align-items: flex-start; padding: 0.1rem 0.2rem; gap: 0.35rem; }
+#sidebar .row-tree .row-link { align-items: flex-start; padding: 0.1rem 0.2rem; gap: 0.35rem; }
 #sidebar .row-tree .dot { margin-top: 0.35em; }
 #sidebar .row-tree .row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
     line-clamp: 2; overflow: hidden; line-height: 1.3; }
@@ -299,7 +299,7 @@ body.dark {
    shown, never only on hover. A card's button line sits above the title link's whole-card overlay but
    lets clicks through to it, and only its buttons take their own. */
 .row-tree .row-line { display: flex; align-items: baseline; gap: 0.4rem; }
-.row-tree .row-line > a.row-link { flex: 1 1 auto; min-width: 0; }
+.row-tree .row-line > .row-link { flex: 1 1 auto; min-width: 0; }
 .row-actions { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; }
 .row-actions .row-button { width: 100%; }
 .card-actions { position: relative; display: flex; gap: 0.4rem; margin-top: 0.4rem; pointer-events: none; }
