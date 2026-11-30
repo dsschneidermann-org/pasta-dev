@@ -681,10 +681,10 @@ async def listWorkspaces() -> list[dict[str, str]]:
 @mcp.tool
 async def tree(workspaceId: str) -> dict[str, Any]:
     """The ordered page tree (title, type, status, id) of LIVE work. Archived pages, their
-    subtrees and pages filed nowhere are always hidden - there is no flag to include them, because
-    the archived tail is history and returning it inline buries the active pages. To reach an archived page, use
-    `getPage` with its id (which does not filter on archived), or the web UI's ?archived=true
-    view."""
+    subtrees and pages filed nowhere are always hidden - there is no flag to include them,
+    because the archived tail is history and returning it inline buries the active pages. To
+    reach an archived page, use `getPage` with its id (which does not filter on archived), or
+    the web UI's ?archived=true view."""
     with _guard_tool():
         return store.tree(STORE.load_workspace(workspaceId))
 
@@ -752,10 +752,10 @@ async def renderPage(workspaceId: str, pageId: str | None = None) -> dict[str, s
 @mcp.tool
 async def search(workspaceId: str, query: str, limit: int = 20) -> dict[str, Any]:
     """Full-text search over page content in a workspace: ranked hits with a snippet each.
-    Case-insensitive, matches by word prefix, and excludes archived pages, their descendants AND
-    pages filed nowhere - the same rule `tree` applies, so the two agree on what is live. Prefix the query
-    with `id:` to resolve a full or partial page id instead (e.g. `id:msakene4`); id search
-    spans archived pages too, and every hit carries an `archived` flag."""
+    Case-insensitive, matches by word prefix, and excludes archived pages, their descendants and
+    pages filed nowhere - the same rule `tree` applies, so the two agree on what is live. Prefix
+    the query with `id:` to resolve a full or partial page id instead (e.g. `id:msakene4`); id
+    search spans archived pages too, and every hit carries an `archived` flag."""
     with _guard_tool():
         return store.search(STORE.load_workspace(workspaceId), query, limit)
 
