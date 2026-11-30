@@ -8,7 +8,6 @@ tile of each panel and of the totals holds three faces in one cell, and the page
 from __future__ import annotations
 
 import html
-from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,6 +16,7 @@ from .workspace_stats import WorkspaceStats, estimated_words
 # The page's script puts the name typed into the box in place of <project name>.
 PROMPT = "\n".join([
     'Set up a new pasta workspace for my project, "<project name>".',
+    "",
     "1. Call instructions, then createWorkspace with that name, then tree on it.",
     ('2. If it is empty, create the four toc pages and a document page titled "Project Overview" under '
      "Documentation and fill it from the repository's README."),
@@ -101,12 +101,21 @@ def _events_note(events: int) -> str:
     return "1 timeline event" if events == 1 else f"{events:,} timeline events"
 
 
+def archive_percent(archive_bytes: int, workspace_bytes: int) -> int | None:
+    """The archive's share of the workspace file, 1 to 100 so an archive never reads as nothing; None
+    when nothing is archived."""
+    if archive_bytes == 0:
+        return None
+    if workspace_bytes == 0:
+        return 100
+    return min(100, max(1, round(100 * archive_bytes / workspace_bytes)))
+
+
 def _archive_tile(stats: WorkspaceStats) -> str:
     archive = stats.figures.archive_bytes
-    if archive == 0:
+    percent = archive_percent(archive, stats.usage.workspace_bytes)
+    if percent is None:
         return _tile(format_bytes(0), "Archive", "nothing archived", " st-archive")
-    whole = stats.usage.workspace_bytes
-    percent = 100 if whole == 0 else min(100, max(1, round(100 * archive / whole)))
     bar = f'<span class="st-bar"><i style="width:{percent}%"></i></span>'
     return _tile(format_bytes(archive), "Archive", f"{percent}% of the workspace", " st-archive", bar)
 
@@ -143,43 +152,31 @@ def _total(value: str, label: str) -> str:
     return f'<div class="st-total"><span class="st-n">{_escape(value)}</span><span class="st-l">{_escape(label)}</span></div>'
 
 
-def _newest(instants: Iterable[str]) -> str | None:
-    parsed = [(at, instant) for instant in instants if (at := _instant(instant)) is not None]
-    return max(parsed)[1] if parsed else None
-
-
-def _totals(workspaces: list[WorkspaceStats], now: datetime) -> str:
+def _totals(workspaces: list[WorkspaceStats]) -> str:
     count = len(workspaces)
     tiles = [_total(str(count), "Workspace" if count == 1 else "Workspaces"),
              _total(format_bytes(sum(stats.total_bytes for stats in workspaces)), "On disk"),
              _total(f"{sum(stats.figures.lifetime_pages for stats in workspaces):,}", "Pages (lifetime)")]
-    words = _words(sum(stats.lifetime_bytes for stats in workspaces))
+    words = estimated_words(sum(stats.lifetime_bytes for stats in workspaces))
     if words is not None:
-        tiles.append(_total(words, "Words (est.)"))
+        tiles.append(_total(f"{words:,}", "Words (est.)"))      # its label already says estimated
     archive = sum(stats.figures.archive_bytes for stats in workspaces)
     if archive:
         tiles.append(_total(format_bytes(archive), "Archived"))
     tiles.append(_total(f"{sum(stats.events for stats in workspaces):,}", "Timeline events"))
-    newest = _newest(stats.figures.updated_at for stats in workspaces)
-    faces = [(relative_time(newest, now) if newest else "unknown", "Last activity (any)"),
-             (f"{sum(stats.figures.in_progress for stats in workspaces):,}", "In progress")]
-    rotating = "".join((f'<span class="st-face st-face-{index}"><span class="st-n">{_escape(value)}</span>'
-                        f'<span class="st-l">{_escape(label)}</span></span>')
-                       for index, (value, label) in enumerate(faces))
-    tiles.append(f'<div class="st-total"><span class="st-rot" aria-hidden="true">{rotating}</span>{_DOTS}</div>')
     return f'<div class="st-totals">{"".join(tiles)}</div>'
 
 
 # The name box and the prompt keep what the reader typed through an agent write's in-place update.
 _HOWTO = ('<section class="st-howto" aria-labelledby="st-howto-title">'
           '<h2 id="st-howto-title">Create your own workspace with an agent</h2>'
-          '<p><label for="st-project">Your agent creates the workspace over MCP: paste this into it, with your '
-          "project&#x27;s name:</label> "
+          '<p class="st-name-line"><label for="st-project">Your agent creates the workspace over MCP, paste this '
+          "into it, with your project&#x27;s name:</label> "
           '<input type="text" id="st-project" class="st-project" placeholder="project name" autocomplete="off" '
-          'data-morph-keep="value"></p>'
-          '<textarea class="st-prompt" id="st-prompt" rows="6" readonly data-morph-keep="value">'
-          f"{_escape(PROMPT)}</textarea>"
-          '<button type="button" class="st-copy" data-copy="st-prompt">Copy prompt</button></section>')
+          'data-morph-keep="value"> '
+          '<button type="button" class="st-copy" data-copy="st-prompt">Copy prompt</button></p>'
+          '<textarea class="st-prompt" id="st-prompt" rows="7" readonly data-morph-keep="value">'
+          f"{_escape(PROMPT)}</textarea></section>")
 
 
 def render_overview_html(workspaces: list[WorkspaceStats], now: datetime) -> str:
@@ -188,4 +185,4 @@ def render_overview_html(workspaces: list[WorkspaceStats], now: datetime) -> str
     if not workspaces:
         return _HOWTO
     panels = "".join(_panel(stats, now) for stats in workspaces)
-    return f'{_totals(workspaces, now)}<div class="st-grid">{panels}</div>{_HOWTO}'
+    return f'{_totals(workspaces)}<div class="st-grid">{panels}</div>{_HOWTO}'

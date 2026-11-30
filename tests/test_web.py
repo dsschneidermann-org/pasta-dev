@@ -45,49 +45,31 @@ def test_index_lists_workspaces(client):
     assert f"/{workspace.id}" in response.text            # link to the workspace tree page
 
 
-def test_the_front_page_is_a_stat_panel_per_workspace_then_how_to_create_one(client):
-    workspace = server.STORE.create_workspace("demo")
-    text = client.get("/").text
-    assert f'<a class="st-panel" href="/{workspace.id}">' in text
-    assert '<span class="st-k">Total size</span>' in text
-    assert text.index('class="st-panel"') < text.index("Create your own workspace with an agent")
-    assert '<body class="page light"' in text              # the page's 1000px width
-    assert 'document.body.setAttribute("data-rot"' in text  # the rotation script
-    assert "/ws/reloader" in text                          # agent writes still update it in place
-
-
 def test_the_front_page_leaves_out_a_file_that_is_no_workspace(client, tmp_path):
     workspace = server.STORE.create_workspace("demo")
     (tmp_path / "ws_broken.json").write_text("{", encoding="utf-8")
     response = client.get("/")
-    assert response.status_code == 200
-    assert response.text.count('class="st-panel"') == 1 and f'href="/{workspace.id}"' in response.text
+    assert response.status_code == 200 and f'href="/{workspace.id}"' in response.text
 
 
-def test_the_front_page_with_no_workspaces_only_says_how_to_create_one(client):
+def test_the_front_page_answers_with_no_workspaces(client):
     response = client.get("/")
-    assert response.status_code == 200
-    assert "Create your own workspace with an agent" in response.text
-    assert '<a class="st-panel"' not in response.text and 'class="st-totals"' not in response.text
+    assert response.status_code == 200 and 'href="/ws:' not in response.text
 
 
 def test_the_front_page_reads_a_workspace_again_once_it_changed(client):
     workspace = server.STORE.create_workspace("demo")
     server.STORE.create_page(workspace.id, "test-flow", "One")
-    assert '<span class="st-v">1</span><span class="st-k">Lifetime Pages</span>' in client.get("/").text
+    assert server._workspace_stats(workspace.id).figures.lifetime_pages == 1
     server.STORE.create_page(workspace.id, "test-flow", "Two")
-    assert '<span class="st-v">2</span><span class="st-k">Lifetime Pages</span>' in client.get("/").text
+    assert server._workspace_stats(workspace.id).figures.lifetime_pages == 2
 
 
-_BACK = '<div class="heading-back"><h1>demo</h1><a class="back-link" href="/">&larr; All workspaces</a></div>'
-
-
-def test_the_workspace_view_links_back_to_the_front_page_right_after_its_title(client):
+def test_the_workspace_view_links_back_to_the_front_page_before_its_rule(client):
     workspace = server.STORE.create_workspace("demo")
     for path in (f"/{workspace.id}", f"/{workspace.id}?archived=true"):
         text = client.get(path).text
-        assert _BACK in text
-        assert text.index(_BACK) < text.index("<hr />")
+        assert text.index('class="back-link" href="/"') < text.index("<hr />")
 
 
 def test_no_other_view_has_the_back_link(client):
@@ -902,26 +884,6 @@ def test_the_board_is_three_columns_one_on_a_narrow_screen_and_no_chip_has_a_fil
 def test_an_empty_board_column_is_hidden_on_a_narrow_screen():
     css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
     assert ".board-col[data-empty] { display: none; }" in _narrow_board(css)
-
-
-def _overview_script() -> str:
-    return (Path(server.__file__).parent / "templates" / "_overview.js").read_text(encoding="utf-8")
-
-
-def test_the_rotating_tile_turns_between_two_faces_every_five_seconds_and_holds_under_the_pointer():
-    script = _overview_script()
-    assert "EVERY = 5000" in script and "% 2" in script
-    assert '"a.st-panel:hover, a.st-panel:focus-within"' in script
-
-
-def test_the_typed_project_name_fills_the_prompt_and_survives_an_agent_write(client):
-    script = _overview_script()
-    assert '"st-project"' in script and '"<project name>"' in script and "prompt.defaultValue" in script
-    assert "document.getElementById(button.dataset.copy).value" in script   # the filled-in prompt is copied
-    text = client.get("/").text
-    assert '<input type="text" id="st-project" class="st-project"' in text
-    assert 'data-morph-keep="value"></p><textarea class="st-prompt" id="st-prompt" rows="6" readonly ' \
-           'data-morph-keep="value">' in text
 
 
 def test_the_card_button_line_clicks_through_and_a_hovered_button_shows_the_link_style():

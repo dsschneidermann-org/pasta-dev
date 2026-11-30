@@ -424,11 +424,13 @@ body[data-rot="1"] .st-dots i:nth-child(2) { background: var(--text-muted); }
     background: var(--background); }
 .st-howto h2 { margin: 0 0 0.3rem; font-size: 1.1rem; }
 .st-howto p { margin: 0.2rem 0 0.8rem; color: var(--text-muted); }
-.st-project { display: inline-block; width: 16rem; max-width: 100%; margin: 0.3rem 0 0; }
+/* The label, the name box and Copy prompt on one line, sitting on the text's baseline. */
+.st-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.6rem; }
+.st-project { flex: 0 1 16rem; min-width: 10rem; margin: 0; padding: 0.3rem 0.6rem; font: inherit; }
 .st-prompt { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin: 0; padding: 0.9rem 1rem;
     border-radius: 8px; background: var(--background-body); border: 1px solid var(--border); color: var(--text-main);
     font: 0.85rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.st-copy { margin-top: 0.6rem; }
+.st-copy { margin: 0; padding: 0.3rem 0.9rem; font: inherit; }
 @media (max-width: 1000px) {
     .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
