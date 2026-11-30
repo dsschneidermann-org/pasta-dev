@@ -339,6 +339,30 @@ class Store:
             result.append({"id": data["id"], "name": data["name"], "status": data.get("status", "active")})
         return result
 
+    def workspace_ids(self) -> list[str]:
+        """The id of every workspace file in the data dir, in file-name order, without reading any."""
+        return [self._id_for_path(path) for path in sorted(self.root.glob("*.json"))]
+
+    def disk_usage(self, workspace_id: str) -> DiskUsage:
+        """The sizes of the workspace file and its two logs, and the file's last change. A missing log
+        is empty; a missing workspace file raises FileNotFoundError."""
+        stat = self._path_for(workspace_id).stat()
+
+        def size(path: Path) -> int:
+            try:
+                return path.stat().st_size
+            except FileNotFoundError:
+                return 0
+
+        return DiskUsage(stat.st_size, stat.st_mtime_ns, size(self.events_path(workspace_id)),
+                         size(self.activity_path(workspace_id)))
+
+    def count_events(self, workspace_id: str) -> int:
+        """The lines in the lifecycle event log, 0 without one. It is only ever appended, so a line
+        still being written is simply not counted yet."""
+        path = self.events_path(workspace_id)
+        return path.read_bytes().count(b"\n") if path.exists() else 0
+
     def create_workspace(self, name: str) -> Workspace:
         if not name or not name.strip():
             raise ValidationError("Workspace name must be a non-empty string.")
