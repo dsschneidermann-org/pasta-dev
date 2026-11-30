@@ -1,8 +1,8 @@
 """The web UI's front page: a totals strip, a panel per workspace, and how to create one's own. Pure: the
 workspaces' figures and the current time in, an HTML string out, every leaf HTML-escaped.
 
-Every class is st-*, its own visual language; nothing of the rows or board views is reused. The fourth
-tile of each panel and of the totals holds three faces in one cell, and the page's script turns them.
+Every class is st-*, its own visual language; nothing of the rows or board views is reused. The last
+tile of each panel holds its faces in one cell, and the page's script turns them.
 """
 
 from __future__ import annotations
