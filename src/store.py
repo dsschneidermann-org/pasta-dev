@@ -119,6 +119,15 @@ def workspace_guidance_overview(declared: dict[str, WorkspaceGuidanceSpec],
     }
 
 
+@dataclass(frozen=True)
+class DiskUsage:
+    """The sizes of a workspace's file and its two logs on disk, and the file's last change."""
+    workspace_bytes: int
+    workspace_mtime_ns: int
+    events_bytes: int
+    activity_bytes: int
+
+
 @dataclass
 class CreatePageResult:
     page: Page
