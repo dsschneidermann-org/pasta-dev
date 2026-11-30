@@ -26,7 +26,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +38,7 @@ from .archive_state import archive_state
 from .errors import ConflictError, PastaError, IllegalCommandError, NotFoundError, ValidationError
 from .event_log import LOG_SUFFIX, Event, PageMark, lifecycle_events, page_marks, parse_jsonl, to_jsonl
 from .ids import IdFactory, RevisionFactory, default_id_factory, default_revision_factory, new_id
-from .model import JSONValue, Page, Workspace
+from .model import Deleted, JSONValue, Page, Workspace
 from .pagetypes.core.specs import BLOCK_ARRAY, LIST, RefCheck, WorkspaceGuidanceSpec, status_guidance
 from .pagetypes.core.commands import (
     AddElementCommand,
@@ -56,8 +56,10 @@ from .pagetypes._registry import (
     registered_pagetypes,
     workspace_guidance_fields,
 )
+from .render_listing import board_counts
 from .rwlock import ReadWriteLock
-from .serialize import workspace_from_dict, workspace_to_dict
+from .serialize import page_file_bytes, workspace_from_dict, workspace_to_dict
+from .status_category import ENDED
 
 # The search prefix that switches a query from text matching to page-id resolution.
 ID_QUERY_PREFIX = "id:"
@@ -1213,6 +1215,38 @@ def archive_tree(workspace: Workspace) -> dict[str, Any]:
         nodes.append({"id": "disconnected", "title": "Disconnected pages", "type": "toc",
                       "status": "active", "disconnected": True, "children": disconnected})
     return {"workspaceId": workspace.id, "name": workspace.name, "nodes": nodes}
+
+
+def ended_items(workspace: Workspace) -> int:
+    """The Ended items the board view counts in the live listing and in the archive listing."""
+    return board_counts(tree(workspace))[ENDED] + board_counts(archive_tree(workspace))[ENDED]
+
+
+def delete_pages(workspace: Workspace, removed: Collection[str], newline: str) -> Deleted:
+    """Delete `removed` from `workspace` in place and return what went: the pages that were there, the
+    bytes they took in the workspace file, and the Ended items the board's count lost with them."""
+    present = [page_id for page_id in dict.fromkeys(removed) if page_id in workspace.pages]
+    if not present:
+        return Deleted()
+    size = sum(page_file_bytes(workspace.pages[page_id], newline) for page_id in present)
+    ended_before = ended_items(workspace)
+    cleanup.delete_subtree(workspace, present)
+    return Deleted(len(present), size, ended_before - ended_items(workspace))
+
+
+def history_deleted(snapshots: Iterable[Workspace], newline: str) -> Deleted:
+    """What cleanup deleted across `snapshots` in time order: each pre-prune backup, then the live
+    workspace. Cleanup is the only thing that deletes pages and it backs up first, so the pages one
+    snapshot holds and the next lacks are what it deleted, in the state it deleted them. Keeps two
+    snapshots at a time and changes every one but the last."""
+    total = Deleted()
+    previous: Workspace | None = None
+    for snapshot in snapshots:
+        if previous is not None:
+            gone = [page_id for page_id in previous.pages if page_id not in snapshot.pages]
+            total = total.plus(delete_pages(previous, gone, newline))
+        previous = snapshot
+    return total
 
 
 def in_archive(workspace: Workspace, page_id: str) -> bool:
