@@ -783,19 +783,6 @@ def test_apply_archive_state_stamps_the_archive_time_only_when_the_flag_flips_on
     assert page.archived is False and page.archived_at is None
 
 
-def test_archive_roots_are_archived_pages_with_no_archived_ancestor_in_stored_order():
-    workspace = _hand_built(("toc:f", "toc", None, False),
-                            ("simple-change:a", "simple-change", "toc:f", True),
-                            ("simple-change:a1", "simple-change", "simple-change:a", True),
-                            ("spike:s", "spike", "toc:f", False),
-                            ("simple-change:b", "simple-change", "spike:s", True),
-                            ("simple-change:c", "simple-change", None, True))
-    workspace.pages["toc:f"].child_ids.append("simple-change:missing")          # dangling: skipped
-    workspace.pages["spike:s"].child_ids.append("toc:f")                        # a corrupt cycle ends
-    assert [page.id for page in store.archive_roots(workspace)] == [
-        "simple-change:a", "simple-change:b", "simple-change:c"]
-
-
 def test_whole_archive_targets_keep_only_unkept_unscheduled_unpinned_roots(production_mode):
     workspace = _hand_built(("toc:f", "toc", None, False),
                             ("simple-change:a", "simple-change", "toc:f", True),
@@ -862,6 +849,49 @@ def test_archive_tree_marks_a_pinned_root_and_survives_dangling_ids_and_cycles(p
     assert nodes[0]["archive"]["pinned"] is True and nodes[1]["archive"]["kept"] is True
     assert nodes[1]["children"] == []
     assert store.archive_tree(_hand_built())["nodes"] == []
+
+
+def test_archive_tree_lists_disconnected_roots_last_in_their_own_section(production_mode):
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:a", "simple-change", "toc:f", True),
+                            ("simple-change:loose", "simple-change", "toc:f", False),
+                            ("simple-change:loose-kid", "simple-change", "simple-change:loose", True))
+    workspace.pages["toc:f"].child_ids.remove("simple-change:loose")      # parent_id remains; nothing lists it
+    workspace.pages["simple-change:loose"].kept = True
+    nodes = store.archive_tree(workspace)["nodes"]
+    assert [node["id"] for node in nodes] == ["toc:f", "disconnected"]
+    section = nodes[-1]
+    assert {key: section[key] for key in ("title", "type", "status", "disconnected")} == {
+        "title": "Disconnected pages", "type": "toc", "status": "active", "disconnected": True}
+    assert "archive" not in section
+    [root] = section["children"]
+    assert root["id"] == "simple-change:loose"
+    assert root["archive"]["kept"] is True and root["archive"]["pinned"] is False
+    assert [child["id"] for child in root["children"]] == ["simple-change:loose-kid"]
+    assert "archive" not in root["children"][0]                         # beneath a root: no controls
+
+
+def test_a_disconnected_pinned_type_page_is_an_unpinned_candidate(production_mode):
+    workspace = _hand_built(("feature-brief:f", "feature-brief", None, False),
+                            ("implementation-plan:p", "implementation-plan", "feature-brief:f", False),
+                            ("simple-change:kept", "simple-change", None, False))
+    workspace.pages["feature-brief:f"].child_ids.remove("implementation-plan:p")
+    workspace.root_page_ids.remove("simple-change:kept")
+    workspace.pages["simple-change:kept"].kept = True
+    [section] = store.archive_tree(workspace)["nodes"]
+    assert [root["archive"]["pinned"] for root in section["children"]] == [False, False]
+    assert store.whole_archive_targets(
+        workspace, ["implementation-plan:p", "simple-change:kept", "feature-brief:f"]) == ["implementation-plan:p"]
+
+
+def test_tree_leaves_out_disconnected_pages_and_skips_a_dangling_child_id():
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:live", "simple-change", "toc:f", False),
+                            ("simple-change:loose", "simple-change", "toc:f", False))
+    workspace.pages["toc:f"].child_ids.remove("simple-change:loose")
+    workspace.pages["toc:f"].child_ids.append("simple-change:missing")
+    [toc] = store.tree(workspace)["nodes"]
+    assert [child["id"] for child in toc["children"]] == ["simple-change:live"]
 
 
 def test_in_archive_holds_for_an_archived_page_its_subtree_and_a_page_filed_nowhere():

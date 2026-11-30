@@ -1096,36 +1096,18 @@ def apply_archive_state(page: Page, at: str, *, archived: bool | None = None,
         page.kept = kept
 
 
-def archive_roots(workspace: Workspace) -> list[Page]:
-    """Every archive root - an archived page with no archived ancestor - in depth-first stored order
-    from root_page_ids through child_ids. A dangling id is skipped and each page is visited once,
-    so a corrupt cycle ends the walk; the walk does not go below a root."""
-    roots: list[Page] = []
-    seen: set[str] = set()
-
-    def walk(ids: list[str]) -> None:
-        for page_id in ids:
-            page = workspace.pages.get(page_id)
-            if page is None or page_id in seen:
-                continue
-            seen.add(page_id)
-            if page.archived:
-                roots.append(page)
-            else:
-                walk(page.child_ids)
-
-    walk(workspace.root_page_ids)
-    return roots
-
-
 def whole_archive_targets(workspace: Workspace, ids: Iterable[str]) -> list[str]:
-    """Of `ids`, in first-seen order and without repeats, the ones Set whole archive to delete may
-    set: an archive root that is not kept, not already set to delete and not a pinned auto-child.
-    A live page, a page beneath a root and an unknown id are dropped, so a stale request never
-    reaches a page nobody saw listed."""
-    candidates = {page.id for page in archive_roots(workspace)
-                  if not page.kept and not page.delete_scheduled
+    """Of `ids`, in first-seen order and without repeats, the roots Set whole archive to delete may
+    set: an archive root that is not kept, not already set to delete and not a pinned auto-child, or
+    a disconnected root that is not kept and not already set (it has no parent to be pinned to). A
+    live page, a page beneath a root and an unknown id are dropped, so a stale request never reaches
+    a page nobody saw listed."""
+    state = archive_state(workspace)
+    candidates = {page_id for page_id in state.archive_roots
+                  if not (page := workspace.pages[page_id]).kept and not page.delete_scheduled
                   and not Store._is_pinned_child(workspace, page)}
+    candidates |= {page_id for page_id in state.disconnected_roots
+                   if not workspace.pages[page_id].kept and not workspace.pages[page_id].delete_scheduled}
     return [page_id for page_id in dict.fromkeys(ids) if page_id in candidates]
 
 
@@ -1139,14 +1121,15 @@ def get_page(workspace: Workspace, page_id: str) -> Page:
 def tree(workspace: Workspace) -> dict[str, Any]:
     """An ordered outline of the live page tree - structure/metadata only, no body content.
 
-    Archived pages and their subtrees are always left out, and the rest keep their stored order. The
-    web UI's archive listing is archive_tree.
+    Only live pages are listed - archived pages, their subtrees and pages filed nowhere are always
+    left out - and the rest keep their stored order. The web UI's archive listing is archive_tree.
     """
+    live = archive_state(workspace).live
 
     def node(page_id: str) -> dict[str, Any] | None:
-        page = workspace.pages[page_id]
-        if page.archived:
+        if page_id not in live:
             return None
+        page = workspace.pages[page_id]
         return {
             "id": page.id,
             "title": page.title,
@@ -1163,15 +1146,17 @@ def tree(workspace: Workspace) -> dict[str, Any]:
 
 
 def archive_tree(workspace: Workspace) -> dict[str, Any]:
-    """The archive as a listing for the web UI: the archived subtrees only, each filed under its tocs.
+    """The archive as a listing for the web UI: every root of archive_state with the pages beneath it.
 
-    An archived page is an archive root, listed with its whole subtree beneath it (each page as a
-    plain node, whatever its own flag) and an "archive" object saying when it was archived and what
-    is set for it. A live toc is kept as context and dropped when nothing under it is archived. A
-    live page that is no toc is never listed: what its children produce takes its place, so an
-    archived page under a live brief sits under the nearest toc, or at the top level. Each page is
-    visited once and a dangling id is skipped. Same top-level shape as tree().
+    An archive root is listed with the pages beneath it (each a plain node, whatever its own flag)
+    and an "archive" object saying when it was archived and what is set for it. A live toc is kept
+    as context and dropped when nothing under it is archived. A live page that is no toc is never
+    listed: what its children produce takes its place, so an archived page under a live brief sits
+    under the nearest toc, or at the top level. The disconnected roots follow last, under a
+    "Disconnected pages" node that is no page. Each page is visited once and a dangling id is
+    skipped. Same top-level shape as tree().
     """
+    state = archive_state(workspace)
     seen: set[str] = set()
 
     def pages(ids: list[str]) -> list[Page]:
@@ -1187,18 +1172,21 @@ def archive_tree(workspace: Workspace) -> dict[str, Any]:
         return {"id": page.id, "title": page.title, "type": page.type, "status": page.status,
                 "children": children}
 
-    def whole(page: Page) -> dict[str, Any]:
-        return plain(page, [whole(child) for child in pages(page.child_ids)])
+    def whole(page: Page, root_id: str) -> dict[str, Any]:
+        beneath = [child_id for child_id in page.child_ids if state.root_of.get(child_id) == root_id]
+        return plain(page, [whole(child, root_id) for child in pages(beneath)])
+
+    def root_node(page: Page, pinned: bool) -> dict[str, Any]:
+        node = whole(page, page.id)
+        node["archive"] = {"archivedAt": page.archived_at, "deleteScheduled": page.delete_scheduled,
+                           "expiresAt": page.expires_at, "kept": page.kept, "pinned": pinned}
+        return node
 
     def walk(ids: list[str]) -> list[dict[str, Any]]:
         nodes: list[dict[str, Any]] = []
         for page in pages(ids):
-            if page.archived:
-                root = whole(page)
-                root["archive"] = {"archivedAt": page.archived_at, "deleteScheduled": page.delete_scheduled,
-                                   "expiresAt": page.expires_at, "kept": page.kept,
-                                   "pinned": Store._is_pinned_child(workspace, page)}
-                nodes.append(root)
+            if state.is_root(page.id):
+                nodes.append(root_node(page, Store._is_pinned_child(workspace, page)))
             elif page.type == "toc":
                 children = walk(page.child_ids)
                 if children:
@@ -1207,7 +1195,14 @@ def archive_tree(workspace: Workspace) -> dict[str, Any]:
                 nodes.extend(walk(page.child_ids))
         return nodes
 
-    return {"workspaceId": workspace.id, "name": workspace.name, "nodes": walk(workspace.root_page_ids)}
+    nodes = walk(workspace.root_page_ids)
+    seen.update(state.disconnected_roots)
+    # A disconnected root has no parent in the tree, so it is never pinned to one.
+    disconnected = [root_node(workspace.pages[root_id], False) for root_id in state.disconnected_roots]
+    if disconnected:
+        nodes.append({"id": "disconnected", "title": "Disconnected pages", "type": "toc",
+                      "status": "active", "disconnected": True, "children": disconnected})
+    return {"workspaceId": workspace.id, "name": workspace.name, "nodes": nodes}
 
 
 def in_archive(workspace: Workspace, page_id: str) -> bool:
