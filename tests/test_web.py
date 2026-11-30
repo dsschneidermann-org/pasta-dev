@@ -272,7 +272,7 @@ def test_keep_on_a_live_page_answers_the_error_page(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
     response = client.post(f"/{workspace.id}/page/{page.id}/keep", follow_redirects=False)
-    assert response.status_code == 500 and "is not archived" in response.text
+    assert response.status_code == 500 and "is not an archive root" in response.text
 
 
 def test_the_whole_archive_delete_route_sets_the_named_unkept_roots_and_returns_to_the_archive(client):
@@ -332,7 +332,7 @@ def test_a_failed_script_post_answers_the_error_page_not_204(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
     response = client.post(f"/{workspace.id}/page/{page.id}/keep", headers=_SCRIPT_POST, follow_redirects=False)
-    assert response.status_code == 500 and "is not archived" in response.text
+    assert response.status_code == 500 and "is not an archive root" in response.text
 
 
 def test_the_archive_view_lists_only_archived_pages_under_the_banner(client):

@@ -554,13 +554,15 @@ class Store:
     def _set_page_archive_state(
         self, workspace_id: str, page_id: str, *,
         archived: bool | None = None, delete_scheduled: bool | None = None, kept: bool | None = None,
-        require_archived: bool = False,
+        require_root: bool = False, clear_descendants: bool = False, refile_disconnected: bool = False,
     ) -> Page:
         """Set any archive flag on a page, leaving a flag passed as None as it was.
 
         Every archive flag moves through here so the pinned-child rules are applied once and the
-        flags can never disagree on a pinned child. `require_archived` refuses a page that is not
-        archived: Keep belongs to the archive.
+        flags can never disagree on a pinned child. `require_root` refuses a page that is not an
+        archive or disconnected root: Keep belongs to the roots the archive lists. `clear_descendants`
+        calls off every deletion beneath the page, and `refile_disconnected` files a disconnected
+        root at the top level.
         """
         with self._transaction_lock_for(workspace_id):
             workspace = self.load_workspace(workspace_id)
@@ -568,15 +570,23 @@ class Store:
             page = workspace.get_page(page_id)
             if page is None:
                 raise NotFoundError(f"Page '{page_id}' not found in workspace '{workspace_id}'.")
-            if self._is_pinned_child(workspace, page):
+            state = archive_state(workspace)
+            # A disconnected root has no parent in the tree, so it is never pinned to one.
+            disconnected = state.is_disconnected_root(page_id)
+            if not disconnected and self._is_pinned_child(workspace, page):
                 raise IllegalCommandError(
                     f"Page '{page_id}' is a pinned auto-created child; archive/unarchive its parent instead."
                 )
-            if require_archived and not page.archived:
+            if require_root and not state.is_root(page_id):
                 raise IllegalCommandError(
-                    f"Page '{page_id}' is not archived; only an archived page can be kept or un-kept.")
+                    f"Page '{page_id}' is not an archive root; only a page listed with Keep in the Archive "
+                    f"view can be kept or un-kept.")
+            if clear_descendants:
+                clear_descendant_deletions(workspace, page_id)
             self._apply_with_pinned_children(workspace, page, _now(), archived=archived,
                                              delete_scheduled=delete_scheduled, kept=kept)
+            if refile_disconnected and disconnected:
+                refile_at_top_level(workspace, page_id)
             self._touch_and_save(workspace, before)
             return page
 
@@ -595,17 +605,19 @@ class Store:
                 apply_archive_state(child, at, archived=archived, delete_scheduled=delete_scheduled, kept=kept)
 
     def archive_page(self, workspace_id: str, page_id: str) -> Page:
-        return self._set_page_archive_state(workspace_id, page_id, archived=True)
+        return self._set_page_archive_state(workspace_id, page_id, archived=True, clear_descendants=True)
 
     def unarchive_page(self, workspace_id: str, page_id: str) -> Page:
         # Unarchiving is the rescue path (Restore), so it also calls off a scheduled deletion and
-        # drops Keep: a page archived again later starts unkept.
+        # drops Keep: a page archived again later starts unkept. An orphan has nowhere else to go,
+        # so it returns at the top level.
         return self._set_page_archive_state(workspace_id, page_id, archived=False, delete_scheduled=False,
-                                            kept=False)
+                                            kept=False, clear_descendants=True, refile_disconnected=True)
 
     def schedule_page_deletion(self, workspace_id: str, page_id: str) -> Page:
         # Scheduling implies archiving, so a page queued for deletion is never left in a live view.
-        return self._set_page_archive_state(workspace_id, page_id, archived=True, delete_scheduled=True)
+        return self._set_page_archive_state(workspace_id, page_id, archived=True, delete_scheduled=True,
+                                            clear_descendants=True)
 
     def unschedule_page_deletion(self, workspace_id: str, page_id: str) -> Page:
         # The page stays archived; only the deletion is called off.
@@ -614,10 +626,10 @@ class Store:
     def keep_page(self, workspace_id: str, page_id: str) -> Page:
         # Keep in archive, and call off a scheduled deletion in the same write.
         return self._set_page_archive_state(workspace_id, page_id, kept=True, delete_scheduled=False,
-                                            require_archived=True)
+                                            require_root=True, clear_descendants=True)
 
     def unkeep_page(self, workspace_id: str, page_id: str) -> Page:
-        return self._set_page_archive_state(workspace_id, page_id, kept=False, require_archived=True)
+        return self._set_page_archive_state(workspace_id, page_id, kept=False, require_root=True)
 
     def schedule_archive_deletion(self, workspace_id: str, ids: list[str]) -> list[str]:
         """Set the named archive roots to delete in one commit and return the ids set.

@@ -1839,7 +1839,7 @@ def test_keep_refuses_a_live_page_a_pinned_child_and_an_unknown_page(STORE):
     workspace = STORE.create_workspace("demo")
     result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     for keep in (STORE.keep_page, STORE.unkeep_page):
-        with pytest.raises(IllegalCommandError, match="is not archived; only an archived page can be kept or un-kept"):
+        with pytest.raises(IllegalCommandError, match="is not an archive root"):
             keep(workspace.id, result.page.id)
     STORE.archive_page(workspace.id, result.page.id)
     with pytest.raises(IllegalCommandError, match="pinned auto-created child"):
@@ -1847,6 +1847,70 @@ def test_keep_refuses_a_live_page_a_pinned_child_and_an_unknown_page(STORE):
     with pytest.raises(NotFoundError):
         STORE.keep_page(workspace.id, "test-fields:missing")
     assert STORE.load_workspace(workspace.id).pages[result.page.id].kept is False
+
+
+def test_restore_files_a_disconnected_page_at_the_top_level_with_its_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    toc = STORE.create_page(workspace.id, "test-fields", "Toc").page
+    lost = STORE.create_page(workspace.id, "test-fields", "Lost", parent_id=toc.id).page
+    kid = STORE.create_page(workspace.id, "test-fields", "Kid", parent_id=lost.id).page
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[toc.id].child_ids.remove(lost.id)                 # parent_id still names the toc
+    STORE._touch_and_save(loaded)
+    STORE.keep_page(workspace.id, lost.id)                          # a disconnected root can be kept
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[kid.id].delete_scheduled = True                    # set after Keep, so only Restore clears it
+    STORE._touch_and_save(loaded)
+    STORE.unarchive_page(workspace.id, lost.id)
+    restored = STORE.load_workspace(workspace.id)
+    assert restored.root_page_ids == [toc.id, lost.id] and restored.pages[lost.id].parent_id is None
+    assert restored.pages[lost.id].child_ids == [kid.id] and restored.pages[lost.id].kept is False
+    assert restored.pages[kid.id].delete_scheduled is False
+    assert not store.in_archive(restored, kid.id)
+
+
+def test_restore_leaves_an_archived_page_under_a_live_parent_in_place(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, child.id)
+    STORE.unarchive_page(workspace.id, child.id)
+    loaded = STORE.load_workspace(workspace.id)
+    assert loaded.root_page_ids == [parent.id] and loaded.pages[parent.id].child_ids == [child.id]
+
+
+@pytest.mark.parametrize("action", ["archive_page", "schedule_page_deletion", "keep_page", "unarchive_page"])
+def test_every_archive_action_calls_off_the_deletions_beneath_the_page(STORE, action):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    grandchild = STORE.create_page(workspace.id, "test-fields", "Grandchild", parent_id=child.id).page
+    STORE.archive_page(workspace.id, parent.id)
+    loaded = STORE.load_workspace(workspace.id)
+    for page_id in (child.id, grandchild.id):
+        loaded.pages[page_id].delete_scheduled = True
+    STORE._touch_and_save(loaded)
+    getattr(STORE, action)(workspace.id, parent.id)
+    after = STORE.load_workspace(workspace.id)
+    assert not after.pages[child.id].delete_scheduled and not after.pages[grandchild.id].delete_scheduled
+
+
+def test_setting_a_feature_to_delete_still_sets_its_pinned_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    feature = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    STORE.schedule_page_deletion(workspace.id, feature.page.id)
+    loaded = STORE.load_workspace(workspace.id)
+    assert loaded.pages[feature.children[0].id].delete_scheduled is True      # mirrors its parent
+
+
+def test_keep_refuses_an_archived_page_beneath_a_root(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, child.id)
+    STORE.archive_page(workspace.id, parent.id)
+    with pytest.raises(IllegalCommandError, match="is not an archive root"):
+        STORE.keep_page(workspace.id, child.id)
 
 
 def test_schedule_archive_deletion_sets_only_unkept_archive_roots_and_their_pinned_children(STORE):
