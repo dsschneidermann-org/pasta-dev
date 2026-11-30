@@ -66,6 +66,15 @@ def test_every_page_is_live_or_under_exactly_one_root():
     assert state.live.isdisjoint(state.root_of) and set(ws.pages) == state.live | set(state.root_of)
 
 
+def test_subtree_is_built_once_and_is_empty_for_a_page_that_is_no_root():
+    ws = _ws(_p("root", ["arch"]), _p("arch", ["kid"], archived=True), _p("kid"),
+             _p("lost", ["lost-kid"]), _p("lost-kid"), roots=["root"])
+    state = archive_state(ws)
+    assert state.members == {"arch": {"arch", "kid"}, "lost": {"lost", "lost-kid"}}
+    assert state.subtree("arch") is state.subtree("arch")         # a lookup, not a rebuild
+    assert state.subtree("kid") == state.subtree("root") == state.subtree("gone") == frozenset()
+
+
 def test_an_empty_workspace_has_nothing_anywhere():
     state = archive_state(_ws(roots=[]))
     assert state.live == frozenset() and state.root_of == {} and state.archive_roots == state.disconnected_roots == ()

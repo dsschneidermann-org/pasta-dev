@@ -18,6 +18,7 @@ class ArchiveState:
     archive_roots: tuple[str, ...]       # archived pages a live path reaches, depth-first in stored order
     disconnected_roots: tuple[str, ...]  # heads of the subtrees nothing reaches, in stored order
     root_of: dict[str, str]              # every page that is not live -> its root; a root maps to itself
+    members: dict[str, frozenset[str]]   # every root -> the root and every page beneath it
 
     def is_live(self, page_id: str) -> bool:
         return page_id in self.live
@@ -29,8 +30,8 @@ class ArchiveState:
         return page_id in self.disconnected_roots
 
     def subtree(self, root_id: str) -> frozenset[str]:
-        """The root and every page listed beneath it."""
-        return frozenset(page_id for page_id, root in self.root_of.items() if root == root_id)
+        """The root and every page listed beneath it; empty for a page that is no root."""
+        return self.members.get(root_id, frozenset())
 
 
 def archive_state(workspace: Workspace) -> ArchiveState:
@@ -76,4 +77,9 @@ def archive_state(workspace: Workspace) -> ArchiveState:
             disconnected.append(page_id)
             root_of[page_id] = page_id
             claim(page_id)
-    return ArchiveState(frozenset(live), tuple(archive_roots), tuple(disconnected), root_of)
+
+    members: dict[str, set[str]] = {}
+    for page_id, root in root_of.items():
+        members.setdefault(root, set()).add(page_id)
+    return ArchiveState(frozenset(live), tuple(archive_roots), tuple(disconnected), root_of,
+                        {root: frozenset(page_ids) for root, page_ids in members.items()})
