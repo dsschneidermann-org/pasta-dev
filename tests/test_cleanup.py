@@ -67,44 +67,16 @@ def test_the_tick_counts_as_just_passed_for_one_sleep():
     assert elapsed_since_tick(datetime(2026, 8, 13, 9, 5, 30, tzinfo=timezone.utc)) == 30
 
 
-def test_reachability_sorts_the_three_buckets():
-    ws = _ws(_p("root", ["live", "arch"]), _p("live"),
-             _p("arch", ["shadowed"], archived=True), _p("shadowed"),
-             _p("lost"), roots=["root"])
-    reach = cleanup.reachability(ws)
-    assert reach.findable == {"root", "live"}
-    assert reach.hidden == {"arch", "shadowed"}   # the archived page and its shadowed child
-    assert reach.unfiled == {"lost"}
-
-
-def test_reachability_ignores_parent_id_entirely():
-    # A stale parent_id pointing at an archived page must not hide a properly filed page.
-    good = _p("good")
-    good.parent_id = "arch"
-    ws = _ws(_p("root", ["good", "arch"]), good, _p("arch", archived=True), roots=["root"])
-    assert "good" in cleanup.reachability(ws).findable
-
-
-def test_reachability_terminates_on_a_child_id_cycle():
-    ws = _ws(_p("a", ["b"]), _p("b", ["a"]), roots=["a"])
-    assert cleanup.reachability(ws).findable == {"a", "b"}   # returns; does not hang
-
-
-def test_reachability_tolerates_a_dangling_child_id():
-    ws = _ws(_p("root", ["gone"]), roots=["root"])
-    assert cleanup.reachability(ws).findable == {"root"}
-
-
 NOW = datetime(2026, 8, 13, 9, 5, tzinfo=timezone.utc)
 SOON = "2026-08-18T12:00:00+00:00"      # what expiry_for(NOW) returns
 PAST = "2026-08-01T12:00:00+00:00"      # already elapsed
 
 
-def test_classify_stamps_scheduled_and_unfiled_only():
+def test_classify_stamps_only_roots_set_to_delete():
     ws = _ws(_p("root", ["live", "arch"]), _p("live"),
              _p("arch", archived=True, delete_scheduled=True),
-             _p("lost"), roots=["root"])
-    assert cleanup.classify(ws, NOW).stamp == {"arch": SOON, "lost": SOON}
+             _p("lost"), _p("lost-set", delete_scheduled=True), roots=["root"])
+    assert cleanup.classify(ws, NOW).stamp == {"arch": SOON, "lost-set": SOON}   # an unscheduled orphan is left alone
 
 
 def test_classify_never_restamps_an_existing_expiry():
@@ -118,22 +90,36 @@ def test_classify_clears_a_stamp_when_the_page_is_findable_again():
     assert cleanup.classify(ws, NOW).clear == ["back"]
 
 
-def test_classify_prunes_only_maximal_subtree_roots():
-    # Parent and child both expired: only the parent is named.
+def test_classify_clears_and_never_prunes_a_delete_flag_beneath_a_root():
+    ws = _ws(_p("root", ["arch"]), _p("arch", ["kid"], archived=True),
+             _p("kid", archived=True, delete_scheduled=True, expires_at=PAST), roots=["root"])
+    sweep = cleanup.classify(ws, NOW)
+    assert sweep.stamp == {} and sweep.clear == ["kid"] and sweep.prune == {}
+
+
+def test_classify_prunes_a_root_with_every_page_beneath_it_in_one_entry():
     ws = _ws(_p("root", ["arch"]),
              _p("arch", ["kid"], archived=True, delete_scheduled=True, expires_at=PAST),
-             _p("kid", expires_at=PAST), roots=["root"])
-    assert cleanup.classify(ws, NOW).prune == ["arch"]
+             _p("kid", ["nested"]), _p("nested", archived=True, delete_scheduled=True, expires_at=PAST),
+             roots=["root"])
+    assert cleanup.classify(ws, NOW).prune == {"arch": ["arch", "kid", "nested"]}
 
 
-def test_classify_prunes_an_expired_unfiled_orphan():
-    ws = _ws(_p("root"), _p("lost", expires_at=PAST), roots=["root"])
-    assert cleanup.classify(ws, NOW).prune == ["lost"]
+def test_classify_never_prunes_a_live_page_a_condemned_root_also_lists():
+    ws = _ws(_p("root", ["shared", "arch"]), _p("shared"),
+             _p("arch", ["shared"], archived=True, delete_scheduled=True, expires_at=PAST), roots=["root"])
+    assert cleanup.classify(ws, NOW).prune == {"arch": ["arch"]}
 
 
-def test_classify_does_not_prune_an_unfiled_orphan_before_its_expiry():
-    ws = _ws(_p("root"), _p("lost", expires_at=SOON), roots=["root"])
-    assert cleanup.classify(ws, NOW).prune == []
+def test_classify_prunes_an_orphan_only_once_it_is_set_to_delete_and_expired():
+    unset = _ws(_p("root"), _p("lost", expires_at=PAST), roots=["root"])
+    sweep = cleanup.classify(unset, NOW)
+    assert sweep.prune == {} and sweep.clear == ["lost"]          # a stamp from the old rule is dropped
+    early = _ws(_p("root"), _p("lost", delete_scheduled=True, expires_at=SOON), roots=["root"])
+    assert cleanup.classify(early, NOW).prune == {}
+    due = _ws(_p("root"), _p("lost", ["lost-kid"], delete_scheduled=True, expires_at=PAST), _p("lost-kid"),
+              roots=["root"])
+    assert cleanup.classify(due, NOW).prune == {"lost": ["lost", "lost-kid"]}
 
 
 def test_classify_does_not_stamp_an_archived_page_nobody_scheduled():
@@ -146,7 +132,7 @@ def test_classify_clears_the_stamp_of_an_archived_page_nobody_scheduled():
     ws = _ws(_p("root", ["arch"]), _p("arch", archived=True, expires_at=PAST), roots=["root"])
     sweep = cleanup.classify(ws, NOW)
     assert sweep.clear == ["arch"]
-    assert sweep.prune == []
+    assert sweep.prune == {}
 
 
 def test_classify_does_not_stamp_a_hidden_descendant_of_a_scheduled_page():
@@ -162,39 +148,19 @@ def test_classify_ignores_a_scheduled_page_that_is_still_findable():
     sweep = cleanup.classify(ws, NOW)
     assert sweep.stamp == {}
     assert sweep.clear == ["odd"]
-    assert sweep.prune == []
+    assert sweep.prune == {}
 
 
-def test_classify_still_stamps_an_unfiled_orphan_nobody_scheduled():
-    ws = _ws(_p("root"), _p("lost"), roots=["root"])
-    assert cleanup.classify(ws, NOW).stamp == {"lost": SOON}
-
-
-def test_delete_subtree_removes_every_descendant():
-    ws = _ws(_p("root", ["arch"]), _p("arch", ["kid"], archived=True), _p("kid"), roots=["root"])
-    assert cleanup.delete_subtree(ws, "arch") == {"arch", "kid"}
-    assert set(ws.pages) == {"root"}
-
-
-def test_delete_subtree_unlinks_from_its_parent():
-    ws = _ws(_p("root", ["arch"]), _p("arch", archived=True), roots=["root"])
-    cleanup.delete_subtree(ws, "arch")
-    assert ws.pages["root"].child_ids == []
-
-
-def test_delete_subtree_unlinks_a_top_level_page_from_root_page_ids():
-    ws = _ws(_p("a", archived=True), _p("b"), roots=["a", "b"])
-    cleanup.delete_subtree(ws, "a")
-    assert ws.root_page_ids == ["b"]
-
-
-def test_delete_subtree_strips_inbound_links_from_survivors():
-    survivor = _p("live")
-    survivor.links = [{"to": "arch", "role": "relates-to"}, {"to": "live2", "role": "x"}]
-    ws = _ws(_p("root", ["live", "arch", "live2"]), survivor, _p("arch", archived=True),
-             _p("live2"), roots=["root"])
-    cleanup.delete_subtree(ws, "arch")
-    assert ws.pages["live"].links == [{"to": "live2", "role": "x"}]
+def test_delete_subtree_removes_the_pages_and_unlinks_them_everywhere():
+    ws = _ws(_p("root", ["arch", "keep"]), _p("arch", ["kid"], archived=True), _p("kid"), _p("keep"),
+             _p("top"), roots=["root", "top"])
+    ws.pages["keep"].links = [{"to": "kid", "role": "r"}, {"to": "top", "role": "r"}]
+    cleanup.delete_subtree(ws, ["arch", "kid"])
+    assert set(ws.pages) == {"root", "keep", "top"}
+    assert ws.pages["root"].child_ids == ["keep"]
+    assert ws.pages["keep"].links == [{"to": "top", "role": "r"}]
+    cleanup.delete_subtree(ws, ["top"])
+    assert ws.root_page_ids == ["root"]
 
 
 def test_run_once_sweeps_every_workspace(tmp_path):

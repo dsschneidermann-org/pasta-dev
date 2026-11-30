@@ -114,8 +114,13 @@ def _tree_html(tree: dict[str, Any], archive: bool, compact: bool) -> str:
     workspace_id = str(tree.get("workspaceId"))
 
     def link(node: dict[str, Any]) -> str:
-        href = _href(workspace_id, node)
         title = f'<span class="row-title">{_escape(node["title"])}</span>'
+        if node.get("disconnected"):
+            # The Disconnected pages section is no page, so its heading links nowhere.
+            blank = ('<span class="dot dot-blank" aria-hidden="true"></span>' if compact
+                     else '<span class="tag-status tag-blank" aria-hidden="true"></span>')
+            return f'<span class="row-link">{blank}{title}</span>'
+        href = _href(workspace_id, node)
         if compact:
             tooltip = _escape(f"{node['type']} · {node['status']}")
             dot = ('<span class="dot dot-blank" aria-hidden="true"></span>' if _is_toc(node) else
@@ -223,8 +228,9 @@ def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any
                           for category, members in ((category, members_by_category.get(category, []))
                                                     for category in CATEGORY_ORDER))
         body = f'<div class="board">{columns}</div>'
-    return (f'<section class="toc-board"><h2 class="toc-board-title">'
-            f'<a href="{_href(workspace_id, heading)}">{_escape(heading["title"])}</a>'
+    heading_title = (_escape(heading["title"]) if heading.get("disconnected")
+                     else f'<a href="{_href(workspace_id, heading)}">{_escape(heading["title"])}</a>')
+    return (f'<section class="toc-board"><h2 class="toc-board-title">{heading_title}'
             f'<span class="board-summary">{summary}</span></h2>{body}</section>')
 
 

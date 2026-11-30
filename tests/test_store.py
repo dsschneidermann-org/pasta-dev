@@ -713,6 +713,19 @@ def test_text_search_excludes_descendants_of_an_archived_page(STORE):
     assert [hit["pageId"] for hit in id_hits] == [child.id]
 
 
+def test_text_search_leaves_out_a_page_filed_nowhere_and_id_search_flags_it(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    loose = STORE.create_page(workspace.id, "test-fields", "Loose", parent_id=parent.id).page
+    _mutate(STORE, workspace.id, loose.id, [{"command": "setBody", "args": {"text": "zarquon marker"}}])
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[parent.id].child_ids.remove(loose.id)           # parent_id still names a live page
+    STORE._touch_and_save(loaded)
+    assert store.search(STORE.load_workspace(workspace.id), "zarquon")["hits"] == []
+    [hit] = store.search(STORE.load_workspace(workspace.id), f"id:{loose.id}")["hits"]
+    assert hit["pageId"] == loose.id and hit["archived"] is True
+
+
 def test_archive_hides_from_tree_and_blocks_mutation(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
@@ -783,17 +796,28 @@ def test_apply_archive_state_stamps_the_archive_time_only_when_the_flag_flips_on
     assert page.archived is False and page.archived_at is None
 
 
-def test_archive_roots_are_archived_pages_with_no_archived_ancestor_in_stored_order():
+def test_clear_descendant_deletions_reaches_every_descendant_but_not_the_page():
+    workspace = _hand_built(("simple-change:a", "simple-change", None, True),
+                            ("simple-change:b", "simple-change", "simple-change:a", True),
+                            ("simple-change:c", "simple-change", "simple-change:b", False))
+    for page in workspace.pages.values():
+        page.delete_scheduled = True
+    workspace.pages["simple-change:c"].child_ids += ["simple-change:a", "simple-change:gone"]   # cycle, dangling
+    store.clear_descendant_deletions(workspace, "simple-change:a")
+    assert {page_id: page.delete_scheduled for page_id, page in workspace.pages.items()} == {
+        "simple-change:a": True, "simple-change:b": False, "simple-change:c": False}
+
+
+def test_refile_at_top_level_moves_a_page_last_into_the_roots_with_its_children():
     workspace = _hand_built(("toc:f", "toc", None, False),
-                            ("simple-change:a", "simple-change", "toc:f", True),
-                            ("simple-change:a1", "simple-change", "simple-change:a", True),
-                            ("spike:s", "spike", "toc:f", False),
-                            ("simple-change:b", "simple-change", "spike:s", True),
-                            ("simple-change:c", "simple-change", None, True))
-    workspace.pages["toc:f"].child_ids.append("simple-change:missing")          # dangling: skipped
-    workspace.pages["spike:s"].child_ids.append("toc:f")                        # a corrupt cycle ends
-    assert [page.id for page in store.archive_roots(workspace)] == [
-        "simple-change:a", "simple-change:b", "simple-change:c"]
+                            ("simple-change:b", "simple-change", "toc:f", False),
+                            ("simple-change:c", "simple-change", "simple-change:b", False))
+    workspace.pages["simple-change:c"].child_ids.append("simple-change:b")            # a cycle lists it too
+    store.refile_at_top_level(workspace, "simple-change:b")
+    assert workspace.root_page_ids == ["toc:f", "simple-change:b"]
+    assert workspace.pages["toc:f"].child_ids == [] and workspace.pages["simple-change:c"].child_ids == []
+    assert workspace.pages["simple-change:b"].parent_id is None
+    assert workspace.pages["simple-change:b"].child_ids == ["simple-change:c"]
 
 
 def test_whole_archive_targets_keep_only_unkept_unscheduled_unpinned_roots(production_mode):
@@ -862,6 +886,49 @@ def test_archive_tree_marks_a_pinned_root_and_survives_dangling_ids_and_cycles(p
     assert nodes[0]["archive"]["pinned"] is True and nodes[1]["archive"]["kept"] is True
     assert nodes[1]["children"] == []
     assert store.archive_tree(_hand_built())["nodes"] == []
+
+
+def test_archive_tree_lists_disconnected_roots_last_in_their_own_section(production_mode):
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:a", "simple-change", "toc:f", True),
+                            ("simple-change:loose", "simple-change", "toc:f", False),
+                            ("simple-change:loose-kid", "simple-change", "simple-change:loose", True))
+    workspace.pages["toc:f"].child_ids.remove("simple-change:loose")      # parent_id remains; nothing lists it
+    workspace.pages["simple-change:loose"].kept = True
+    nodes = store.archive_tree(workspace)["nodes"]
+    assert [node["id"] for node in nodes] == ["toc:f", "disconnected"]
+    section = nodes[-1]
+    assert {key: section[key] for key in ("title", "type", "status", "disconnected")} == {
+        "title": "Disconnected pages", "type": "toc", "status": "active", "disconnected": True}
+    assert "archive" not in section
+    [root] = section["children"]
+    assert root["id"] == "simple-change:loose"
+    assert root["archive"]["kept"] is True and root["archive"]["pinned"] is False
+    assert [child["id"] for child in root["children"]] == ["simple-change:loose-kid"]
+    assert "archive" not in root["children"][0]                         # beneath a root: no controls
+
+
+def test_a_disconnected_pinned_type_page_is_an_unpinned_candidate(production_mode):
+    workspace = _hand_built(("feature-brief:f", "feature-brief", None, False),
+                            ("implementation-plan:p", "implementation-plan", "feature-brief:f", False),
+                            ("simple-change:kept", "simple-change", None, False))
+    workspace.pages["feature-brief:f"].child_ids.remove("implementation-plan:p")
+    workspace.root_page_ids.remove("simple-change:kept")
+    workspace.pages["simple-change:kept"].kept = True
+    [section] = store.archive_tree(workspace)["nodes"]
+    assert [root["archive"]["pinned"] for root in section["children"]] == [False, False]
+    assert store.whole_archive_targets(
+        workspace, ["implementation-plan:p", "simple-change:kept", "feature-brief:f"]) == ["implementation-plan:p"]
+
+
+def test_tree_leaves_out_disconnected_pages_and_skips_a_dangling_child_id():
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:live", "simple-change", "toc:f", False),
+                            ("simple-change:loose", "simple-change", "toc:f", False))
+    workspace.pages["toc:f"].child_ids.remove("simple-change:loose")
+    workspace.pages["toc:f"].child_ids.append("simple-change:missing")
+    [toc] = store.tree(workspace)["nodes"]
+    assert [child["id"] for child in toc["children"]] == ["simple-change:live"]
 
 
 def test_in_archive_holds_for_an_archived_page_its_subtree_and_a_page_filed_nowhere():
@@ -1772,7 +1839,7 @@ def test_keep_refuses_a_live_page_a_pinned_child_and_an_unknown_page(STORE):
     workspace = STORE.create_workspace("demo")
     result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
     for keep in (STORE.keep_page, STORE.unkeep_page):
-        with pytest.raises(IllegalCommandError, match="is not archived; only an archived page can be kept or un-kept"):
+        with pytest.raises(IllegalCommandError, match="is not an archive root"):
             keep(workspace.id, result.page.id)
     STORE.archive_page(workspace.id, result.page.id)
     with pytest.raises(IllegalCommandError, match="pinned auto-created child"):
@@ -1780,6 +1847,81 @@ def test_keep_refuses_a_live_page_a_pinned_child_and_an_unknown_page(STORE):
     with pytest.raises(NotFoundError):
         STORE.keep_page(workspace.id, "test-fields:missing")
     assert STORE.load_workspace(workspace.id).pages[result.page.id].kept is False
+
+
+def test_restore_files_a_disconnected_page_at_the_top_level_with_its_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    toc = STORE.create_page(workspace.id, "test-fields", "Toc").page
+    lost = STORE.create_page(workspace.id, "test-fields", "Lost", parent_id=toc.id).page
+    kid = STORE.create_page(workspace.id, "test-fields", "Kid", parent_id=lost.id).page
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[toc.id].child_ids.remove(lost.id)                 # parent_id still names the toc
+    STORE._touch_and_save(loaded)
+    STORE.keep_page(workspace.id, lost.id)                          # a disconnected root can be kept
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[kid.id].delete_scheduled = True                    # set after Keep, so only Restore clears it
+    STORE._touch_and_save(loaded)
+    STORE.unarchive_page(workspace.id, lost.id)
+    restored = STORE.load_workspace(workspace.id)
+    assert restored.root_page_ids == [toc.id, lost.id] and restored.pages[lost.id].parent_id is None
+    assert restored.pages[lost.id].child_ids == [kid.id] and restored.pages[lost.id].kept is False
+    assert restored.pages[kid.id].delete_scheduled is False
+    assert not store.in_archive(restored, kid.id)
+
+
+def test_restore_leaves_an_archived_page_under_a_live_parent_in_place(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, child.id)
+    STORE.unarchive_page(workspace.id, child.id)
+    loaded = STORE.load_workspace(workspace.id)
+    assert loaded.root_page_ids == [parent.id] and loaded.pages[parent.id].child_ids == [child.id]
+
+
+@pytest.mark.parametrize("action", ["archive_page", "schedule_page_deletion", "keep_page", "unarchive_page"])
+def test_every_archive_action_calls_off_the_deletions_beneath_the_page(STORE, action):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    grandchild = STORE.create_page(workspace.id, "test-fields", "Grandchild", parent_id=child.id).page
+    STORE.archive_page(workspace.id, parent.id)
+    loaded = STORE.load_workspace(workspace.id)
+    for page_id in (child.id, grandchild.id):
+        loaded.pages[page_id].delete_scheduled = True
+    STORE._touch_and_save(loaded)
+    getattr(STORE, action)(workspace.id, parent.id)
+    after = STORE.load_workspace(workspace.id)
+    assert not after.pages[child.id].delete_scheduled and not after.pages[grandchild.id].delete_scheduled
+
+
+def test_setting_a_feature_to_delete_still_sets_its_pinned_children(STORE):
+    workspace = STORE.create_workspace("demo")
+    feature = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    STORE.schedule_page_deletion(workspace.id, feature.page.id)
+    loaded = STORE.load_workspace(workspace.id)
+    assert loaded.pages[feature.children[0].id].delete_scheduled is True      # mirrors its parent
+
+
+def test_restore_works_on_an_archived_page_beneath_a_root(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, child.id)
+    STORE.archive_page(workspace.id, parent.id)
+    restored = STORE.unarchive_page(workspace.id, child.id)          # not a root, yet Restore is allowed
+    assert restored.archived is False
+    assert STORE.load_workspace(workspace.id).pages[parent.id].child_ids == [child.id]   # stays filed in place
+
+
+def test_keep_refuses_an_archived_page_beneath_a_root(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, child.id)
+    STORE.archive_page(workspace.id, parent.id)
+    with pytest.raises(IllegalCommandError, match="is not an archive root"):
+        STORE.keep_page(workspace.id, child.id)
 
 
 def test_schedule_archive_deletion_sets_only_unkept_archive_roots_and_their_pinned_children(STORE):
@@ -1967,6 +2109,48 @@ def test_cleanup_deletes_a_scheduled_page_once_its_expiry_passes(STORE):
 
     assert page.id in report.pruned
     assert report.backup is not None                    # deleted only behind a backup
+
+
+def _orphan(STORE, workspace_id, page_id):
+    """File a page nowhere: nothing the tree reaches lists it any more."""
+    loaded = STORE.load_workspace(workspace_id)
+    loaded.root_page_ids.remove(page_id)
+    STORE._touch_and_save(loaded)
+
+
+def test_cleanup_leaves_an_orphan_nobody_set_to_delete(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Lost").page
+    _orphan(STORE, workspace.id, page.id)
+    assert STORE.cleanup_workspace(workspace.id, NOW).stamped == 0
+    assert STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned == []
+    assert page.id in STORE.load_workspace(workspace.id).pages
+
+
+def test_cleanup_deletes_an_orphan_set_to_delete_after_its_grace_period(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Lost").page
+    kid = STORE.create_page(workspace.id, "test-fields", "Kid", parent_id=page.id).page
+    _orphan(STORE, workspace.id, page.id)
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[page.id].delete_scheduled = True
+    STORE._touch_and_save(loaded)
+    assert STORE.cleanup_workspace(workspace.id, NOW).stamped == 1
+    assert sorted(STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned) == sorted([page.id, kid.id])
+
+
+def test_cleanup_deletes_a_page_beneath_a_root_only_with_its_root(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.schedule_page_deletion(workspace.id, child.id)
+    STORE.cleanup_workspace(workspace.id, NOW)                                   # the child, a root, is stamped
+    STORE.archive_page(workspace.id, parent.id)                                  # now it sits beneath a root
+    assert STORE.cleanup_workspace(workspace.id, NOW).cleared == 1                # its own stamp is dropped
+    assert STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned == []      # and it never goes alone
+    STORE.schedule_page_deletion(workspace.id, parent.id)
+    STORE.cleanup_workspace(workspace.id, NOW)
+    assert sorted(STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned) == sorted([parent.id, child.id])
 
 
 def test_cleanup_rejects_a_naive_datetime(STORE):

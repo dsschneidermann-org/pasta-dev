@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from .archive_state import archive_state
 from .model import JSONValue, Page, Workspace
 from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR, ElementFSMSpec
 from .pagetypes.core.fields import FieldSpec, block_element_fields
@@ -65,8 +66,9 @@ class RefContext:
 
     `titles`, `types`, and `statuses` map every page id in the workspace (archived pages included) to
     its title, page type, and status: a ref's or a child's label is its target's title, and a child
-    link is annotated with its `type · status`. `archived_ids` is the subset of those ids that are
-    archived, so a link to one can be flagged. The link points at that page's web route. It is built by
+    link is annotated with its `type · status`. `archived_ids` is the subset of those ids that are not
+    live under archive_state, so a link to one can be flagged (A); an id missing from `titles` names a
+    page that is gone and is flagged (D). The link points at that page's web route. It is built by
     the store-driven render path; a direct render with no context falls back to bare ids.
 
     `escape_plain_text` is the render-mode flag: when set, the renderer markdown-escapes every
@@ -150,13 +152,17 @@ def _render_run(run: dict[str, Any] | str, ref_context: RefContext | None = None
     if "code" in run:
         return f"`{run['code']}`"
     if "ref" in run:
-        # A ref renders as its target page's title, linked to that page's web route. With no
-        # workspace context, or an id that resolves to no page, we cannot build a correct
-        # /<workspaceId>/page/<id> link - fall back to the bare id as plain text.
+        # A ref renders as its target page's title, linked to that page's web route and marked (A)
+        # when the target is not live. With no workspace context we cannot build a correct
+        # /<workspaceId>/page/<id> link - fall back to the bare id; an id that resolves to no page
+        # names a page that is gone, marked (D).
         ref = run["ref"]
-        if ref_context is None or ref not in ref_context.titles:
+        if ref_context is None:
             return ref
-        return f"[{_plain(ref_context.titles[ref], ref_context)}](/{ref_context.workspace_id}/page/{ref})"
+        if ref not in ref_context.titles:
+            return f"**(D)** {ref}"
+        prefix = "**(A)** " if ref in ref_context.archived_ids else ""
+        return f"{prefix}[{_plain(ref_context.titles[ref], ref_context)}](/{ref_context.workspace_id}/page/{ref})"
     text = _plain(str(run.get("text", "")), ref_context)
     if run.get("italic"):
         text = f"*{text}*"
@@ -259,24 +265,28 @@ def _render_child_pages(page: Page, ref_context: RefContext | None = None,
                         toc_listing: bool = False) -> str:
     """A bullet list linking to this page's DIRECT children (each child lists its own children).
 
-    An archived child is listed with a bold `**(A)**` marker before the link, and a `toc_listing`
-    leaves archived children out. With no `ref_context` (a direct render with no workspace) a child
+    An archived child is listed with a bold `**(A)**` marker before the link and a gone one with
+    `**(D)**` before its bare id. A live toc's `toc_listing` leaves out every child that is not live;
+    an archived toc lists them all. With no `ref_context` (a direct render with no workspace) a child
     is listed as its bare id; an empty list renders the `*None.*` fallback.
     """
-    # Stable partition: archived children sink below non-archived ones, each group's order preserved
+    # Stable partition: children that are not live sink below live ones, each group's order preserved
     # (`sorted` is stable, `False < True`).
-    def _is_archived(child_id: str) -> bool:
-        return ref_context is not None and child_id in ref_context.archived_ids
+    def _not_live(child_id: str) -> bool:
+        return ref_context is not None and (child_id in ref_context.archived_ids
+                                            or child_id not in ref_context.titles)
 
+    hide_not_live = toc_listing and ref_context is not None and page.id not in ref_context.archived_ids
     lines: list[str] = []
-    for child_id in sorted(page.child_ids, key=_is_archived):
-        archived = _is_archived(child_id)
-        if archived and toc_listing:
+    for child_id in sorted(page.child_ids, key=_not_live):
+        if hide_not_live and _not_live(child_id):
             continue
-        prefix = "**(A)** " if archived else ""
-        if ref_context is None or child_id not in ref_context.titles:
-            lines.append(f"- {prefix}{child_id}")
+        if ref_context is None:
+            lines.append(f"- {child_id}")
+        elif child_id not in ref_context.titles:
+            lines.append(f"- **(D)** {child_id}")
         else:
+            prefix = "**(A)** " if child_id in ref_context.archived_ids else ""
             lines.append(
                 f"- {prefix}[{_plain(ref_context.titles[child_id], ref_context)}]" +
                 f"(/{ref_context.workspace_id}/page/{child_id}) *{ref_context.types[child_id]}* · `{ref_context.statuses[child_id]}`"
@@ -288,17 +298,19 @@ def _render_references(page: Page, ref_context: RefContext | None = None) -> str
     """A bullet list of the page's OUTGOING reference links (page.links): each the target page as a
     titled `type · status` link (the same form as a child link) followed by the edge `role`.
 
-    An archived target is listed with a bold `**(A)**` marker before the link, as an archived child
-    is. With no `ref_context` the target is its bare id; an empty list renders the `*None.*` fallback.
+    An archived target is listed with a bold `**(A)**` marker before the link and a gone one with
+    `**(D)**` before its bare id, as a child is. With no `ref_context` the target is its bare id; an
+    empty list renders the `*None.*` fallback.
     """
     lines: list[str] = []
     for link in page.links:
         to_id, role = link["to"], link["role"]
-        archived = ref_context is not None and to_id in ref_context.archived_ids
-        prefix = "**(A)** " if archived else ""
-        if ref_context is None or to_id not in ref_context.titles:
-            lines.append(f"- {prefix}{to_id} - {_plain(role, ref_context)}")
+        if ref_context is None:
+            lines.append(f"- {to_id} - {_plain(role, ref_context)}")
+        elif to_id not in ref_context.titles:
+            lines.append(f"- **(D)** {to_id} - {_plain(role, ref_context)}")
         else:
+            prefix = "**(A)** " if to_id in ref_context.archived_ids else ""
             lines.append(
                 f"- {prefix}[{_plain(ref_context.titles[to_id], ref_context)}]" +
                 f"(/{ref_context.workspace_id}/page/{to_id})" +
@@ -369,29 +381,30 @@ def render_page(page: Page, page_type: PageType, level: int = 1,
 
 
 def build_ref_context(workspace: Workspace, escape_plain_text: bool = False) -> RefContext:
-    """A RefContext over `workspace`: a pageId->title map (archived pages included) plus the set of
-    archived ids, for resolving inline refs and child-page links to titled links. `escape_plain_text`
-    is the web render-mode flag (off for the MCP path)."""
+    """A RefContext over `workspace`: a pageId->title map (archived pages included) plus the ids that
+    are not live under archive_state, for resolving inline refs and child-page links to titled links.
+    `escape_plain_text` is the web render-mode flag (off for the MCP path)."""
+    state = archive_state(workspace)
     return RefContext(
         workspace_id=workspace.id,
         titles={page_id: page.title for page_id, page in workspace.pages.items()},
         types={page_id: page.type for page_id, page in workspace.pages.items()},
         statuses={page_id: page.status for page_id, page in workspace.pages.items()},
-        archived_ids=frozenset(page_id for page_id, page in workspace.pages.items() if page.archived),
+        archived_ids=frozenset(page_id for page_id in workspace.pages if not state.is_live(page_id)),
         escape_plain_text=escape_plain_text,
     )
 
 
 def render_tree(workspace: Workspace) -> str:
-    """The whole (non-archived) tree as one Markdown document, nested by depth; archived subtrees
-    are skipped."""
+    """The whole live tree as one Markdown document, nested by depth; archived subtrees, pages filed
+    nowhere and dangling ids are skipped."""
     out = [f"# {workspace.name}", ""]
     ref_context = build_ref_context(workspace)
 
     def walk(page_id: str, depth: int) -> None:
-        page = workspace.pages[page_id]
-        if page.archived:
+        if page_id not in workspace.pages or page_id in ref_context.archived_ids:
             return
+        page = workspace.pages[page_id]
         page_type = get_page_type(page.type)
         if page_type is not None:
             out.extend([render_page(page, page_type, level=min(depth, 6), ref_context=ref_context), ""])

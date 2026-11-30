@@ -272,7 +272,7 @@ def test_keep_on_a_live_page_answers_the_error_page(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
     response = client.post(f"/{workspace.id}/page/{page.id}/keep", follow_redirects=False)
-    assert response.status_code == 500 and "is not archived" in response.text
+    assert response.status_code == 500 and "is not an archive root" in response.text
 
 
 def test_the_whole_archive_delete_route_sets_the_named_unkept_roots_and_returns_to_the_archive(client):
@@ -332,7 +332,7 @@ def test_a_failed_script_post_answers_the_error_page_not_204(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
     response = client.post(f"/{workspace.id}/page/{page.id}/keep", headers=_SCRIPT_POST, follow_redirects=False)
-    assert response.status_code == 500 and "is not archived" in response.text
+    assert response.status_code == 500 and "is not an archive root" in response.text
 
 
 def test_the_archive_view_lists_only_archived_pages_under_the_banner(client):
@@ -1101,6 +1101,23 @@ def _unfile(workspace_id, page_id):
     loaded = server.STORE.load_workspace(workspace_id)
     loaded.pages[loaded.pages[page_id].parent_id].child_ids.remove(page_id)
     server.STORE._write_file(server.STORE._path_for(workspace_id), loaded)
+
+
+def test_a_disconnected_page_is_listed_with_restore_and_keep_and_restore_files_it_at_the_top(client):
+    workspace = server.STORE.create_workspace("demo")
+    parent = server.STORE.create_page(workspace.id, "test-fields", "Parent").page
+    lost = server.STORE.create_page(workspace.id, "test-fields", "Lost", parent_id=parent.id).page
+    _unfile(workspace.id, lost.id)
+    archive = client.get(f"/{workspace.id}?archived=true").text
+    assert "Disconnected pages" in archive
+    assert f'action="/{workspace.id}/page/{lost.id}/unarchive"' in archive
+    assert f'action="/{workspace.id}/page/{lost.id}/keep"' in archive
+    assert f'value="{lost.id}"' in archive                          # a Set whole archive to delete candidate
+    assert lost.id not in _rows_view(client.get(f"/{workspace.id}").text)   # not in the live listing
+    response = client.post(f"/{workspace.id}/page/{lost.id}/unarchive", follow_redirects=False)
+    assert response.status_code == 303
+    assert server.STORE.load_workspace(workspace.id).root_page_ids == [parent.id, lost.id]
+    assert "Disconnected pages" not in client.get(f"/{workspace.id}?archived=true").text
 
 
 @pytest.mark.parametrize("state, in_archive", [

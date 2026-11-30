@@ -506,6 +506,21 @@ TOC = PageType(tag="toc", name="Toc fixture", description="local toc for the ren
                fsm=FSMSpec(name="LocalToc", initial="active", states=("active",)))
 
 
+def test_children_and_references_html_mark_a_missing_target_deleted():
+    page = _page(child_ids=["gone:9", "a:1"], links=[{"to": "gone:9", "role": "depends-on"}])
+    children = _children_html(page, _context())
+    assert '<li><strong class="deleted-flag">(D)</strong> gone:9</li>' in children
+    assert children.index("Alpha") < children.index("gone:9")
+    assert ('<li><strong class="deleted-flag">(D)</strong> gone:9 <span class="link-role">depends-on</span></li>'
+            in _references_html(page, _context()))
+
+
+def test_render_page_html_archived_toc_lists_every_child_flagged():
+    page = Page(id="toc:1", type="toc", title="Contents", status="active", child_ids=["a:1", "b:2"])
+    out = render_page_html(page, TOC, _context(archived=["toc:1", "a:1", "b:2"]))
+    assert "Alpha" in out and "Beta" in out and out.count("archived-flag") == 2
+
+
 def test_render_page_html_toc_leaves_its_archived_children_out():
     page = Page(id="toc:1", type="toc", title="Contents", status="active", child_ids=["a:1", "b:2"])
     out = render_page_html(page, TOC, _context(archived=["b:2"]))
