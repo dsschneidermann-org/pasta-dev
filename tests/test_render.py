@@ -12,8 +12,8 @@ from src.pagetypes.core.commands import set_prose_cmd
 from src.pagetypes.core.fields import SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
-from src.render import (WEB_ONLY_NOTE, RefContext, checkbox_state, escape_markdown, page_text,
-                            render_page, render_page_parts)
+from src.render import (WEB_ONLY_NOTE, RefContext, build_ref_context, checkbox_state, escape_markdown,
+                        page_text, render_page, render_page_parts, render_tree)
 
 # Hand-authored capability fixtures (src.testtypes): test-fields for scalar/prose/list content,
 # test-blocks for the inline-run block surface, test-child for element-FSM checkboxes, test-lifecycle
@@ -118,10 +118,58 @@ def test_render_ref_fallback_when_unresolved():
     page = new_blocks(factory)
     page = apply_command(page, BLOCKS, "addBody",
                          {"blocks": [{"kind": "paragraph", "inlines": [{"ref": "test-fields:missing"}]}]}, factory).page
-    # A RefContext whose title map lacks the id falls back to the bare id, with no link emitted.
+    # A RefContext whose title map lacks the id marks the page gone: (D) and the bare id, no link.
     md = render_page(page, BLOCKS, ref_context=RefContext("ws:demo", {"test-fields:other": "Other"}, {}, {}))
-    assert "test-fields:missing" in md
+    assert "**(D)** test-fields:missing" in md
     assert "/page/test-fields:missing" not in md
+
+
+def test_render_ref_marks_an_archived_target():
+    factory = make_counter()
+    page = new_blocks(factory)
+    page = apply_command(page, BLOCKS, "addBody",
+                         {"blocks": [{"kind": "paragraph", "inlines": ["see ", {"ref": "test-fields:abc"}]}]}, factory).page
+    ctx = RefContext("ws:demo", {"test-fields:abc": "Page title"}, {}, {}, archived_ids=frozenset({"test-fields:abc"}))
+    assert "see **(A)** [Page title](/ws:demo/page/test-fields:abc)" in render_page(page, BLOCKS, ref_context=ctx)
+
+
+def test_render_child_pages_and_references_mark_a_missing_target_deleted():
+    page = _page_with_children(["test-flow:gone", "test-flow:c"])      # the gone child is stored first
+    page.links = [{"to": "test-flow:gone", "role": "depends-on"}]
+    ctx = RefContext("ws:demo", {"test-flow:c": "Child"}, {"test-flow:c": "test-flow"}, {"test-flow:c": "open"})
+    md = render_page(page, FIELDS, ref_context=ctx)
+    assert "- **(D)** test-flow:gone - depends-on" in md
+    assert "/page/test-flow:gone" not in md
+    child_list = md[md.index("## Child pages"):]
+    assert child_list.index("- [Child]") < child_list.index("- **(D)** test-flow:gone")   # it sinks below the live child
+
+
+def test_render_an_archived_toc_lists_every_child_with_its_marker():
+    page = _toc_with_children(["simple-change:c", "simple-change:gone"])
+    ctx = RefContext("ws:demo", {"simple-change:c": "Inside", "toc:t": "Features"},
+                     {"simple-change:c": "simple-change"}, {"simple-change:c": "closed"},
+                     archived_ids=frozenset({"toc:t", "simple-change:c"}))
+    md = render_page(page, TOC, ref_context=ctx)
+    assert "- **(A)** [Inside](/ws:demo/page/simple-change:c)" in md and "- **(D)** simple-change:gone" in md
+
+
+def test_build_ref_context_marks_every_page_that_is_not_live():
+    from src.model import Workspace
+    pages = {page_id: Page(id=page_id, type="test-fields", title=page_id, status="active", child_ids=children,
+                           archived=page_id == "arch")
+             for page_id, children in (("root", ["arch"]), ("arch", ["kid"]), ("kid", []), ("lost", []))}
+    ctx = build_ref_context(Workspace(id="ws:t", name="t", root_page_ids=["root"], pages=pages))
+    assert ctx.archived_ids == {"arch", "kid", "lost"}
+
+
+def test_render_tree_skips_pages_that_are_not_live():
+    from src.model import Workspace
+    pages = {page_id: Page(id=page_id, type="test-fields", title=f"T-{page_id}", status="active",
+                           child_ids=children, archived=page_id == "arch")
+             for page_id, children in (("root", ["arch", "gone"]), ("arch", ["kid"]), ("kid", []), ("lost", []))}
+    md = render_tree(Workspace(id="ws:t", name="t", root_page_ids=["root"], pages=pages))
+    assert "T-root" in md and "T-kid" not in md and "T-lost" not in md
+    assert "- **(A)** [T-arch](/ws:t/page/arch)" in md and "- **(D)** gone" in md
 
 
 def test_render_blocks_block_kinds():
