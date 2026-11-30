@@ -713,6 +713,19 @@ def test_text_search_excludes_descendants_of_an_archived_page(STORE):
     assert [hit["pageId"] for hit in id_hits] == [child.id]
 
 
+def test_text_search_leaves_out_a_page_filed_nowhere_and_id_search_flags_it(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    loose = STORE.create_page(workspace.id, "test-fields", "Loose", parent_id=parent.id).page
+    _mutate(STORE, workspace.id, loose.id, [{"command": "setBody", "args": {"text": "zarquon marker"}}])
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[parent.id].child_ids.remove(loose.id)           # parent_id still names a live page
+    STORE._touch_and_save(loaded)
+    assert store.search(STORE.load_workspace(workspace.id), "zarquon")["hits"] == []
+    [hit] = store.search(STORE.load_workspace(workspace.id), f"id:{loose.id}")["hits"]
+    assert hit["pageId"] == loose.id and hit["archived"] is True
+
+
 def test_archive_hides_from_tree_and_blocks_mutation(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-fields", "Parent").page

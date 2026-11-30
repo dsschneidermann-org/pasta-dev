@@ -338,24 +338,6 @@ class Store:
 
     # --- page reads ----------------------------------------------------------
     @staticmethod
-    def _archived_in_ancestry(workspace: Workspace, page: Page) -> bool:
-        """True if `page` itself or any ancestor is archived - the subtree rule `tree` applies.
-
-        Archiving sets the flag on the target page and cascades onto its PINNED children only, so
-        an ordinary descendant of an archived page keeps `archived = False` and has to be judged
-        by walking up. A dangling `parent_id` ends the walk (treated as no archived ancestor), and
-        `seen` makes a corrupted parent cycle terminate instead of hanging the search.
-        """
-        seen: set[str] = set()
-        current: Page | None = page
-        while current is not None and current.id not in seen:
-            if current.archived:
-                return True
-            seen.add(current.id)
-            current = workspace.pages.get(current.parent_id) if current.parent_id else None
-        return False
-
-    @staticmethod
     def _snippet(text: str, terms: list[str], width: int = 140) -> str:
         lower = text.lower()
         found = [pos for pos in (lower.find(term) for term in terms) if pos != -1]
@@ -1254,18 +1236,20 @@ def render_markdown(workspace: Workspace, page_id: str | None = None) -> str:
 
 def search(workspace: Workspace, query: str, limit: int = 20) -> dict[str, Any]:
     """Rank live pages by a case-insensitive word-prefix match of `query`'s terms against
-    their content. A page is live when neither it nor any ancestor is archived, which is the
-    same subtree rule `tree` applies - so the two agree on what exists. An `id:<token>` query
+    their content. A page is live when the walk down from the top of the tree reaches it with no
+    archived page on the way - the rule `tree` reads too, so the two agree on what exists, and an
+    archived page, its descendants and a page filed nowhere are all left out. An `id:<token>` query
     instead resolves `token` against every page id - archived pages included, since an id you
-    hold may since have been archived."""
+    hold may since have been archived - and each hit's `archived` says it is not live."""
     query = query.strip()
     best: dict[str, dict[str, Any]] = {}
+    live = archive_state(workspace).live
 
     def add(page: Page, score: int, snippet: str) -> None:
         prior = best.get(page.id)
         if prior is None or score > prior["score"]:
             best[page.id] = {"pageId": page.id, "title": page.title, "type": page.type,
-                             "archived": page.archived, "score": score, "snippet": snippet}
+                             "archived": page.id not in live, "score": score, "snippet": snippet}
 
     token = query[len(ID_QUERY_PREFIX):].strip().lower() \
         if query.lower().startswith(ID_QUERY_PREFIX) else ""
@@ -1277,7 +1261,7 @@ def search(workspace: Workspace, query: str, limit: int = 20) -> dict[str, Any]:
         terms = search_words(query)
         for page in workspace.pages.values():
             page_type = get_page_type(page.type)
-            if page_type is None or not terms or Store._archived_in_ancestry(workspace, page):
+            if page_type is None or not terms or page.id not in live:
                 continue
             text = render.page_text(page, page_type)
             words = search_words(text)
