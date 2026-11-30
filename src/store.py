@@ -1078,6 +1078,24 @@ def apply_archive_state(page: Page, at: str, *, archived: bool | None = None,
         page.kept = kept
 
 
+def clear_descendant_deletions(workspace: Workspace, page_id: str) -> None:
+    """Call off a deletion on every page below `page_id`; the page itself is left as it is."""
+    for descendant_id in cleanup._descendants(workspace, page_id) - {page_id}:
+        descendant = workspace.pages.get(descendant_id)
+        if descendant is not None:
+            descendant.delete_scheduled = False
+
+
+def refile_at_top_level(workspace: Workspace, page_id: str) -> None:
+    """File a page last at the top level, out of every list that held it."""
+    workspace.root_page_ids = [root_id for root_id in workspace.root_page_ids if root_id != page_id]
+    for page in workspace.pages.values():
+        if page_id in page.child_ids:
+            page.child_ids = [child_id for child_id in page.child_ids if child_id != page_id]
+    workspace.pages[page_id].parent_id = None
+    workspace.root_page_ids.append(page_id)
+
+
 def whole_archive_targets(workspace: Workspace, ids: Iterable[str]) -> list[str]:
     """Of `ids`, in first-seen order and without repeats, the roots Set whole archive to delete may
     set: an archive root that is not kept, not already set to delete and not a pinned auto-child, or

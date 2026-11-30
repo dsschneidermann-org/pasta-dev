@@ -796,6 +796,30 @@ def test_apply_archive_state_stamps_the_archive_time_only_when_the_flag_flips_on
     assert page.archived is False and page.archived_at is None
 
 
+def test_clear_descendant_deletions_reaches_every_descendant_but_not_the_page():
+    workspace = _hand_built(("simple-change:a", "simple-change", None, True),
+                            ("simple-change:b", "simple-change", "simple-change:a", True),
+                            ("simple-change:c", "simple-change", "simple-change:b", False))
+    for page in workspace.pages.values():
+        page.delete_scheduled = True
+    workspace.pages["simple-change:c"].child_ids += ["simple-change:a", "simple-change:gone"]   # cycle, dangling
+    store.clear_descendant_deletions(workspace, "simple-change:a")
+    assert {page_id: page.delete_scheduled for page_id, page in workspace.pages.items()} == {
+        "simple-change:a": True, "simple-change:b": False, "simple-change:c": False}
+
+
+def test_refile_at_top_level_moves_a_page_last_into_the_roots_with_its_children():
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:b", "simple-change", "toc:f", False),
+                            ("simple-change:c", "simple-change", "simple-change:b", False))
+    workspace.pages["simple-change:c"].child_ids.append("simple-change:b")            # a cycle lists it too
+    store.refile_at_top_level(workspace, "simple-change:b")
+    assert workspace.root_page_ids == ["toc:f", "simple-change:b"]
+    assert workspace.pages["toc:f"].child_ids == [] and workspace.pages["simple-change:c"].child_ids == []
+    assert workspace.pages["simple-change:b"].parent_id is None
+    assert workspace.pages["simple-change:b"].child_ids == ["simple-change:c"]
+
+
 def test_whole_archive_targets_keep_only_unkept_unscheduled_unpinned_roots(production_mode):
     workspace = _hand_built(("toc:f", "toc", None, False),
                             ("simple-change:a", "simple-change", "toc:f", True),
