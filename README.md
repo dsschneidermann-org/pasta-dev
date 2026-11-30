@@ -49,7 +49,7 @@ uv sync                      # Python 3.14
 uv run python main.py        # http://localhost:8000
 ```
 
-That serves the MCP endpoint at `/pasta/mcp` and the read-only web UI at `/` from one process. Leave a page open in the browser and it refreshes live as the agent writes. Every page, and the workspace's page index, opens with an **activity timeline** of the last 24 hours: each MCP call that touched the page or a page beneath it, with the bytes the agent sent or got back, each link and page reference it added, and each status change, playing on live as the agent works. Each workspace also has a **Timeline** (`/ws:<id>/timeline`), which replays how its work moved through the workflow from start to finish, and a **Guidance** page (`/ws:<id>/guidance`), which shows the rules the workspace has.
+That serves the MCP endpoint at `/pasta/mcp` and the read-only web UI at `/` from one process. The web UI opens on a front page with a panel for each workspace (its approximate word count over its lifetime, size on disk, pages, archive and work in progress) and a prompt to give your agent for creating a workspace of your own. Leave a page open in the browser and it refreshes live as the agent writes. Every page, and the workspace's page index, opens with an **activity timeline** of the last 24 hours: each MCP call that touched the page or a page beneath it, with the bytes the agent sent or got back, each link and page reference it added, and each status change, playing on live as the agent works. Each workspace also has a **Timeline** (`/ws:<id>/timeline`), which replays how its work moved through the workflow from start to finish, and a **Guidance** page (`/ws:<id>/guidance`), which shows the rules the workspace has.
 
 Point your MCP client at it:
 
