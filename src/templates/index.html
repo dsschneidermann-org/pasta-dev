@@ -2,6 +2,11 @@
 
 {% block title %}Workspaces{% endblock %}
 
+{% block bodyclass %}page{% endblock %}
+
 {% block content %}
     {{ body | safe }}
+    <script>
+{% include '_overview.js' %}
+    </script>
 {% endblock %}

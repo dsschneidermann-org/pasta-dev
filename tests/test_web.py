@@ -45,6 +45,45 @@ def test_index_lists_workspaces(client):
     assert f"/{workspace.id}" in response.text            # link to the workspace tree page
 
 
+def test_the_front_page_is_a_stat_panel_per_workspace_then_how_to_create_one(client):
+    workspace = server.STORE.create_workspace("demo")
+    text = client.get("/").text
+    assert f'<a class="st-panel" href="/{workspace.id}">' in text
+    assert '<span class="st-k">Total size</span>' in text
+    assert text.index('class="st-panel"') < text.index("Create your own workspace with an agent")
+    assert '<body class="page light"' in text              # the page's 1000px width
+    assert 'document.body.setAttribute("data-rot"' in text  # the rotation script
+    assert "/ws/reloader" in text                          # agent writes still update it in place
+
+
+def test_the_front_page_leaves_out_a_file_that_is_no_workspace(client, tmp_path):
+    workspace = server.STORE.create_workspace("demo")
+    (tmp_path / "ws_broken.json").write_text("{", encoding="utf-8")
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.text.count('class="st-panel"') == 1 and f'href="/{workspace.id}"' in response.text
+
+
+def test_the_front_page_with_no_workspaces_only_says_how_to_create_one(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "Create your own workspace with an agent" in response.text
+    assert '<a class="st-panel"' not in response.text and 'class="st-totals"' not in response.text
+
+
+def test_the_front_page_reads_a_workspace_again_once_it_changed(client):
+    workspace = server.STORE.create_workspace("demo")
+    server.STORE.create_page(workspace.id, "test-flow", "One")
+    assert '<span class="st-s">1 now</span>' in client.get("/").text
+    server.STORE.create_page(workspace.id, "test-flow", "Two")
+    assert '<span class="st-s">2 now</span>' in client.get("/").text
+
+
+def test_the_front_page_ignores_the_archive_query(client):
+    server.STORE.create_workspace("demo")
+    assert client.get("/?archived=true").status_code == 200
+
+
 def test_tree_route_links_pages_workspace_scoped(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
