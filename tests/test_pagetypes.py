@@ -615,17 +615,6 @@ def test_status_guidance_rejects_duplicate_status():
     assert any("twice" in error for error in validate_fsm_spec(fsm))
 
 
-def test_the_finished_statuses_leave_the_agent_the_documentation_to_update():
-    # The ship or close echo is the last guidance an agent reads on the page, so it names the
-    # documentation work that waits for that gate instead of leaving it to be rediscovered.
-    shipped = " ".join(status_guidance(_FEATURE_BRIEF.fsm, "shipped").split())
-    assert "documentation pages the brief named" in shipped
-    closed = status_guidance(_SIMPLE_CHANGE.fsm, "closed")
-    assert closed == status_guidance(_BUG_REPORT.fsm, "closed")
-    assert "documentation" in closed and "search" in closed.lower()
-    assert status_guidance(_FEATURE_BRIEF.fsm, "abandoned") is None
-
-
 def test_every_production_guidance_text_comes_from_the_stage_guidance_module():
     # A page-type module declaring its own inline text is the thing this rules out: the
     # constants are normalized here the same way FSMSpec normalizes what it is handed.

@@ -419,8 +419,7 @@ than leave a known gap at the gate.
 CLOSED = """
 closed - the work is closed, and nothing on this page named the documentation it made
 stale. Search the workspace for the architecture pages, documents and decision records
-that describe what the work touched, and update each one it made stale. If it closed
-without a commit, there is nothing to do.
+that describe what the work touched, and update each one it made stale.
 """
 
 # --- simple-change -----------------------------------------------------------
