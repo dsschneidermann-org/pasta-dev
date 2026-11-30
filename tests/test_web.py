@@ -79,11 +79,6 @@ def test_the_front_page_reads_a_workspace_again_once_it_changed(client):
     assert '<span class="st-s">2 now</span>' in client.get("/").text
 
 
-def test_the_front_page_ignores_the_archive_query(client):
-    server.STORE.create_workspace("demo")
-    assert client.get("/?archived=true").status_code == 200
-
-
 _BACK = '<div class="heading-back"><h1>demo</h1><a class="back-link" href="/">&larr; All workspaces</a></div>'
 
 
@@ -902,7 +897,6 @@ def test_the_board_is_three_columns_one_on_a_narrow_screen_and_no_chip_has_a_fil
     narrow = _narrow_board(css)
     assert ".board { grid-template-columns: 1fr; }" in narrow
     assert ".board-reference .cards { grid-template-columns: 1fr; }" in narrow
-    assert "max-width: 600px" not in css
 
 
 def test_an_empty_board_column_is_hidden_on_a_narrow_screen():

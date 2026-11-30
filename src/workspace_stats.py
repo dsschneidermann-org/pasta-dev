@@ -1,8 +1,7 @@
 """The front page's figures for one workspace. Pure: a loaded Workspace and its disk usage in, numbers out.
 
-Lifetime figures are what the file still holds plus what cleanup deleted (Workspace.deleted), and the
-To do, In progress and Ended counts are the board view's own (board_counts), so the front page and the
-workspace's board never disagree.
+Lifetime figures are what the file still holds plus what cleanup has deleted from it, and To do, In
+progress and Ended are counted the way the board view counts them, so the two never disagree.
 """
 
 from __future__ import annotations
