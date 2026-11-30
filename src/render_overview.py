@@ -14,14 +14,13 @@ from typing import Any
 
 from .workspace_stats import WorkspaceStats, estimated_words
 
+# The page's script puts the name typed into the box in place of <project name>.
 PROMPT = "\n".join([
     'Set up a new pasta workspace for my project, "<project name>".',
-    "",
-    "1. Call listWorkspaces first, so you do not duplicate one that exists.",
-    "2. Call createWorkspace with that name, then tree on it.",
-    "3. If it is empty, create the four toc pages Documentation, ADRs, Features and Bug Reports,",
-    '   then a document page titled "Project Overview" under Documentation and fill it from the repository\'s README.',
-    "4. Follow the next block every write returns. Create nothing else without asking me.",
+    "1. Call instructions, then createWorkspace with that name, then tree on it.",
+    '2. If it is empty, create the four toc pages and a document page titled "Project Overview" under '
+    "Documentation and fill it from the repository's README.",
+    "3. Report to the user and ask if the workspace id and name should be stored in memory.",
 ])
 
 _UNITS = ("B", "KB", "MB", "GB", "TB")
@@ -95,13 +94,11 @@ def _face(index: int, value: str, label: str, sub: str = "", title: str = "") ->
             f'<span class="st-k">{_escape(label)}</span>{sub_html}</span>')
 
 
-_DOTS = '<span class="st-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
+_DOTS = '<span class="st-dots" aria-hidden="true"><i></i><i></i></span>'
 
 
 def _events_note(events: int) -> str:
-    if events == 0:
-        return "no timeline yet"
-    return "lifecycle log entry" if events == 1 else "lifecycle log entries"
+    return "1 timeline event" if events == 1 else f"{events:,} timeline events"
 
 
 def _archive_tile(stats: WorkspaceStats) -> str:
@@ -125,14 +122,13 @@ def _panel(stats: WorkspaceStats, now: datetime) -> str:
     last_activity = relative_time(figures.updated_at, now)
     faces = (_face(0, last_activity, "Last activity", utc_stamp(figures.updated_at), title=figures.updated_at)
              + _face(1, str(figures.in_progress), "In progress",
-                     f"{figures.todo:,} to do · {figures.lifetime_ended:,} ended")
-             + _face(2, f"{stats.events:,}", "Timeline events", _events_note(stats.events)))
+                     f"{figures.todo:,} to do · {figures.lifetime_ended:,} ended"))
     tiles = (_tile(format_bytes(stats.total_bytes), "Total size", "incl. timeline and activity")
-             + _tile(f"{figures.lifetime_pages:,}", "Pages", f"{figures.pages_now:,} now")
+             + _tile(f"{figures.lifetime_pages:,}", "Lifetime Pages", _events_note(stats.events))
              + _archive_tile(stats)
              + f'<span class="st-tile"><span class="st-rot" aria-hidden="true">{faces}</span>{_DOTS}</span>')
     spoken = (f"Last activity {last_activity}. In progress {figures.in_progress}, to do {figures.todo}, "
-              f"ended {figures.lifetime_ended:,}. Timeline events {stats.events:,}.")
+              f"ended {figures.lifetime_ended:,}.")
     name = _escape(figures.name)
     return (f'<a class="st-panel" href="/{_escape(figures.id)}">'
             f'<span class="st-panel-head"><span class="st-name" title="{name}">{name}</span>'
@@ -163,10 +159,10 @@ def _totals(workspaces: list[WorkspaceStats], now: datetime) -> str:
     archive = sum(stats.figures.archive_bytes for stats in workspaces)
     if archive:
         tiles.append(_total(format_bytes(archive), "Archived"))
+    tiles.append(_total(f"{sum(stats.events for stats in workspaces):,}", "Timeline events"))
     newest = _newest(stats.figures.updated_at for stats in workspaces)
     faces = [(relative_time(newest, now) if newest else "unknown", "Last activity (any)"),
-             (f"{sum(stats.figures.in_progress for stats in workspaces):,}", "In progress"),
-             (f"{sum(stats.events for stats in workspaces):,}", "Timeline events")]
+             (f"{sum(stats.figures.in_progress for stats in workspaces):,}", "In progress")]
     rotating = "".join((f'<span class="st-face st-face-{index}"><span class="st-n">{_escape(value)}</span>'
                         f'<span class="st-l">{_escape(label)}</span></span>')
                        for index, (value, label) in enumerate(faces))
@@ -174,11 +170,15 @@ def _totals(workspaces: list[WorkspaceStats], now: datetime) -> str:
     return f'<div class="st-totals">{"".join(tiles)}</div>'
 
 
+# The name box and the prompt keep what the reader typed through an agent write's in-place update.
 _HOWTO = ('<section class="st-howto" aria-labelledby="st-howto-title">'
           '<h2 id="st-howto-title">Create your own workspace with an agent</h2>'
-          "<p>This page only reads. Your agent creates the workspace over MCP: paste this into it, "
-          "with your project&#x27;s name.</p>"
-          f'<pre class="st-prompt" id="st-prompt">{_escape(PROMPT)}</pre>'
+          '<p><label for="st-project">Your agent creates the workspace over MCP: paste this into it, with your '
+          "project&#x27;s name:</label> "
+          '<input type="text" id="st-project" class="st-project" placeholder="project name" autocomplete="off" '
+          'data-morph-keep="value"></p>'
+          '<textarea class="st-prompt" id="st-prompt" rows="6" readonly data-morph-keep="value">'
+          f"{_escape(PROMPT)}</textarea>"
           '<button type="button" class="st-copy" data-copy="st-prompt">Copy prompt</button></section>')
 
 

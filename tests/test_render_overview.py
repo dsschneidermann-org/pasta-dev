@@ -13,9 +13,8 @@ NOW = datetime(2026, 11, 30, 14, 22, tzinfo=timezone.utc)
 
 def _stats(*, id="ws:x", name="Pasta", workspace_bytes=100_000, deleted_bytes=0, archive_bytes=0,
            events=3, updated_at="2026-11-30T14:19:18.491641+00:00", todo=0, in_progress=5,
-           lifetime_ended=139, pages_now=348, lifetime_pages=734):
-    figures = WorkspaceFigures(id=id, name=name, updated_at=updated_at, pages_now=pages_now,
-                               lifetime_pages=lifetime_pages, deleted_bytes=deleted_bytes,
+           lifetime_ended=139, lifetime_pages=734):
+    figures = WorkspaceFigures(id=id, name=name, updated_at=updated_at, lifetime_pages=lifetime_pages, deleted_bytes=deleted_bytes,
                                archive_bytes=archive_bytes, todo=todo, in_progress=in_progress,
                                lifetime_ended=lifetime_ended)
     usage = DiskUsage(workspace_bytes=workspace_bytes, workspace_mtime_ns=1, events_bytes=400, activity_bytes=100)
@@ -80,7 +79,9 @@ def test_the_tiles_show_total_size_lifetime_pages_and_the_archive():
     panel = _panel(render_overview_html([_stats(workspace_bytes=100_000, archive_bytes=82_000)], NOW))
     assert ('<span class="st-tile"><span class="st-v">100 KB</span><span class="st-k">Total size</span>'
             '<span class="st-s">incl. timeline and activity</span></span>') in panel
-    assert ('<span class="st-v">734</span><span class="st-k">Pages</span><span class="st-s">348 now</span>') in panel
+    assert ('<span class="st-v">734</span><span class="st-k">Lifetime Pages</span>'
+            '<span class="st-s">3 timeline events</span>') in panel
+    assert " now<" not in panel
     assert ('<span class="st-tile st-archive"><span class="st-v">82 KB</span><span class="st-k">Archive</span>'
             '<span class="st-s">82% of the workspace</span><span class="st-bar"><i style="width:82%"></i></span>') in panel
 
@@ -95,29 +96,27 @@ def test_a_tiny_archive_still_shows_one_percent():
     assert "1% of the workspace" in panel and "width:1%" in panel
 
 
-def test_the_fourth_tile_has_three_faces_in_order():
+def test_the_fourth_tile_turns_between_last_activity_and_in_progress():
     panel = _panel(render_overview_html([_stats(todo=2, in_progress=5, lifetime_ended=1139, events=1531)], NOW))
     rotating = panel[panel.index('<span class="st-rot" aria-hidden="true">'):]
     faces = re.findall(r'<span class="st-face st-face-(\d)"', rotating)
-    assert faces == ["0", "1", "2"]
+    assert faces == ["0", "1"]
     assert ('<span class="st-face st-face-0" title="2026-11-30T14:19:18.491641+00:00"><span class="st-v">3 min ago'
             '</span><span class="st-k">Last activity</span><span class="st-s">2026-11-30 14:19 UTC</span></span>') in rotating
     assert ('<span class="st-v">5</span><span class="st-k">In progress</span>'
             '<span class="st-s">2 to do · 1,139 ended</span>') in rotating
-    assert ('<span class="st-v">1,531</span><span class="st-k">Timeline events</span>'
-            '<span class="st-s">lifecycle log entries</span>') in rotating
-    assert '<span class="st-dots" aria-hidden="true"><i></i><i></i><i></i></span>' in rotating
+    assert "Timeline events" not in rotating
+    assert '<span class="st-dots" aria-hidden="true"><i></i><i></i></span>' in rotating
 
 
-def test_the_timeline_face_says_entry_and_no_timeline_yet():
-    assert "lifecycle log entry<" in _panel(render_overview_html([_stats(events=1)], NOW))
-    assert "no timeline yet" in _panel(render_overview_html([_stats(events=0)], NOW))
+def test_the_lifetime_pages_tile_counts_one_timeline_event_and_none():
+    assert "<span class=\"st-s\">1 timeline event</span>" in _panel(render_overview_html([_stats(events=1)], NOW))
+    assert "<span class=\"st-s\">0 timeline events</span>" in _panel(render_overview_html([_stats(events=0)], NOW))
 
 
-def test_a_screen_reader_gets_the_three_figures_once():
+def test_a_screen_reader_gets_the_rotating_figures_once():
     panel = _panel(render_overview_html([_stats(todo=0, in_progress=5, lifetime_ended=139, events=1531)], NOW))
-    assert ('<span class="st-sr-only">Last activity 3 min ago. In progress 5, to do 0, ended 139. '
-            'Timeline events 1,531.</span>') in panel
+    assert '<span class="st-sr-only">Last activity 3 min ago. In progress 5, to do 0, ended 139.</span>' in panel
 
 
 def test_no_number_states_the_bytes_per_word_ratio():
@@ -139,9 +138,12 @@ def test_the_totals_sum_every_workspace():
     assert '<span class="st-n">751</span><span class="st-l">Pages (lifetime)</span>' in totals
     assert '<span class="st-n">~920,000</span><span class="st-l">Words (est.)</span>' in totals
     assert '<span class="st-n">5.0 MB</span><span class="st-l">Archived</span>' in totals
-    assert '<span class="st-n">3 min ago</span><span class="st-l">Last activity (any)</span>' in totals
-    assert '<span class="st-n">6</span><span class="st-l">In progress</span>' in totals
-    assert '<span class="st-n">1,000</span><span class="st-l">Timeline events</span>' in totals
+    rotating = totals[totals.index('<span class="st-rot"'):]
+    assert '<span class="st-n">3 min ago</span><span class="st-l">Last activity (any)</span>' in rotating
+    assert '<span class="st-n">6</span><span class="st-l">In progress</span>' in rotating
+    assert re.findall(r'st-face st-face-(\d)', rotating) == ["0", "1"]
+    assert ('<div class="st-total"><span class="st-n">1,000</span><span class="st-l">Timeline events</span></div>'
+            in totals[:totals.index('<span class="st-rot"')])
 
 
 def test_one_small_workspace_leaves_out_words_and_archive_from_the_totals():
@@ -151,14 +153,29 @@ def test_one_small_workspace_leaves_out_words_and_archive_from_the_totals():
     assert "Words (est.)" not in totals and "Archived" not in totals
 
 
-def test_the_create_your_own_section_comes_after_the_panels_with_the_prompt_escaped():
+def test_the_prompt_is_the_template_the_page_fills_with_the_project_name():
+    assert PROMPT == "\n".join([
+        'Set up a new pasta workspace for my project, "<project name>".',
+        "1. Call instructions, then createWorkspace with that name, then tree on it.",
+        '2. If it is empty, create the four toc pages and a document page titled "Project Overview" under '
+        "Documentation and fill it from the repository's README.",
+        "3. Report to the user and ask if the workspace id and name should be stored in memory.",
+    ])
+
+
+def test_the_create_your_own_section_asks_for_the_name_then_shows_the_prompt_then_copy():
     out = render_overview_html([_stats()], NOW)
     section = out[out.index('<section class="st-howto"'):]
     assert out.index('<div class="st-grid">') < out.index('<section class="st-howto"')
     assert '<h2 id="st-howto-title">Create your own workspace with an agent</h2>' in section
-    assert f'<pre class="st-prompt" id="st-prompt">{html.escape(PROMPT)}</pre>' in section
-    assert '<button type="button" class="st-copy" data-copy="st-prompt">Copy prompt</button>' in section
-    assert "&lt;project name&gt;" in section
+    assert ('<p><label for="st-project">Your agent creates the workspace over MCP: paste this into it, with your '
+            'project&#x27;s name:</label> <input type="text" id="st-project" class="st-project" '
+            'placeholder="project name" autocomplete="off" data-morph-keep="value"></p>') in section
+    textarea = (f'<textarea class="st-prompt" id="st-prompt" rows="6" readonly data-morph-keep="value">'
+                f'{html.escape(PROMPT)}</textarea>')
+    button = '<button type="button" class="st-copy" data-copy="st-prompt">Copy prompt</button>'
+    assert section.index("st-project") < section.index(textarea) < section.index(button)
+    assert "&lt;project name&gt;" in section and "This page only reads" not in section
 
 
 def test_with_no_workspaces_only_the_create_your_own_section_shows():

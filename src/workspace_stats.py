@@ -27,7 +27,6 @@ class WorkspaceFigures:
     id: str
     name: str
     updated_at: str
-    pages_now: int
     lifetime_pages: int
     deleted_bytes: int
     archive_bytes: int
@@ -65,7 +64,6 @@ def workspace_figures(workspace: Workspace, newline: str) -> WorkspaceFigures:
         id=workspace.id,
         name=workspace.name,
         updated_at=workspace.updated_at,
-        pages_now=len(workspace.pages),
         lifetime_pages=len(workspace.pages) + deleted.pages,
         deleted_bytes=deleted.bytes,
         archive_bytes=archive_bytes,

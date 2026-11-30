@@ -33,7 +33,7 @@ def test_figures_add_what_was_deleted_to_what_the_file_holds(production_mode):
     workspace = _workspace(Deleted(5, 4000, 2))
     figures = workspace_figures(workspace, "\n")
     assert (figures.id, figures.name, figures.updated_at) == ("ws:s", "Stats", "2026-11-30T14:19:18+00:00")
-    assert figures.pages_now == 5 and figures.lifetime_pages == 10
+    assert figures.lifetime_pages == 10
     assert figures.todo == 1 and figures.in_progress == 1
     assert figures.lifetime_ended == 4                       # 1 live + 1 archived + 2 deleted
     assert figures.deleted_bytes == 4000
@@ -56,7 +56,7 @@ def test_a_page_that_leaves_ended_stops_counting(production_mode):
 
 def test_a_workspace_with_nothing_archived_has_no_archive_bytes():
     figures = workspace_figures(Workspace(id="ws:e", name="Empty", deleted=Deleted()), "\n")
-    assert figures.archive_bytes == 0 and figures.pages_now == 0 and figures.lifetime_ended == 0
+    assert figures.archive_bytes == 0 and figures.lifetime_pages == 0 and figures.lifetime_ended == 0
 
 
 def test_the_stats_total_the_files_and_add_the_deleted_bytes_to_the_lifetime(production_mode):
