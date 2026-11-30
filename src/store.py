@@ -26,7 +26,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +38,7 @@ from .archive_state import archive_state
 from .errors import ConflictError, PastaError, IllegalCommandError, NotFoundError, ValidationError
 from .event_log import LOG_SUFFIX, Event, PageMark, lifecycle_events, page_marks, parse_jsonl, to_jsonl
 from .ids import IdFactory, RevisionFactory, default_id_factory, default_revision_factory, new_id
-from .model import JSONValue, Page, Workspace
+from .model import Deleted, JSONValue, Page, Workspace
 from .pagetypes.core.specs import BLOCK_ARRAY, LIST, RefCheck, WorkspaceGuidanceSpec, status_guidance
 from .pagetypes.core.commands import (
     AddElementCommand,
@@ -56,8 +56,10 @@ from .pagetypes._registry import (
     registered_pagetypes,
     workspace_guidance_fields,
 )
+from .render_listing import board_counts
 from .rwlock import ReadWriteLock
-from .serialize import workspace_from_dict, workspace_to_dict
+from .serialize import page_file_bytes, workspace_from_dict, workspace_to_dict
+from .status_category import ENDED
 
 # The search prefix that switches a query from text matching to page-id resolution.
 ID_QUERY_PREFIX = "id:"
@@ -115,6 +117,15 @@ def workspace_guidance_overview(declared: dict[str, WorkspaceGuidanceSpec],
         "undeclared": {name: text for name, text in sorted(config.items())
                        if name not in declared and text},
     }
+
+
+@dataclass(frozen=True)
+class DiskUsage:
+    """The sizes of a workspace's file and its two logs on disk, and the file's last change."""
+    workspace_bytes: int
+    workspace_mtime_ns: int
+    events_bytes: int
+    activity_bytes: int
 
 
 @dataclass
@@ -327,6 +338,30 @@ class Store:
                 continue  # skip unreadable/half-written files rather than fail the whole listing
             result.append({"id": data["id"], "name": data["name"], "status": data.get("status", "active")})
         return result
+
+    def workspace_ids(self) -> list[str]:
+        """The id of every workspace file in the data dir, in file-name order, without reading any."""
+        return [self._id_for_path(path) for path in sorted(self.root.glob("*.json"))]
+
+    def disk_usage(self, workspace_id: str) -> DiskUsage:
+        """The sizes of the workspace file and its two logs, and the file's last change. A missing log
+        is empty; a missing workspace file raises FileNotFoundError."""
+        stat = self._path_for(workspace_id).stat()
+
+        def size(path: Path) -> int:
+            try:
+                return path.stat().st_size
+            except FileNotFoundError:
+                return 0
+
+        return DiskUsage(stat.st_size, stat.st_mtime_ns, size(self.events_path(workspace_id)),
+                         size(self.activity_path(workspace_id)))
+
+    def count_events(self, workspace_id: str) -> int:
+        """The lines in the lifecycle event log, 0 without one. It is only ever appended, so a line
+        still being written is simply not counted yet."""
+        path = self.events_path(workspace_id)
+        return path.read_bytes().count(b"\n") if path.exists() else 0
 
     def create_workspace(self, name: str) -> Workspace:
         if not name or not name.strip():
@@ -541,10 +576,9 @@ class Store:
                 workspace.pages[page_id].expires_at = None
             for page_id, expiry in sweep.stamp.items():
                 workspace.pages[page_id].expires_at = expiry
-            pruned: list[str] = []
-            for removed in sweep.prune.values():
-                cleanup.delete_subtree(workspace, removed)
-                pruned.extend(removed)
+            pruned = [page_id for removed in sweep.prune.values() for page_id in removed]
+            if pruned:
+                workspace.deleted = workspace.deleted.plus(delete_pages(workspace, pruned, os.linesep))
             self._touch_and_save(workspace)
             return cleanup.SweepReport(
                 workspace_id, len(sweep.stamp), len(sweep.clear), pruned, backup, None
@@ -1213,6 +1247,23 @@ def archive_tree(workspace: Workspace) -> dict[str, Any]:
         nodes.append({"id": "disconnected", "title": "Disconnected pages", "type": "toc",
                       "status": "active", "disconnected": True, "children": disconnected})
     return {"workspaceId": workspace.id, "name": workspace.name, "nodes": nodes}
+
+
+def ended_items(workspace: Workspace) -> int:
+    """The Ended items the board view counts in the live listing and in the archive listing."""
+    return board_counts(tree(workspace))[ENDED] + board_counts(archive_tree(workspace))[ENDED]
+
+
+def delete_pages(workspace: Workspace, removed: Collection[str], newline: str) -> Deleted:
+    """Delete `removed` from `workspace` in place and return what went: the pages that were there, the
+    bytes they took in the workspace file, and the Ended items the board's count lost with them."""
+    present = [page_id for page_id in dict.fromkeys(removed) if page_id in workspace.pages]
+    if not present:
+        return Deleted()
+    size = sum(page_file_bytes(workspace.pages[page_id], newline) for page_id in present)
+    ended_before = ended_items(workspace)
+    cleanup.delete_subtree(workspace, present)
+    return Deleted(len(present), size, ended_before - ended_items(workspace))
 
 
 def in_archive(workspace: Workspace, page_id: str) -> bool:

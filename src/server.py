@@ -4,7 +4,7 @@ import os
 import asyncio
 import logging
 from contextlib import contextmanager, asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Any, override
 from collections.abc import Generator
 from pathlib import Path
@@ -45,12 +45,14 @@ from .pagetypes._registry import (
     validate_registry,
     workspace_guidance_fields,
 )
-from .render import build_ref_context, escape_markdown, render_page_parts
-from .render_html import md2html, render_markdown_source_html, render_page_html
+from .render import build_ref_context, render_page_parts
+from .render_html import render_markdown_source_html, render_page_html
 from .render_listing import render_archive_banner_html, render_board_html, render_nav_html, render_rows_html
+from .render_overview import render_overview_html
 from .serialize import page_to_dict
 from .source_link import read_remote_url, to_source_link
 from .store import Store
+from .workspace_stats import WorkspaceFigures, WorkspaceStats, workspace_figures
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -245,19 +247,34 @@ def _guard_http() -> Generator[None]:
         raise InternalError(tb)
 
 
+# The front page's figures per workspace, kept while its file's (mtime_ns, size) stays the same, so a
+# load parses only the workspaces written since the last one. A hot reload starts it empty.
+_FIGURES: dict[str, tuple[tuple[int, int], WorkspaceFigures]] = {}
+
+
+def _workspace_stats(workspace_id: str) -> WorkspaceStats | None:
+    """One workspace's front-page numbers, or None for a file that cannot be read as a workspace, which
+    the page leaves out."""
+    try:
+        usage = STORE.disk_usage(workspace_id)
+        key = (usage.workspace_mtime_ns, usage.workspace_bytes)
+        cached = _FIGURES.get(workspace_id)
+        if cached is not None and cached[0] == key:
+            figures = cached[1]
+        else:
+            figures = workspace_figures(STORE.load_workspace(workspace_id), os.linesep)
+            _FIGURES[workspace_id] = (key, figures)
+        return WorkspaceStats(figures, usage, STORE.count_events(workspace_id))
+    except (PastaError, OSError):
+        return None
+
+
 @app.get("/", response_class=HTMLResponse)
-async def route_index(request: Request, archived: str | None = None):
+async def route_index(request: Request):
     with _guard_http():
-        show_archived = True if archived == "true" else False
-        body = md2html.render("\n\n".join(f"[{escape_markdown(x['name'])}](/{x['id']})" for x in STORE.list_workspaces()))
-        return templates.TemplateResponse(
-            request=request,
-            name="index.html",
-            context={
-                "show_archived": show_archived,
-                "body": body,
-            }
-        )
+        stats = [entry for entry in map(_workspace_stats, STORE.workspace_ids()) if entry is not None]
+        body = render_overview_html(stats, datetime.now(timezone.utc))
+        return templates.TemplateResponse(request=request, name="index.html", context={"body": body})
 
 
 @app.get("/ws:{workspaceIdPart}", response_class=HTMLResponse)

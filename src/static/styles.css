@@ -297,7 +297,8 @@ body.dark {
 .board-reference { display: block; }
 .board-reference .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
 .board-reference .card-title { -webkit-line-clamp: 1; line-clamp: 1; }
-@media (max-width: 600px) {
+/* One column at 620px and below, the width the front page's .st-grid also goes to one. */
+@media (max-width: 620px) {
     .board { grid-template-columns: 1fr; }
     .board-reference .cards { grid-template-columns: 1fr; }
     .board-col[data-empty] { display: none; }
@@ -348,3 +349,103 @@ body.dark {
 .archive-banner button:disabled { cursor: not-allowed; opacity: 0.5; }
 #workspace-listing.in-archive .workspace-view { padding: 0.6rem 0.8rem; background: var(--archive-tint);
     border-radius: 6px; }
+
+/* The workspace view's heading: its title, then the way back to the front page on the same line. The
+   space to the rule below stays what the bare h1's margin gives. */
+.heading-back { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; margin: 0 0 1.34rem; }
+.heading-back > h1 { margin-bottom: 0; }
+.back-link { font-size: 0.95rem; }
+
+/* The front page (st-*): a totals strip, a panel per workspace and how to create one - a visual language
+   of its own, with nothing of the rows or board views. */
+.st-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.6rem;
+    margin: 0 0 1.4rem; }
+.st-total { position: relative; padding: 0.7rem 0.9rem; border-radius: 10px; background: var(--background-alt);
+    border: 1px solid var(--border); }
+.st-total .st-n { display: block; font-size: clamp(1.15rem, 2.6vw, 1.5rem); font-weight: 600;
+    color: var(--text-bright); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-total .st-l { display: block; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-muted); }
+.st-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.6rem; }
+.st-panel { display: flex; flex-direction: column; gap: 0.9rem; padding: 0.9rem 1.2rem 1.1rem 1.2rem;
+    border-radius: 14px; border: 1px solid var(--border); background: var(--background-alt); color: inherit; text-decoration: none;
+    transition: border-color 0.1s linear, box-shadow 0.1s linear; }
+a.st-panel:hover { text-decoration: none; border-color: var(--links); box-shadow: 0 0 0 1px var(--links); }
+a.st-panel:focus-visible { outline: 3px solid var(--links); outline-offset: 2px; }
+/* A long name wraps in its own cell, two lines and then an ellipsis, and never pushes Open off the row. */
+.st-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.st-name { flex: 1 1 auto; min-width: 0; font-size: 1.15rem; font-weight: 600; color: var(--links);
+    overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    line-clamp: 2; overflow: hidden; }
+.st-open { flex: none; font-size: 0.8rem; color: var(--links); opacity: 0; transition: opacity 0.1s linear;
+    white-space: nowrap; }
+a.st-panel:hover .st-open, a.st-panel:focus-visible .st-open { opacity: 1; }
+.st-id { display: block; font-size: 0.7rem; color: var(--text-muted); margin-top: -0.7rem; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+.st-headline { display: block; line-height: 1.1; }
+.st-headline .st-big { display: block; font-size: clamp(1.6rem, 3.6vw, 2.4rem); font-weight: 700;
+    letter-spacing: -0.02em; color: var(--text-bright); }
+.st-headline .st-big.st-soft { font-size: clamp(1.3rem, 2.6vw, 1.6rem); letter-spacing: 0; }
+.st-headline .st-sub { display: block; font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem; }
+.st-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+/* Every small tile is 5.5rem tall whatever its text, so a row lines up and the rotating tile never changes
+   size; text that does not fit is clipped. */
+.st-tile { position: relative; display: flex; flex-direction: column; height: 5.5rem; box-sizing: border-box;
+    overflow: hidden; padding: 0.4rem 0.6rem; border-radius: 8px; background: var(--background-body);
+    border: 1px solid var(--border); min-width: 0; }
+.st-tile .st-v { display: block; font-weight: 600; color: var(--text-bright); font-size: 1.05rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-tile .st-k { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 0.68rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+.st-tile .st-s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+    overflow: hidden; font-size: 0.7rem; color: var(--text-muted); }
+.st-tile.st-archive { border-left: 3px solid var(--archive-accent); }
+.st-bar { display: block; flex: none; height: 4px; border-radius: 2px; background: var(--border);
+    overflow: hidden; margin-top: auto; }
+.st-bar i { display: block; height: 100%; background: var(--archive-accent); }
+/* The rotating tile: its faces share one grid cell, so it is as tall as its tallest face and never jumps.
+   Only the faces fade, the old one out and then the new one in; the first shows before the page's script
+   has run. */
+.st-rot { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; overflow: hidden; }
+.st-face { grid-area: 1 / 1; display: block; opacity: 0; visibility: hidden;
+    transition: opacity 0.35s linear, visibility 0s linear 0.35s; }
+body:not([data-rot]) .st-face-0, body[data-rot="0"] .st-face-0, body[data-rot="1"] .st-face-1 {
+    opacity: 1; visibility: visible; transition: opacity 0.35s linear 0.35s, visibility 0s linear 0.35s; }
+.st-dots { position: absolute; top: 0.45rem; right: 0.5rem; display: flex; gap: 3px; }
+.st-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--border); }
+body:not([data-rot]) .st-dots i:nth-child(1), body[data-rot="0"] .st-dots i:nth-child(1),
+body[data-rot="1"] .st-dots i:nth-child(2) { background: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) {
+    .st-face, body[data-rot] .st-face { transition: none !important; }
+}
+.st-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+    clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.st-howto { margin: 0 0 2rem; padding: 1.2rem 1.3rem; border-radius: 14px; border: 1px solid var(--border);
+    background: var(--background); }
+.st-howto h2 { margin: 0; font-size: 1.1rem; }
+.st-howto p { margin: 0 0 0.5rem; color: var(--text-muted); }
+/* The label, the name box and Copy prompt on one line, sitting on the text's baseline: the box takes
+   what the label leaves, so the button stays at the right. */
+.st-name-line { display: flex; align-items: baseline; gap: 0.2rem 0.4rem; }
+.st-project { flex: 1 1 10rem; min-width: 0; margin: 0; padding: 0.3rem 0.6rem; font: inherit; }
+.st-prompt { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin: 0; padding: 0.9rem 1rem;
+    border-radius: 8px; background: var(--background-body); border: 1px solid var(--border); color: var(--text-main);
+    font: 0.85rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.st-copy { flex: none; margin: 0; padding: 0.3rem 0.9rem; font: inherit; }
+@media (max-width: 1000px) {
+    .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* The label on a line of its own, the name box and the button after it, flowed left. */
+    .st-name-line { flex-wrap: wrap; }
+    .st-name-line label { flex-basis: 100%; }
+    .st-project { flex: 0 1 16rem; }
+}
+/* Tighter panels, so two columns hold down to 621px. */
+@media (max-width: 700px) {
+    .st-panel { padding: 0.9rem 0.75rem; gap: 0.7rem; }
+    .st-tiles { gap: 0.4rem; }
+    .st-tile { padding: 0.4rem 0.5rem; }
+}
+/* One column at 620px and below, the width the card view's board also goes to one. */
+@media (max-width: 620px) {
+    .st-grid { grid-template-columns: 1fr; }
+}

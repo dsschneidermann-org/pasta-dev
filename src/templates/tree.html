@@ -2,6 +2,8 @@
 
 {% block title %}{{ workspace_name }}{% endblock %}
 
+{% block heading %}<div class="heading-back"><h1>{{ self.title() }}</h1><a class="back-link" href="/">&larr; All workspaces</a></div>{% endblock %}
+
 {% block content %}
     {% include "_topline.html" %}
     {% include "_activity.html" %}

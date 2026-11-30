@@ -45,6 +45,40 @@ def test_index_lists_workspaces(client):
     assert f"/{workspace.id}" in response.text            # link to the workspace tree page
 
 
+def test_the_front_page_leaves_out_a_file_that_is_no_workspace(client, tmp_path):
+    workspace = server.STORE.create_workspace("demo")
+    (tmp_path / "ws_broken.json").write_text("{", encoding="utf-8")
+    response = client.get("/")
+    assert response.status_code == 200 and f'href="/{workspace.id}"' in response.text
+
+
+def test_the_front_page_answers_with_no_workspaces(client):
+    response = client.get("/")
+    assert response.status_code == 200 and 'href="/ws:' not in response.text
+
+
+def test_the_front_page_reads_a_workspace_again_once_it_changed(client):
+    workspace = server.STORE.create_workspace("demo")
+    server.STORE.create_page(workspace.id, "test-flow", "One")
+    assert server._workspace_stats(workspace.id).figures.lifetime_pages == 1
+    server.STORE.create_page(workspace.id, "test-flow", "Two")
+    assert server._workspace_stats(workspace.id).figures.lifetime_pages == 2
+
+
+def test_the_workspace_view_links_back_to_the_front_page_before_its_rule(client):
+    workspace = server.STORE.create_workspace("demo")
+    for path in (f"/{workspace.id}", f"/{workspace.id}?archived=true"):
+        text = client.get(path).text
+        assert text.index('class="back-link" href="/"') < text.index("<hr />")
+
+
+def test_no_other_view_has_the_back_link(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Page").page
+    for path in ("/", f"/{workspace.id}/page/{page.id}", f"/{workspace.id}/timeline", f"/{workspace.id}/guidance"):
+        assert "back-link" not in client.get(path).text, path
+
+
 def test_tree_route_links_pages_workspace_scoped(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
@@ -825,22 +859,31 @@ def test_the_archive_styles_mark_the_place_fill_a_pressed_keep_and_never_hide_th
     assert ".row-tree .row-toc > .row-line > a .row-title" in css
 
 
+def _media(css: str, query: str) -> list[str]:
+    """The body of every `@media (<query>)` block in `css`."""
+    return re.findall(r"@media \(" + re.escape(query) + r"\) \{(.*?)\n\}", css, flags=re.S)
+
+
+def _narrow_board(css: str) -> str:
+    """The one narrow-screen block that holds the board's rules - at 620px, the front page's width too."""
+    blocks = [block for block in _media(css, "max-width: 620px") if ".board {" in block]
+    assert len(blocks) == 1
+    return blocks[0]
+
+
 def test_the_board_is_three_columns_one_on_a_narrow_screen_and_no_chip_has_a_fill_of_its_own():
     css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
     three = "grid-template-columns: repeat(3, minmax(0, 1fr))"
     assert re.search(r"(?:^|\n)\.board \{[^}]*" + re.escape(three), css)
     assert re.search(r"\.board-reference \.cards \{[^}]*" + re.escape(three), css)
-    narrow = css[css.index("@media (max-width: 600px)"):]
-    narrow = narrow[:narrow.index("\n}")]
+    narrow = _narrow_board(css)
     assert ".board { grid-template-columns: 1fr; }" in narrow
     assert ".board-reference .cards { grid-template-columns: 1fr; }" in narrow
 
 
 def test_an_empty_board_column_is_hidden_on_a_narrow_screen():
     css = re.sub(r"/\*.*?\*/", "", _styles(), flags=re.S)
-    narrow = css[css.index("@media (max-width: 600px)"):]
-    narrow = narrow[:narrow.index("\n}")]
-    assert ".board-col[data-empty] { display: none; }" in narrow
+    assert ".board-col[data-empty] { display: none; }" in _narrow_board(css)
 
 
 def test_the_card_button_line_clicks_through_and_a_hovered_button_shows_the_link_style():

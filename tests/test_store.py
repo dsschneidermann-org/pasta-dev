@@ -2575,3 +2575,34 @@ def test_next_actions_edges_carry_the_revision(revstore):
     edges = [e for e in actions["do"] + actions["blocked"] + actions["humanGates"]
              if e["pageId"] == page.id]
     assert edges and all(edge["statusRevisionToken"] == token for edge in edges)
+
+
+# --- the front page's cheap reads ----------------------------------------------------------------
+
+def test_workspace_ids_lists_only_workspace_files_in_name_order(STORE, tmp_path):
+    first, second = STORE.create_workspace("one"), STORE.create_workspace("two")
+    STORE.create_page(first.id, "test-flow", "Logged")            # writes an events log beside it
+    (tmp_path / "backups" / "ws_x").mkdir(parents=True)
+    (tmp_path / "backups" / "ws_x" / "20260101T000000Z.json").write_text("{}", encoding="utf-8")
+    assert STORE.workspace_ids() == sorted([first.id, second.id], key=lambda id: id.replace(":", "_"))
+
+
+def test_disk_usage_measures_the_file_and_counts_a_missing_log_as_empty(STORE, tmp_path):
+    workspace = STORE.create_workspace("demo")
+    path = tmp_path / f"{workspace.id.replace(':', '_')}.json"
+    usage = STORE.disk_usage(workspace.id)
+    assert usage.workspace_bytes == path.stat().st_size and usage.workspace_mtime_ns == path.stat().st_mtime_ns
+    assert usage.events_bytes == 0 and usage.activity_bytes == 0
+    assert STORE.count_events(workspace.id) == 0
+
+
+def test_disk_usage_and_count_events_see_the_events_log(STORE):
+    workspace = STORE.create_workspace("demo")
+    STORE.create_page(workspace.id, "test-flow", "Logged")
+    assert STORE.disk_usage(workspace.id).events_bytes == STORE.events_path(workspace.id).stat().st_size > 0
+    assert STORE.count_events(workspace.id) == 1
+
+
+def test_disk_usage_of_an_unknown_workspace_raises(STORE):
+    with pytest.raises(FileNotFoundError):
+        STORE.disk_usage("ws:nope")

@@ -67,6 +67,18 @@ class Page:
         )
 
 
+@dataclass(frozen=True)
+class Deleted:
+    """What the cleanup sweep has deleted from a workspace over its life: how many pages, the bytes
+    they took in the workspace file, and how many Ended items the board's count lost with them."""
+    pages: int = 0
+    bytes: int = 0
+    ended: int = 0
+
+    def plus(self, other: "Deleted") -> "Deleted":
+        return Deleted(self.pages + other.pages, self.bytes + other.bytes, self.ended + other.ended)
+
+
 @dataclass
 class Workspace:
     id: str
@@ -77,6 +89,7 @@ class Workspace:
     created_at: str = ""
     updated_at: str = ""
     guidance_config: dict[str, str] = field(default_factory=dict)
+    deleted: Deleted = field(default_factory=Deleted)
 
     def get_page(self, page_id: str) -> Page | None:
         return self.pages.get(page_id)
