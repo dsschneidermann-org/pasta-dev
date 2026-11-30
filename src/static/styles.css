@@ -426,7 +426,7 @@ body[data-rot="1"] .st-dots i:nth-child(2) { background: var(--text-muted); }
 .st-howto p { margin: 0 0 0.5rem; color: var(--text-muted); }
 /* The label, the name box and Copy prompt on one line, sitting on the text's baseline: the box takes
    what the label leaves, so the button stays at the right. */
-.st-name-line { display: flex; align-items: baseline; gap: 0.4rem 0.6rem; }
+.st-name-line { display: flex; align-items: baseline; gap: 0.2rem 0.4rem; }
 .st-project { flex: 1 1 10rem; min-width: 0; margin: 0; padding: 0.3rem 0.6rem; font: inherit; }
 .st-prompt { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin: 0; padding: 0.9rem 1rem;
     border-radius: 8px; background: var(--background-body); border: 1px solid var(--border); color: var(--text-main);
