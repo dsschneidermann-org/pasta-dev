@@ -342,7 +342,7 @@ class Store:
     def create_workspace(self, name: str) -> Workspace:
         if not name or not name.strip():
             raise ValidationError("Workspace name must be a non-empty string.")
-        workspace = Workspace(id=new_id("ws"), name=name, created_at=_now(), updated_at=_now())
+        workspace = Workspace(id=new_id("ws"), name=name, created_at=_now(), updated_at=_now(), deleted=Deleted())
         with self._transaction_lock_for(workspace.id):
             self._write_file(self._path_for(workspace.id), workspace)
         return workspace
@@ -552,10 +552,12 @@ class Store:
                 workspace.pages[page_id].expires_at = None
             for page_id, expiry in sweep.stamp.items():
                 workspace.pages[page_id].expires_at = expiry
-            pruned: list[str] = []
-            for removed in sweep.prune.values():
-                cleanup.delete_subtree(workspace, removed)
-                pruned.extend(removed)
+            pruned = [page_id for removed in sweep.prune.values() for page_id in removed]
+            if pruned:
+                gone = delete_pages(workspace, pruned, os.linesep)
+                # Without tallies yet, the backfill counts this deletion later, from the backup above.
+                if workspace.deleted is not None:
+                    workspace.deleted = workspace.deleted.plus(gone)
             self._touch_and_save(workspace)
             return cleanup.SweepReport(
                 workspace_id, len(sweep.stamp), len(sweep.clear), pruned, backup, None

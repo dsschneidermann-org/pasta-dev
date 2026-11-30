@@ -7,6 +7,7 @@ matter, because a toc cannot be created through the store in test mode and the f
 
 import json
 import os
+from datetime import datetime, timezone
 
 from src import store
 from src.model import Deleted, Page, Workspace
@@ -94,6 +95,49 @@ def test_history_deleted_sums_what_each_snapshot_lost_to_the_next(production_mod
     assert store.history_deleted([first, second, live], "\n") == Deleted(3, expected_bytes, 1)
     assert store.history_deleted([live], "\n") == Deleted()
     assert store.history_deleted([], "\n") == Deleted()
+
+
+# --- the store's writes keep the tallies ------------------------------------
+
+NOW = datetime(2026, 11, 30, 13, 0, tzinfo=timezone.utc)
+PAST = "2026-11-29T12:00:00+00:00"
+
+
+def test_a_created_workspace_starts_with_nothing_deleted(tmp_path):
+    created = Store(tmp_path).create_workspace("Fresh")
+    assert Store(tmp_path).load_workspace(created.id).deleted == Deleted()
+
+
+def _swept(tmp_path, deleted, expires_at):
+    """Write a workspace holding an archived closed item set to delete, sweep it, and return the
+    stored workspace before the sweep and after it."""
+    store = Store(tmp_path)
+    doomed = _change("simple-change:old", "closed", archived=True)
+    doomed.delete_scheduled, doomed.expires_at = True, expires_at
+    workspace = _features(_change("simple-change:busy", "open"), doomed)
+    workspace.id, workspace.deleted = "ws:sweep", deleted
+    _write(store, workspace)
+    before = store.load_workspace("ws:sweep")
+    store.cleanup_workspace("ws:sweep", NOW)
+    return before, store.load_workspace("ws:sweep")
+
+
+def test_cleanup_adds_what_it_prunes_to_the_tallies(tmp_path, production_mode):
+    before, after = _swept(tmp_path, Deleted(1, 10, 0), PAST)
+    pruned = page_file_bytes(before.pages["simple-change:old"], os.linesep)
+    assert "simple-change:old" not in after.pages
+    assert after.deleted == Deleted(1, 10, 0).plus(Deleted(1, pruned, 1))
+
+
+def test_cleanup_leaves_a_workspace_without_tallies_to_the_backfill(tmp_path, production_mode):
+    _before, after = _swept(tmp_path, None, PAST)
+    assert "simple-change:old" not in after.pages and after.deleted is None
+
+
+def test_a_sweep_that_only_stamps_changes_no_tally(tmp_path, production_mode):
+    _before, after = _swept(tmp_path, Deleted(1, 10, 0), None)
+    assert after.pages["simple-change:old"].expires_at is not None
+    assert after.deleted == Deleted(1, 10, 0)
 
 
 def test_a_crlf_file_adds_one_byte_per_line_of_the_entry():
