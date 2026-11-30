@@ -12,7 +12,9 @@
     <p class="ac-empty" id="ac-empty"{% if activity.lines %} hidden{% endif %}>No activity in the last 24 hours.</p>
     <div id="ac-live"{% if not activity.lines %} hidden{% endif %}>
         <div class="ac-stage">
-            <svg id="ac-stage" role="img" aria-label="Activity of {% if activity_scope %}this page and the pages beneath it{% else %}the workspace{% endif %} over the last 24 hours"></svg>
+            <div class="ac-viewport">
+                <svg id="ac-stage" role="img" aria-label="Activity of {% if activity_scope %}this page and the pages beneath it{% else %}the workspace{% endif %} over the last 24 hours"></svg>
+            </div>
         </div>
         <div class="ac-scrub">
             <svg id="ac-minimap" aria-hidden="true"></svg>

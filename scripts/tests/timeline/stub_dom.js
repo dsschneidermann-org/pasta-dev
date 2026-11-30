@@ -45,6 +45,7 @@ function loadTimeline(payloadPath, scriptPath, options = {}) {
   const created = [];
   const ids = {};
   for (const id of PAGE_IDS) ids[id] = makeElement(id, created);
+  ids["tl-stage"].parentElement = makeElement("div", created);   // the viewport timeline.html wraps it in
   ids["tl-play"].textContent = "Play";                       // as timeline.html renders the button
   const payloadText = options.payloadText ?? fs.readFileSync(payloadPath, "utf8");
   ids["timeline-data"] = Object.assign(makeElement("script", created), {

@@ -23,7 +23,11 @@
     .tl-counts b { color: var(--text-main); }
 
     .tl-stage { border: 1px solid var(--border); border-radius: 6px; overflow-x: hidden; overflow-y: auto; max-height: 65vh; }
-    #tl-stage { display: block; width: 100%; cursor: grab; user-select: none; touch-action: pan-y; }
+    /* The drawing is drawn at its full width and panned as a layer of its own, so a frame moves it
+       without repainting it and a hover elsewhere on the page does not repaint it either. Its viewport
+       clips it without being scrollable, so focusing a line out of view cannot shift it. */
+    .tl-viewport { overflow: clip; }
+    #tl-stage { display: block; cursor: grab; user-select: none; touch-action: pan-y; will-change: transform; }
     #tl-stage.dragging { cursor: grabbing; }
     .tl-tick line { stroke: var(--border); }
     .tl-tick text, .tl-gap text { fill: var(--text-muted); font-size: 11px; }
@@ -45,9 +49,14 @@
     .tl-delivered { fill: var(--c); stroke: none; }
     .tl-check { fill: none; stroke: var(--background-body); stroke-width: 1.6; stroke-linecap: round;
         stroke-linejoin: round; }
+    /* A label takes no part in painting until it is shown, and still fades in and out. */
     .tl-label { font-size: 10px; fill: var(--text-main); stroke: var(--background-body); stroke-width: 3px;
-        paint-order: stroke; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
-    .tl-label.speaking, a:hover .tl-label, a:focus-visible .tl-label { opacity: 1; }
+        paint-order: stroke; pointer-events: none; display: none; opacity: 0;
+        transition: opacity 0.2s, display 0.2s allow-discrete; }
+    .tl-label.speaking, a:hover .tl-label, a:focus-visible .tl-label { display: inline; opacity: 1; }
+    @starting-style {
+        .tl-label.speaking, a:hover .tl-label, a:focus-visible .tl-label { opacity: 0; }
+    }
 
     .tl-scrub { position: relative; height: 48px; margin: 0.75rem 0; border-radius: 6px; background: var(--background-alt); }
     .tl-scrub:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -98,7 +107,9 @@
         <div class="tl-counts" id="tl-counts"></div>
     </div>
     <div class="tl-stage">
-        <svg id="tl-stage" role="img" aria-label="Metro map of the workspace's feature briefs, bug reports and simple changes over time"></svg>
+        <div class="tl-viewport">
+            <svg id="tl-stage" role="img" aria-label="Metro map of the workspace's feature briefs, bug reports and simple changes over time"></svg>
+        </div>
     </div>
     <div class="tl-scrub">
         <svg id="tl-minimap" aria-hidden="true"></svg>

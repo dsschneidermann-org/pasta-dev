@@ -25,8 +25,11 @@
     const FEED_SIZE = 6;
     const TICK_GAP = 72;     // fewest pixels between two minute ticks
     const SVG = "http://www.w3.org/2000/svg";
+    // One formatter for every tick label, since formatting a date with options builds a new one each call.
+    const TICK_TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
     const stage = document.getElementById("ac-stage");
+    const viewport = stage.parentElement;   // shows the part of the drawing the camera is on
     const minimap = document.getElementById("ac-minimap");
     const slider = document.getElementById("ac-scrub");
     const playButton = document.getElementById("ac-play");
@@ -98,7 +101,6 @@
 
     // --- the stage, drawn per payload and between payloads only clipped and panned ---
     let clipRect = null;
-    let world = null;
     let playhead = null;
     let lineNodes = [];
 
@@ -109,7 +111,7 @@
       stage.setAttribute("height", height);
       const clip = el("clipPath", { id: "ac-clip" }, el("defs", {}, stage));
       clipRect = el("rect", { x: -X0, y: 0, width: 0, height }, clip);
-      world = el("g", {}, stage);
+      const world = el("g", {}, stage);
       const axis = el("g", {}, world);
       const linesGroup = el("g", {}, world);
       playhead = el("line", { class: "ac-playhead", y1: 0, y2: height }, world);
@@ -155,8 +157,7 @@
         lastTickX = tickX;
         const tick = el("g", { class: "ac-tick" }, axis);
         el("line", { x1: tickX, x2: tickX, y1: 16, y2: height }, tick);
-        el("text", { x: tickX + 3, y: 12 }, tick).textContent =
-          minute.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+        el("text", { x: tickX + 3, y: 12 }, tick).textContent = TICK_TIME.format(minute);
       }
       for (const s of segments) {
         const seconds = s.t1 - s.t0;
@@ -250,7 +251,7 @@
     function frame() {
       const headX = x(p);
       const camera = Math.max(0, headX - HEAD * stageWidth);
-      world.setAttribute("transform", `translate(${-camera},0)`);
+      stage.style.transform = `translateX(${-camera}px)`;   // moves the drawing's layer without repainting it
       clipRect.setAttribute("width", headX + X0);
       playhead.setAttribute("x1", headX);
       playhead.setAttribute("x2", headX);
@@ -324,7 +325,8 @@
     }
 
     function layout() {
-      stageWidth = stage.getBoundingClientRect().width;
+      stageWidth = viewport.getBoundingClientRect().width;
+      stage.setAttribute("width", x(data.duration) + stageWidth);   // room for every camera position
       drawMinimap();
       frame();
     }
