@@ -276,8 +276,10 @@ through with them. The work of it:
   investigation rather than carry it into the choice. If every direction was ruled
   out, reopen research with a new one.
 - Then hand the user the proofs, each by its path and what it simulates, and ask them
-  to open them before anything else. Give no trade-offs or recommendation yet: a proof
-  judged after your opinion is judged through it.
+  to open them before anything else. Give each path as a link they can open straight
+  from your message where its form allows, such as a file:/// URL with its absolute
+  local path. Give no trade-offs or recommendation yet: a proof judged after your
+  opinion is judged through it.
 - Record each thing they say as a reaction, in their words, with the investigation
   whose proof it was. Where it changes what a direction must show, reopen research for
   that investigation with the reaction quoted, and mark the reaction shown once a proof
