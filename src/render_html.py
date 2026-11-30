@@ -249,21 +249,27 @@ def _page_link(page_id: str, ref_context: RefContext | None) -> str | None:
 
 def _link_html(page_id: str, ref_context: RefContext | None,
                role: str | None = None) -> str:
-    """One link row: the target page as a titled link, with an optional edge role after it.
-    Without a resolvable context the id stands alone."""
+    """One link row: the target page as a titled link, with an optional edge role after it. A target
+    that is gone is marked (D) before its id; without a context the id stands alone."""
     suffix = f' <span class="link-role">{_escape(role)}</span>' if role is not None else ""
-    return f"<li>{_page_link(page_id, ref_context) or _escape(page_id)}{suffix}</li>"
+    link = _page_link(page_id, ref_context)
+    if link is None:
+        link = (f'<strong class="deleted-flag">(D)</strong> {_escape(page_id)}' if ref_context is not None
+                else _escape(page_id))
+    return f"<li>{link}{suffix}</li>"
 
 
 def _children_html(page: Page, ref_context: RefContext | None, toc_listing: bool = False) -> str:
-    """The page's direct children as links. Archived children sink below active ones, and a
-    `toc_listing` leaves them out."""
-    def is_archived(child_id: str) -> bool:
-        return ref_context is not None and child_id in ref_context.archived_ids
+    """The page's direct children as links, the live ones first. A live toc's listing leaves out the
+    children that are not live; an archived toc lists them all."""
+    def not_live(child_id: str) -> bool:
+        return ref_context is not None and (child_id in ref_context.archived_ids
+                                            or child_id not in ref_context.titles)
 
+    hide = toc_listing and ref_context is not None and page.id not in ref_context.archived_ids
     rows = [_link_html(child_id, ref_context)
-            for child_id in sorted(page.child_ids, key=is_archived)
-            if not (toc_listing and is_archived(child_id))]
+            for child_id in sorted(page.child_ids, key=not_live)
+            if not (hide and not_live(child_id))]
     return f'<ul class="link-list">{"".join(rows)}</ul>' if rows else _NONE_HTML
 
 
