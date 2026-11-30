@@ -66,18 +66,16 @@ class RefContext:
     `titles`, `types`, and `statuses` map every page id in the workspace (archived pages included) to
     its title, page type, and status: a ref's or a child's label is its target's title, and a child
     link is annotated with its `type · status`. `archived_ids` is the subset of those ids that are
-    archived, so a link to one can be flagged. The link points at that page's web route, carrying
-    `show_archived` (as `?archived=true`) so following it keeps the archived view. It is built by the
-    store-driven render path; a direct render with no context falls back to bare ids.
+    archived, so a link to one can be flagged. The link points at that page's web route. It is built by
+    the store-driven render path; a direct render with no context falls back to bare ids.
 
-    `escape_plain_text` is the render-mode flag (like `show_archived`): when set, the renderer
-    markdown-escapes every plain-text leaf it emits - the web path sets it; the MCP path leaves it off.
+    `escape_plain_text` is the render-mode flag: when set, the renderer markdown-escapes every
+    plain-text leaf it emits - the web path sets it; the MCP path leaves it off.
     """
     workspace_id: str
     titles: dict[str, str]
     types: dict[str, str]
     statuses: dict[str, str]
-    show_archived: bool = False
     archived_ids: frozenset[str] = frozenset()
     escape_plain_text: bool = False
 
@@ -158,8 +156,7 @@ def _render_run(run: dict[str, Any] | str, ref_context: RefContext | None = None
         ref = run["ref"]
         if ref_context is None or ref not in ref_context.titles:
             return ref
-        query = "?archived=true" if ref_context.show_archived else ""
-        return f"[{_plain(ref_context.titles[ref], ref_context)}](/{ref_context.workspace_id}/page/{ref}{query})"
+        return f"[{_plain(ref_context.titles[ref], ref_context)}](/{ref_context.workspace_id}/page/{ref})"
     text = _plain(str(run.get("text", "")), ref_context)
     if run.get("italic"):
         text = f"*{text}*"
@@ -259,33 +256,30 @@ def _field_parts(field_spec: FieldSpec, value: Any,
 
 
 def _render_child_pages(page: Page, ref_context: RefContext | None = None,
-                        listing: bool = False) -> str:
+                        toc_listing: bool = False) -> str:
     """A bullet list linking to this page's DIRECT children (each child lists its own children).
 
-    An archived child is listed with a bold `**(A)**` marker before the link. A `listing` includes
-    archived children only when `ref_context.show_archived` is set. Links carry `show_archived` (as
-    `?archived=true`) so a click keeps the archived view. With no `ref_context` (a direct render with
-    no workspace) a child is listed as its bare id; an empty list renders the `*None.*` fallback.
+    An archived child is listed with a bold `**(A)**` marker before the link, and a `toc_listing`
+    leaves archived children out. With no `ref_context` (a direct render with no workspace) a child
+    is listed as its bare id; an empty list renders the `*None.*` fallback.
     """
     # Stable partition: archived children sink below non-archived ones, each group's order preserved
     # (`sorted` is stable, `False < True`).
     def _is_archived(child_id: str) -> bool:
         return ref_context is not None and child_id in ref_context.archived_ids
 
-    hide_archived = listing and ref_context is not None and not ref_context.show_archived
     lines: list[str] = []
     for child_id in sorted(page.child_ids, key=_is_archived):
         archived = _is_archived(child_id)
-        if archived and hide_archived:
+        if archived and toc_listing:
             continue
         prefix = "**(A)** " if archived else ""
         if ref_context is None or child_id not in ref_context.titles:
             lines.append(f"- {prefix}{child_id}")
         else:
-            query = "?archived=true" if ref_context.show_archived else ""
             lines.append(
                 f"- {prefix}[{_plain(ref_context.titles[child_id], ref_context)}]" +
-                f"(/{ref_context.workspace_id}/page/{child_id}{query}) *{ref_context.types[child_id]}* · `{ref_context.statuses[child_id]}`"
+                f"(/{ref_context.workspace_id}/page/{child_id}) *{ref_context.types[child_id]}* · `{ref_context.statuses[child_id]}`"
             )
     return "\n".join(lines) if lines else _NONE
 
@@ -305,10 +299,9 @@ def _render_references(page: Page, ref_context: RefContext | None = None) -> str
         if ref_context is None or to_id not in ref_context.titles:
             lines.append(f"- {prefix}{to_id} - {_plain(role, ref_context)}")
         else:
-            query = "?archived=true" if ref_context.show_archived else ""
             lines.append(
                 f"- {prefix}[{_plain(ref_context.titles[to_id], ref_context)}]" +
-                f"(/{ref_context.workspace_id}/page/{to_id}{query})" +
+                f"(/{ref_context.workspace_id}/page/{to_id})" +
                 f" *{ref_context.types[to_id]}* · `{ref_context.statuses[to_id]}` - {_plain(role, ref_context)}"
             )
     return "\n".join(lines) if lines else _NONE
@@ -356,7 +349,7 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
     if page_type.tag == "toc":
         # A toc's References list is always empty (no addLink) and its whole purpose is the child list,
         # so emit only that list - unheadered - as the table of contents.
-        parts.append(("text", f"{_render_child_pages(page, ref_context, listing=True)}\n\n"))
+        parts.append(("text", f"{_render_child_pages(page, ref_context, toc_listing=True)}\n\n"))
     else:
         parts.extend([("section-title", f"{section_heading} References"),
                       ("text", f"\n\n{_render_references(page, ref_context)}\n\n"),
@@ -375,8 +368,7 @@ def render_page(page: Page, page_type: PageType, level: int = 1,
     return "".join(text for _, text in render_page_parts(page, page_type, level, ref_context))
 
 
-def build_ref_context(workspace: Workspace, show_archived: bool = False,
-                      escape_plain_text: bool = False) -> RefContext:
+def build_ref_context(workspace: Workspace, escape_plain_text: bool = False) -> RefContext:
     """A RefContext over `workspace`: a pageId->title map (archived pages included) plus the set of
     archived ids, for resolving inline refs and child-page links to titled links. `escape_plain_text`
     is the web render-mode flag (off for the MCP path)."""
@@ -385,20 +377,16 @@ def build_ref_context(workspace: Workspace, show_archived: bool = False,
         titles={page_id: page.title for page_id, page in workspace.pages.items()},
         types={page_id: page.type for page_id, page in workspace.pages.items()},
         statuses={page_id: page.status for page_id, page in workspace.pages.items()},
-        show_archived=show_archived,
         archived_ids=frozenset(page_id for page_id, page in workspace.pages.items() if page.archived),
         escape_plain_text=escape_plain_text,
     )
 
 
-def render_tree(workspace: Workspace, show_archived: bool = False) -> str:
-    """The whole (non-archived) tree as one Markdown document, nested by depth.
-
-    Which pages render is unchanged (archived subtrees are still skipped); `show_archived` only
-    flows onto the inline-ref links (as `?archived=true`) so following a ref keeps the archived view.
-    """
+def render_tree(workspace: Workspace) -> str:
+    """The whole (non-archived) tree as one Markdown document, nested by depth; archived subtrees
+    are skipped."""
     out = [f"# {workspace.name}", ""]
-    ref_context = build_ref_context(workspace, show_archived)
+    ref_context = build_ref_context(workspace)
 
     def walk(page_id: str, depth: int) -> None:
         page = workspace.pages[page_id]

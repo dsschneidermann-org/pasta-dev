@@ -34,13 +34,12 @@ def _counter():
     return factory
 
 
-def _context(show_archived=False, archived=()):
+def _context(archived=()):
     return RefContext(
         workspace_id="ws:demo",
         titles={"a:1": "Alpha", "b:2": "Beta"},
         types={"a:1": "test-fields", "b:2": "test-fields"},
         statuses={"a:1": "active", "b:2": "active"},
-        show_archived=show_archived,
         archived_ids=frozenset(archived),
         escape_plain_text=True,
     )
@@ -288,34 +287,29 @@ def test_type_status_html_escapes_its_type_and_status():
 
 def test_a_page_link_colours_its_chip_by_the_target_s_category():
     context = RefContext(workspace_id="ws:demo", titles={"f:1": "Flow"}, types={"f:1": "test-flow"},
-                         statuses={"f:1": "open"}, show_archived=False, archived_ids=frozenset(),
+                         statuses={"f:1": "open"}, archived_ids=frozenset(),
                          escape_plain_text=True)
     out = _children_html(_page(child_ids=["f:1"]), context)
     assert ('<a href="/ws:demo/page/f:1">Flow</a> <span class="tag-type">test-flow</span> '
             '<span class="tag-status" data-category="progress">open</span>') in out
 
 
-_FLAGGED_BETA = '<strong class="archived-flag">(A)</strong> <a href="/ws:demo/page/b:2{query}">Beta</a>'
+_FLAGGED_BETA = '<strong class="archived-flag">(A)</strong> <a href="/ws:demo/page/b:2">Beta</a>'
 
 
 def test_children_html_flags_an_archived_child_below_the_live_ones():
     page = _page(child_ids=["b:2", "a:1"])
     out = _children_html(page, _context(archived=["b:2"]))
-    assert _FLAGGED_BETA.format(query="") in out
+    assert _FLAGGED_BETA in out
     assert out.index("Alpha") < out.index("Beta")
     assert out.count("archived-flag") == 1        # a:1 is not archived
-    # show_archived decides only whether the links carry ?archived=true.
-    shown = _children_html(page, _context(show_archived=True, archived=["b:2"]))
-    assert _FLAGGED_BETA.format(query="?archived=true") in shown
 
 
 def test_references_html_flags_an_archived_target():
     page = _page(links=[{"to": "b:2", "role": "depends-on"}])
     out = _references_html(page, _context(archived=["b:2"]))
-    assert _FLAGGED_BETA.format(query="") in out
+    assert _FLAGGED_BETA in out
     assert '<span class="link-role">depends-on</span>' in out
-    shown = _references_html(page, _context(show_archived=True, archived=["b:2"]))
-    assert _FLAGGED_BETA.format(query="?archived=true") in shown
 
 
 def test_children_html_is_the_none_fallback_when_there_are_none():
@@ -372,7 +366,7 @@ _LINK_MARK = "&nbsp;\N{LINK SYMBOL}"
 _STRIP_OPEN = '<nav class="page-contents" aria-label="Sections">'
 
 
-def _tree_context(show_archived=False):
+def _tree_context():
     """A small tree: p:1 (test-lifecycle) over pinned c:1 and c:2 (test-child) and unpinned f:1."""
     return RefContext(
         workspace_id="ws:demo",
@@ -380,7 +374,6 @@ def _tree_context(show_archived=False):
         types={"p:1": "test-lifecycle", "c:1": "test-child", "c:2": "test-child",
                "f:1": "test-fields"},
         statuses={"p:1": "draft", "c:1": "draft", "c:2": "draft", "f:1": "active"},
-        show_archived=show_archived,
     )
 
 
@@ -428,12 +421,6 @@ def test_contents_strip_ends_its_anchors_with_bottom_when_nothing_is_pinned():
                         '<a href="#footer">Bottom</a></nav>')
 
 
-def test_contents_strip_pinned_child_links_keep_the_archived_view():
-    page = Page(id="p:1", type="test-lifecycle", title="Brief", status="draft", child_ids=["c:1"])
-    nav = _nav(render_page_html(page, LIFECYCLE, _tree_context(show_archived=True)))
-    assert f'<a href="/ws:demo/page/c:1?archived=true">Plan &lt;one&gt;{_LINK_MARK}</a>' in nav
-
-
 def test_contents_strip_leads_with_the_parent_link_on_a_pinned_child():
     page = Page(id="c:1", type="test-child", title="Plan", status="draft", parent_id="p:1")
     nav = _nav(render_page_html(page, CHILD, _tree_context()))
@@ -446,13 +433,6 @@ def test_contents_strip_leads_with_the_parent_link_on_an_unpinned_child():
     nav = _nav(render_page_html(page, FIELDS, _tree_context()))
     assert nav.startswith(_STRIP_OPEN + f'<a href="/ws:demo/page/p:1">Parent{_LINK_MARK}</a>' +
                           '<a href="#section-basics">Basics</a>')
-
-
-def test_contents_strip_parent_link_keeps_the_archived_view():
-    page = Page(id="c:1", type="test-child", title="Plan", status="draft", parent_id="p:1")
-    nav = _nav(render_page_html(page, CHILD, _tree_context(show_archived=True)))
-    assert nav.startswith(_STRIP_OPEN +
-                          f'<a href="/ws:demo/page/p:1?archived=true">Parent{_LINK_MARK}</a>')
 
 
 def test_contents_strip_has_no_parent_link_on_a_root_page():
@@ -526,12 +506,10 @@ TOC = PageType(tag="toc", name="Toc fixture", description="local toc for the ren
                fsm=FSMSpec(name="LocalToc", initial="active", states=("active",)))
 
 
-def test_render_page_html_toc_lists_archived_children_only_when_they_are_shown():
+def test_render_page_html_toc_leaves_its_archived_children_out():
     page = Page(id="toc:1", type="toc", title="Contents", status="active", child_ids=["a:1", "b:2"])
     out = render_page_html(page, TOC, _context(archived=["b:2"]))
     assert "Alpha" in out and "Beta" not in out
-    shown = render_page_html(page, TOC, _context(show_archived=True, archived=["b:2"]))
-    assert _FLAGGED_BETA.format(query="?archived=true") in shown
 
 
 def test_render_page_html_toc_is_its_child_list_alone():

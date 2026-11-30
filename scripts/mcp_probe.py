@@ -6,7 +6,10 @@ verbatim. It is meant to be rerun at will while investigating server bugs (e.g.
 the "StreamableHTTPSessionManager task group was not initialized" error) - a
 failing step and *where* it fails are made obvious rather than swallowed.
 
-Steps: initialize -> notifications/initialized -> tools/list -> tools/call(listWorkspaces).
+Steps: initialize -> notifications/initialized -> tools/list -> tools/call(listWorkspaces) ->
+tools/call(tree) -> tools/call(describeMutations, nextActions) on the first live page ->
+tools/call(renderPage) on the first live toc, then a one-line summary of any failed step. The page
+ids come from the workspace's tree, so the probe never names a page that has since gone.
 
 Usage (server must already be running on the target host/port):
     uv run python scripts/mcp_probe.py                                 # default URL below
@@ -19,12 +22,16 @@ proxy and the real server can end up at different mount points).
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 
 import httpx
 
 DEFAULT_URL = "http://localhost:8000/pasta/mcp"
+
+# The workspace whose pages the probe reads.
+WORKSPACE_ID = "ws:mrteq0c5-238cf6"
 
 # Any recent protocol version works - FastMCP negotiates down in the initialize
 # result if it prefers another. This is just what the probe offers.
@@ -89,8 +96,49 @@ def rpc(request_id, method: str, params=None) -> dict:
     return message
 
 
-def run(url: str) -> None:
+def frames_of(body) -> list:
+    """The JSON-RPC messages in a decoded body: an SSE body is already a list of frames."""
+    return body if isinstance(body, list) else [body]
+
+
+def is_error(body) -> bool:
+    """Whether a decoded body carries a JSON-RPC error or a tool result flagged isError."""
+    return any(isinstance(frame, dict) and ("error" in frame or frame.get("result", {}).get("isError"))
+               for frame in frames_of(body))
+
+
+def tool_payload(body):
+    """The value a tools/call returned: its structured content, else the JSON in its text."""
+    for frame in frames_of(body):
+        if isinstance(frame, dict) and "result" in frame:
+            result = frame["result"]
+            if "structuredContent" in result:
+                return result["structuredContent"]
+            text = "".join(part.get("text", "") for part in result.get("content", []))
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+def first_pages(tree) -> tuple[str | None, str | None]:
+    """The ids of the first toc and the first other page in a tree() result, depth first."""
+    def walk(nodes):
+        for node in nodes:
+            yield node
+            yield from walk(node.get("children", []))
+
+    pages = list(walk((tree or {}).get("nodes", [])))
+    toc_id = next((page["id"] for page in pages if page["type"] == "toc"), None)
+    page_id = next((page["id"] for page in pages if page["type"] != "toc"), None)
+    return toc_id, page_id
+
+
+def run(url: str) -> list[str]:
+    """Run every step against `url` and return the labels of the steps that failed."""
     headers = dict(BASE_HEADERS)
+    failures: list[str] = []
     print(f"MCP endpoint: {url}")
 
     with httpx.Client(timeout=15.0) as client:
@@ -112,7 +160,7 @@ def run(url: str) -> None:
 
         if init.status_code >= 400:
             print("\ninitialize failed - stopping here (the rest of the handshake needs a session).")
-            return
+            return ["initialize"]
 
         # FastMCP hands back the session id in a response header; echo it on every
         # subsequent request.
@@ -124,47 +172,58 @@ def run(url: str) -> None:
         note = client.post(url, headers=headers, json=rpc(None, "notifications/initialized"))
         show("notifications/initialized", note)
 
+        request_ids = itertools.count(2)
+
+        def call(label: str, method: str, params=None):
+            response = client.post(url, headers=headers, json=rpc(next(request_ids), method, params))
+            body = show(label, response)
+            if response.status_code >= 400 or is_error(body):
+                failures.append(label)
+            return body
+
+        def call_tool(name: str, arguments: dict):
+            return call(f"tools/call {name}", "tools/call", {"name": name, "arguments": arguments})
+
         # 3. tools/list - confirms the mounted tool set is reachable through this endpoint.
-        tools = client.post(url, headers=headers, json=rpc(2, "tools/list"))
-        show("tools/list", tools)
+        call("tools/list", "tools/list")
 
-        # 4. tools/call listWorkspaces - a real, side-effect-free tool round-trip.
-        call = client.post(
-            url,
-            headers=headers,
-            json=rpc(3, "tools/call", {"name": "listWorkspaces", "arguments": {}}),
-        )
-        show("tools/call listWorkspaces", call)
+        # 4. listWorkspaces - a real, side-effect-free tool round-trip.
+        call_tool("listWorkspaces", {})
 
-        # 5. tools/call nextActions - demonstrate page states.
-        call = client.post(
-            url,
-            headers=headers,
-            json=rpc(3, "tools/call", {"name": "describeMutations", "arguments": {}}),
-        )
-        show("tools/call describeMutations", call)
+        # 5. tree - the live pages the remaining steps read.
+        toc_id, page_id = first_pages(tool_payload(call_tool("tree", {"workspaceId": WORKSPACE_ID})))
 
-        # 5. tools/call nextActions - demonstrate page states.
-        call = client.post(
-            url,
-            headers=headers,
-            json=rpc(3, "tools/call", {"name": "nextActions", "arguments": {
-                "workspaceId": "ws:mrteq0c5-238cf6",
-                "pageId": "feature-brief:msar0xh2-b79823",
-            }}),
-        )
-        show("tools/call nextActions", call)
+        # 6. describeMutations and nextActions - a page's commands and its FSM state.
+        if page_id is None:
+            print(f"\nno live page in {WORKSPACE_ID} - skipping describeMutations and nextActions")
+        else:
+            call_tool("describeMutations", {"workspaceId": WORKSPACE_ID, "pageId": page_id})
+            call_tool("nextActions", {"workspaceId": WORKSPACE_ID, "pageId": page_id})
+
+        # 7. renderPage on a toc - its child list, with archived children left out.
+        if toc_id is None:
+            print(f"\nno live toc in {WORKSPACE_ID} - skipping renderPage")
+        else:
+            call_tool("renderPage", {"workspaceId": WORKSPACE_ID, "pageId": toc_id})
+
+    return failures
+
 
 def main() -> None:
+    # Bodies print verbatim, and a pipe on Windows defaults to a code page that cannot encode them.
+    sys.stdout.reconfigure(encoding="utf-8")
     url = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_URL
     try:
-        run(url)
+        failures = run(url)
     except httpx.ConnectError:
         print(f"\nCould not connect to {url} - is the server running on that host/port?")
         sys.exit(1)
     except httpx.RequestError as exc:
         print(f"\nRequest to {url} failed: {type(exc).__name__}: {exc}")
         sys.exit(1)
+    print("\n=== summary ===")
+    print("every step succeeded" if not failures else f"failed: {', '.join(failures)}")
+    sys.exit(1 if failures else 0)
 
 
 if __name__ == "__main__":
