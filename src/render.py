@@ -256,12 +256,12 @@ def _field_parts(field_spec: FieldSpec, value: Any,
 
 
 def _render_child_pages(page: Page, ref_context: RefContext | None = None,
-                        listing: bool = False) -> str:
+                        toc_listing: bool = False) -> str:
     """A bullet list linking to this page's DIRECT children (each child lists its own children).
 
-    An archived child is listed with a bold `**(A)**` marker before the link, and a `listing` leaves
-    archived children out. With no `ref_context` (a direct render with no workspace) a child is
-    listed as its bare id; an empty list renders the `*None.*` fallback.
+    An archived child is listed with a bold `**(A)**` marker before the link, and a `toc_listing`
+    leaves archived children out. With no `ref_context` (a direct render with no workspace) a child
+    is listed as its bare id; an empty list renders the `*None.*` fallback.
     """
     # Stable partition: archived children sink below non-archived ones, each group's order preserved
     # (`sorted` is stable, `False < True`).
@@ -271,7 +271,7 @@ def _render_child_pages(page: Page, ref_context: RefContext | None = None,
     lines: list[str] = []
     for child_id in sorted(page.child_ids, key=_is_archived):
         archived = _is_archived(child_id)
-        if archived and listing:
+        if archived and toc_listing:
             continue
         prefix = "**(A)** " if archived else ""
         if ref_context is None or child_id not in ref_context.titles:
@@ -349,7 +349,7 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
     if page_type.tag == "toc":
         # A toc's References list is always empty (no addLink) and its whole purpose is the child list,
         # so emit only that list - unheadered - as the table of contents.
-        parts.append(("text", f"{_render_child_pages(page, ref_context, listing=True)}\n\n"))
+        parts.append(("text", f"{_render_child_pages(page, ref_context, toc_listing=True)}\n\n"))
     else:
         parts.extend([("section-title", f"{section_heading} References"),
                       ("text", f"\n\n{_render_references(page, ref_context)}\n\n"),
