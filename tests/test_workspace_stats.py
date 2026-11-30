@@ -6,7 +6,7 @@ run in production_mode.
 """
 
 from src.model import Deleted, Page, Workspace
-from src.serialize import page_file_bytes
+from src.serialize import page_file_bytes, workspace_from_dict, workspace_to_dict
 from src.store import DiskUsage
 from src.workspace_stats import WorkspaceStats, estimated_words, workspace_figures
 
@@ -40,8 +40,10 @@ def test_figures_add_what_was_deleted_to_what_the_file_holds(production_mode):
     assert figures.archive_bytes == page_file_bytes(workspace.pages["simple-change:old"], "\n")
 
 
-def test_figures_without_tallies_count_only_the_file(production_mode):
-    figures = workspace_figures(_workspace(None), "\n")
+def test_figures_of_a_file_without_tallies_count_only_the_file(production_mode):
+    data = workspace_to_dict(_workspace(Deleted(5, 4000, 2)))
+    del data["deleted"]
+    figures = workspace_figures(workspace_from_dict(data), "\n")
     assert figures.lifetime_pages == 5 and figures.lifetime_ended == 2 and figures.deleted_bytes == 0
 
 

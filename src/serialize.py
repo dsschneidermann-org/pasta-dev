@@ -72,7 +72,7 @@ def workspace_to_dict(workspace: Workspace) -> dict[str, Any]:
         "root_page_ids": list(workspace.root_page_ids),
         "created_at": workspace.created_at,
         "updated_at": workspace.updated_at,
-        "deleted": None if workspace.deleted is None else {
+        "deleted": {
             "pages": workspace.deleted.pages,
             "bytes": workspace.deleted.bytes,
             "ended": workspace.deleted.ended,
@@ -82,9 +82,10 @@ def workspace_to_dict(workspace: Workspace) -> dict[str, Any]:
     }
 
 
-def _deleted_from(value: Any) -> Deleted | None:
+def _deleted_from(value: Any) -> Deleted:
+    """A file from before the tallies existed has deleted nothing so far."""
     if not isinstance(value, dict):
-        return None
+        return Deleted()
     return Deleted(int(value.get("pages", 0)), int(value.get("bytes", 0)), int(value.get("ended", 0)))
 
 

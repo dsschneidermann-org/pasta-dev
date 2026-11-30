@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .archive_state import archive_state
-from .model import Deleted, Workspace
+from .model import Workspace
 from .render_listing import board_counts
 from .serialize import page_file_bytes
 from .status_category import IN_PROGRESS, TODO
@@ -56,8 +56,8 @@ class WorkspaceStats:
 
 
 def workspace_figures(workspace: Workspace, newline: str) -> WorkspaceFigures:
-    """The figures of `workspace`; a workspace not yet backfilled counts as having deleted nothing."""
-    deleted = workspace.deleted or Deleted()
+    """The figures of `workspace`: what its file holds plus what cleanup deleted from it."""
+    deleted = workspace.deleted
     live = board_counts(tree(workspace))
     state = archive_state(workspace)
     archive_bytes = sum(page_file_bytes(page, newline) for page_id, page in workspace.pages.items()

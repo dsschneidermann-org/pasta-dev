@@ -1,5 +1,5 @@
 """Integration tests for the deleted tallies a workspace keeps (src.store, src.serialize): what a page
-takes in the workspace file, what cleanup's deletions add, and the backfill from the backups.
+takes in the workspace file, and what cleanup's deletions add.
 
 Workspaces are built from Page objects and written with the store's own writer where the bytes on disk
 matter, because a toc cannot be created through the store in test mode and the file is what is measured.
@@ -81,22 +81,6 @@ def test_delete_pages_ignores_an_id_it_does_not_hold(production_mode):
     assert list(workspace.pages) == ["toc:f", "simple-change:done"]
 
 
-def test_history_deleted_sums_what_each_snapshot_lost_to_the_next(production_mode):
-    def snapshot(*kept):
-        pages = {"a": _change("simple-change:a", "closed", archived=True),
-                 "b": _change("simple-change:b", "draft", archived=True),
-                 "c": _change("simple-change:c", "open"), "d": _change("simple-change:d", "open")}
-        return _features(*(pages[key] for key in kept))
-    first, second, live = snapshot("a", "b", "c", "d"), snapshot("c", "d"), snapshot("c")
-    expected_bytes = sum(page_file_bytes(first.pages[page_id], "\n")
-                         for page_id in ("simple-change:a", "simple-change:b"))
-    expected_bytes += page_file_bytes(second.pages["simple-change:d"], "\n")
-
-    assert store.history_deleted([first, second, live], "\n") == Deleted(3, expected_bytes, 1)
-    assert store.history_deleted([live], "\n") == Deleted()
-    assert store.history_deleted([], "\n") == Deleted()
-
-
 # --- the store's writes keep the tallies ------------------------------------
 
 NOW = datetime(2026, 11, 30, 13, 0, tzinfo=timezone.utc)
@@ -110,13 +94,20 @@ def test_a_created_workspace_starts_with_nothing_deleted(tmp_path):
 
 def _swept(tmp_path, deleted, expires_at):
     """Write a workspace holding an archived closed item set to delete, sweep it, and return the
-    stored workspace before the sweep and after it."""
+    stored workspace before the sweep and after it. `deleted` None writes a file without the key, as
+    one from before the tallies existed."""
     store = Store(tmp_path)
     doomed = _change("simple-change:old", "closed", archived=True)
     doomed.delete_scheduled, doomed.expires_at = True, expires_at
     workspace = _features(_change("simple-change:busy", "open"), doomed)
-    workspace.id, workspace.deleted = "ws:sweep", deleted
-    _write(store, workspace)
+    workspace.id = "ws:sweep"
+    if deleted is not None:
+        workspace.deleted = deleted
+    path = _write(store, workspace)
+    if deleted is None:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["deleted"]
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     before = store.load_workspace("ws:sweep")
     store.cleanup_workspace("ws:sweep", NOW)
     return before, store.load_workspace("ws:sweep")
@@ -129,9 +120,11 @@ def test_cleanup_adds_what_it_prunes_to_the_tallies(tmp_path, production_mode):
     assert after.deleted == Deleted(1, 10, 0).plus(Deleted(1, pruned, 1))
 
 
-def test_cleanup_leaves_a_workspace_without_tallies_to_the_backfill(tmp_path, production_mode):
-    _before, after = _swept(tmp_path, None, PAST)
-    assert "simple-change:old" not in after.pages and after.deleted is None
+def test_a_file_without_tallies_counts_from_its_first_cleanup(tmp_path, production_mode):
+    before, after = _swept(tmp_path, None, PAST)
+    assert before.deleted == Deleted()
+    pruned = page_file_bytes(before.pages["simple-change:old"], os.linesep)
+    assert after.deleted == Deleted(1, pruned, 1)
 
 
 def test_a_sweep_that_only_stamps_changes_no_tally(tmp_path, production_mode):

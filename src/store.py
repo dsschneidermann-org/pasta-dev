@@ -342,7 +342,7 @@ class Store:
     def create_workspace(self, name: str) -> Workspace:
         if not name or not name.strip():
             raise ValidationError("Workspace name must be a non-empty string.")
-        workspace = Workspace(id=new_id("ws"), name=name, created_at=_now(), updated_at=_now(), deleted=Deleted())
+        workspace = Workspace(id=new_id("ws"), name=name, created_at=_now(), updated_at=_now())
         with self._transaction_lock_for(workspace.id):
             self._write_file(self._path_for(workspace.id), workspace)
         return workspace
@@ -554,10 +554,7 @@ class Store:
                 workspace.pages[page_id].expires_at = expiry
             pruned = [page_id for removed in sweep.prune.values() for page_id in removed]
             if pruned:
-                gone = delete_pages(workspace, pruned, os.linesep)
-                # Without tallies yet, the backfill counts this deletion later, from the backup above.
-                if workspace.deleted is not None:
-                    workspace.deleted = workspace.deleted.plus(gone)
+                workspace.deleted = workspace.deleted.plus(delete_pages(workspace, pruned, os.linesep))
             self._touch_and_save(workspace)
             return cleanup.SweepReport(
                 workspace_id, len(sweep.stamp), len(sweep.clear), pruned, backup, None
@@ -1243,21 +1240,6 @@ def delete_pages(workspace: Workspace, removed: Collection[str], newline: str) -
     ended_before = ended_items(workspace)
     cleanup.delete_subtree(workspace, present)
     return Deleted(len(present), size, ended_before - ended_items(workspace))
-
-
-def history_deleted(snapshots: Iterable[Workspace], newline: str) -> Deleted:
-    """What cleanup deleted across `snapshots` in time order: each pre-prune backup, then the live
-    workspace. Cleanup is the only thing that deletes pages and it backs up first, so the pages one
-    snapshot holds and the next lacks are what it deleted, in the state it deleted them. Keeps two
-    snapshots at a time and changes every one but the last."""
-    total = Deleted()
-    previous: Workspace | None = None
-    for snapshot in snapshots:
-        if previous is not None:
-            gone = [page_id for page_id in previous.pages if page_id not in snapshot.pages]
-            total = total.plus(delete_pages(previous, gone, newline))
-        previous = snapshot
-    return total
 
 
 def in_archive(workspace: Workspace, page_id: str) -> bool:

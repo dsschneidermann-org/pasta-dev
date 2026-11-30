@@ -89,8 +89,7 @@ class Workspace:
     created_at: str = ""
     updated_at: str = ""
     guidance_config: dict[str, str] = field(default_factory=dict)
-    # None until the backfill has given a workspace from before the counters its history.
-    deleted: Deleted | None = None
+    deleted: Deleted = field(default_factory=Deleted)
 
     def get_page(self, page_id: str) -> Page | None:
         return self.pages.get(page_id)

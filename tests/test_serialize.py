@@ -122,11 +122,13 @@ def test_page_copy_carries_archived_at_and_kept():
     assert copied is not page and copied.archived_at == "2026-11-25T09:14:03+00:00" and copied.kept is True
 
 
-def _sample_workspace(deleted):
-    return Workspace(id="ws:1", name="demo", root_page_ids=["architecture:1"],
-                     pages={"architecture:1": _sample_page()},
-                     created_at="2026-07-20T00:00:00+00:00", updated_at="2026-07-21T00:00:00+00:00",
-                     deleted=deleted)
+def _sample_workspace(deleted=None):
+    workspace = Workspace(id="ws:1", name="demo", root_page_ids=["architecture:1"],
+                          pages={"architecture:1": _sample_page()},
+                          created_at="2026-07-20T00:00:00+00:00", updated_at="2026-07-21T00:00:00+00:00")
+    if deleted is not None:
+        workspace.deleted = deleted
+    return workspace
 
 
 def test_workspace_deleted_tallies_round_trip():
@@ -134,18 +136,18 @@ def test_workspace_deleted_tallies_round_trip():
     assert workspace_from_dict(workspace_to_dict(workspace)) == workspace
 
 
-def test_workspace_without_tallies_writes_null_after_updated_at():
-    data = workspace_to_dict(_sample_workspace(None))
-    assert data["deleted"] is None
+def test_a_new_workspace_writes_zero_tallies_after_updated_at():
+    data = workspace_to_dict(_sample_workspace())
+    assert data["deleted"] == {"pages": 0, "bytes": 0, "ended": 0}
     assert list(data) == ["id", "name", "status", "root_page_ids", "created_at", "updated_at",
                           "deleted", "guidance_config", "pages"]
 
 
-def test_workspace_deleted_defaults_to_none_for_legacy_files():
-    # a workspace written before the deleted tallies existed loads as never backfilled
+def test_workspace_deleted_defaults_to_nothing_deleted_for_legacy_files():
+    # a workspace written before the deleted tallies existed counts from its next cleanup
     data = workspace_to_dict(_sample_workspace(Deleted(1, 2, 3)))
     del data["deleted"]
-    assert workspace_from_dict(data).deleted is None
+    assert workspace_from_dict(data).deleted == Deleted()
 
 
 def test_deleted_tallies_add_field_by_field():
