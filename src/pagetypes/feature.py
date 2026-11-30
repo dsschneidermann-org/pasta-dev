@@ -10,6 +10,7 @@ from ._stage_guidance import (
     BUILDING,
     FEATURE_BRIEF_DONE,
     FEATURE_BRIEF_REVIEW,
+    FEATURE_BRIEF_SHIPPED,
     GROUNDING,
     PLANNING,
     PLAN_REVIEW,
@@ -300,6 +301,7 @@ _FEATURE_BRIEF = PageType(
             ("building", BUILDING),
             ("review", FEATURE_BRIEF_REVIEW),
             ("done", FEATURE_BRIEF_DONE),
+            ("shipped", FEATURE_BRIEF_SHIPPED),
         ),
     ),
     # On createPage, create the three pinned children in the same commit; author into those.

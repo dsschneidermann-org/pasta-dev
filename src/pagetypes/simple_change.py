@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ._stage_guidance import DONE, REVIEW, SIMPLE_CHANGE_DRAFT, SIMPLE_CHANGE_OPEN
+from ._stage_guidance import CLOSED, DONE, REVIEW, SIMPLE_CHANGE_DRAFT, SIMPLE_CHANGE_OPEN
 from ._workspace_guidance import (
     GROUNDING_TOOL_DESC,
     GROUNDING_TOOL_FIELD,
@@ -128,6 +128,7 @@ _SIMPLE_CHANGE = PageType(
             ("open", SIMPLE_CHANGE_OPEN),
             ("review", REVIEW),
             ("done", DONE),
+            ("closed", CLOSED),
         ),
     ),
 )
