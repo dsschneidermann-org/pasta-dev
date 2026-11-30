@@ -234,17 +234,34 @@ def _board(workspace_id: str, heading: dict[str, Any], pages: list[dict[str, Any
             f'<span class="board-summary">{summary}</span></h2>{body}</section>')
 
 
+def _boards(tree: dict[str, Any]) -> list[tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any] | None, bool]]:
+    """The board view's boards in order: each one's heading, its pages, the parent its cards are listed
+    under, and whether it is a reference toc's single grid. A toc's board holds its direct children; a
+    top-level page that is no toc is a board of one."""
+    return [(node, node["children"], node, _is_reference_toc(node)) if _is_toc(node)
+            else (node, [node], None, False)
+            for node in tree.get("nodes", [])]
+
+
+def board_counts(tree: dict[str, Any]) -> dict[str, int]:
+    """How many pages the board view puts in To do, In progress and Ended, over every board that is not
+    a reference toc's grid. Every category is a key, 0 when empty."""
+    counts = dict.fromkeys(CATEGORY_ORDER, 0)
+    for _heading, pages, _parent, reference in _boards(tree):
+        if not reference:
+            for category, members in _groups(pages):
+                counts[category] += len(members)
+    return counts
+
+
 def render_board_html(tree: dict[str, Any], archive: bool = False) -> str:
     """The workspace page's board view: a board per top-level toc, with a column per category of its
     pages, or one grid for a reference toc. A top-level page that is no toc gets a board of its own."""
-    nodes = tree.get("nodes", [])
-    if not nodes:
+    if not tree.get("nodes"):
         return _NO_PAGES
     workspace_id = str(tree.get("workspaceId"))
-    return "".join(
-        _board(workspace_id, node, node["children"], node, archive, _is_reference_toc(node)) if _is_toc(node)
-        else _board(workspace_id, node, [node], None, archive, reference=False)
-        for node in nodes)
+    return "".join(_board(workspace_id, heading, pages, parent, archive, reference)
+                   for heading, pages, parent, reference in _boards(tree))
 
 
 def render_archive_banner_html(tree: dict[str, Any]) -> str:

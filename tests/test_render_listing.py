@@ -3,7 +3,13 @@
 import copy
 import re
 
-from src.render_listing import render_archive_banner_html, render_board_html, render_nav_html, render_rows_html
+from src.render_listing import (
+    board_counts,
+    render_archive_banner_html,
+    render_board_html,
+    render_nav_html,
+    render_rows_html,
+)
 
 
 def _node(id, type, status, title=None, children=()):
@@ -341,3 +347,38 @@ def test_the_banner_counts_disconnected_roots_and_offers_them_to_the_whole_archi
     out = render_archive_banner_html(DISCONNECTED)
     assert "<p>2 archived pages with 1 beneath. 0 set to keep, 0 set to delete.</p>" in out
     assert '<input type="hidden" name="ids" value="test-flow:lost">' in out
+
+
+# --- board_counts: the board's own count, for the front page ---------------------
+
+_NONE = {"todo": 0, "progress": 0, "ended": 0}
+
+
+def test_board_counts_a_work_toc_s_direct_children_by_category():
+    assert board_counts(WORK) == {"todo": 2, "progress": 1, "ended": 1}
+
+
+def test_board_counts_nothing_in_a_reference_toc_or_an_empty_tree():
+    assert board_counts(REFERENCE) == _NONE
+    assert board_counts(_tree()) == _NONE
+    assert board_counts(_tree(_node("toc:e", "toc", "active", "Empty"))) == _NONE
+
+
+def test_board_counts_a_top_level_page_as_a_board_of_one_and_never_a_grandchild():
+    tree = _tree(
+        _node("test-flow:top", "test-flow", "closed"),
+        _node("toc:f", "toc", "active", "Features", [
+            _node("test-flow:item", "test-flow", "open", children=[_node("test-flow:kid", "test-flow", "closed")]),
+        ]))
+    assert board_counts(tree) == {"todo": 0, "progress": 1, "ended": 1}
+
+
+def test_board_counts_equal_the_counts_the_board_prints():
+    tree = _tree(*WORK["nodes"], *REFERENCE["nodes"], _node("test-flow:top", "test-flow", "draft"),
+                 _node("toc:b", "toc", "active", "Bugs", [_node("test-flow:b1", "test-flow", "closed"),
+                                                          _node("test-flow:b2", "test-flow", "closed")]))
+    printed = dict.fromkeys(("todo", "progress", "ended"), 0)
+    for category, count in re.findall(r'<span class="board-count" data-category="(\w+)">(\d+) ',
+                                      render_board_html(tree)):
+        printed[category] += int(count)
+    assert board_counts(tree) == printed == {"todo": 3, "progress": 1, "ended": 3}
