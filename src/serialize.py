@@ -7,7 +7,7 @@ to keep an explicit, stable on-disk shape independent of the dataclass internals
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 from .model import Deleted, Page, Workspace
 
@@ -86,7 +86,8 @@ def _deleted_from(value: Any) -> Deleted:
     """A file from before the tallies existed has deleted nothing so far."""
     if not isinstance(value, dict):
         return Deleted()
-    return Deleted(int(value.get("pages", 0)), int(value.get("bytes", 0)), int(value.get("ended", 0)))
+    counts = cast(dict[str, Any], value)
+    return Deleted(int(counts.get("pages", 0)), int(counts.get("bytes", 0)), int(counts.get("ended", 0)))
 
 
 def workspace_from_dict(data: dict[str, Any]) -> Workspace:

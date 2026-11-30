@@ -167,8 +167,8 @@ def _totals(workspaces: list[WorkspaceStats], now: datetime) -> str:
     faces = [(relative_time(newest, now) if newest else "unknown", "Last activity (any)"),
              (f"{sum(stats.figures.in_progress for stats in workspaces):,}", "In progress"),
              (f"{sum(stats.events for stats in workspaces):,}", "Timeline events")]
-    rotating = "".join(f'<span class="st-face st-face-{index}"><span class="st-n">{_escape(value)}</span>'
-                       f'<span class="st-l">{_escape(label)}</span></span>'
+    rotating = "".join((f'<span class="st-face st-face-{index}"><span class="st-n">{_escape(value)}</span>'
+                        f'<span class="st-l">{_escape(label)}</span></span>')
                        for index, (value, label) in enumerate(faces))
     tiles.append(f'<div class="st-total"><span class="st-rot" aria-hidden="true">{rotating}</span>{_DOTS}</div>')
     return f'<div class="st-totals">{"".join(tiles)}</div>'
