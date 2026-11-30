@@ -18,8 +18,8 @@ from .workspace_stats import WorkspaceStats, estimated_words
 PROMPT = "\n".join([
     'Set up a new pasta workspace for my project, "<project name>".',
     "1. Call instructions, then createWorkspace with that name, then tree on it.",
-    '2. If it is empty, create the four toc pages and a document page titled "Project Overview" under '
-    "Documentation and fill it from the repository's README.",
+    ('2. If it is empty, create the four toc pages and a document page titled "Project Overview" under '
+     "Documentation and fill it from the repository's README."),
     "3. Report to the user and ask if the workspace id and name should be stored in memory.",
 ])
 

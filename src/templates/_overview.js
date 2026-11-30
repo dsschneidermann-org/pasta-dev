@@ -11,14 +11,22 @@
     waited += STEP;
     if (waited < EVERY) return;
     waited = 0;
-    face = (face + 1) % 3;
+    face = (face + 1) % 2;
     document.body.setAttribute("data-rot", String(face));
   }, STEP);
+
+  // The prompt is a template: the typed project name takes the place of its placeholder.
+  document.addEventListener("input", function (event) {
+    if (event.target.id !== "st-project") return;
+    var prompt = document.getElementById("st-prompt");
+    var name = event.target.value.trim();
+    prompt.value = prompt.defaultValue.split("<project name>").join(name || "<project name>");
+  });
 
   document.addEventListener("click", function (event) {
     var button = event.target.closest && event.target.closest("[data-copy]");
     if (!button) return;
-    var text = document.getElementById(button.dataset.copy).textContent;
+    var text = document.getElementById(button.dataset.copy).value;
     function failed() { button.textContent = "Select the text and copy it"; }
     try {
       navigator.clipboard.writeText(text).then(function () { button.textContent = "Copied"; }, failed);

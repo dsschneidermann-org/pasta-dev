@@ -367,7 +367,7 @@ body.dark {
 .st-total .st-l { display: block; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase;
     color: var(--text-muted); }
 .st-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.6rem; }
-.st-panel { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.2rem; border-radius: 14px;
+.st-panel { display: flex; flex-direction: column; gap: 0.9rem; padding: 0.9rem 1.2rem 1.1rem 1.2rem; border-radius: 14px;
     border: 1px solid var(--border); background: var(--background-alt); color: inherit; text-decoration: none;
     transition: border-color 0.1s linear, box-shadow 0.1s linear; }
 a.st-panel:hover { text-decoration: none; border-color: var(--links); box-shadow: 0 0 0 1px var(--links); }
@@ -403,35 +403,34 @@ a.st-panel:hover .st-open, a.st-panel:focus-visible .st-open { opacity: 1; }
 .st-bar { display: block; flex: none; height: 4px; border-radius: 2px; background: var(--border);
     overflow: hidden; margin-top: auto; }
 .st-bar i { display: block; height: 100%; background: var(--archive-accent); }
-/* The rotating tile: three faces share one grid cell, so it is as tall as its tallest face and never jumps.
+/* The rotating tile: its faces share one grid cell, so it is as tall as its tallest face and never jumps.
    Only the faces fade, the old one out and then the new one in; the first shows before the page's script
    has run. */
 .st-rot { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; overflow: hidden; }
 .st-face { grid-area: 1 / 1; display: block; opacity: 0; visibility: hidden;
     transition: opacity 0.35s linear, visibility 0s linear 0.35s; }
-body:not([data-rot]) .st-face-0, body[data-rot="0"] .st-face-0, body[data-rot="1"] .st-face-1,
-body[data-rot="2"] .st-face-2 { opacity: 1; visibility: visible;
-    transition: opacity 0.35s linear 0.35s, visibility 0s linear 0.35s; }
+body:not([data-rot]) .st-face-0, body[data-rot="0"] .st-face-0, body[data-rot="1"] .st-face-1 {
+    opacity: 1; visibility: visible; transition: opacity 0.35s linear 0.35s, visibility 0s linear 0.35s; }
 .st-dots { position: absolute; top: 0.45rem; right: 0.5rem; display: flex; gap: 3px; }
 .st-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--border); }
 body:not([data-rot]) .st-dots i:nth-child(1), body[data-rot="0"] .st-dots i:nth-child(1),
-body[data-rot="1"] .st-dots i:nth-child(2), body[data-rot="2"] .st-dots i:nth-child(3) {
-    background: var(--text-muted); }
+body[data-rot="1"] .st-dots i:nth-child(2) { background: var(--text-muted); }
 @media (prefers-reduced-motion: reduce) {
     .st-face, body[data-rot] .st-face { transition: none !important; }
 }
 .st-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
     clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.st-howto { padding: 1.2rem 1.3rem; border-radius: 14px; border: 1px solid var(--border);
+.st-howto { margin: 0 0 2rem; padding: 1.2rem 1.3rem; border-radius: 14px; border: 1px solid var(--border);
     background: var(--background); }
 .st-howto h2 { margin: 0 0 0.3rem; font-size: 1.1rem; }
 .st-howto p { margin: 0.2rem 0 0.8rem; color: var(--text-muted); }
-.st-prompt { margin: 0; padding: 0.9rem 1rem; border-radius: 8px; background: var(--background-body);
-    border: 1px solid var(--border); white-space: pre-wrap; color: var(--text-main);
+.st-project { display: inline-block; width: 16rem; max-width: 100%; margin: 0.3rem 0 0; }
+.st-prompt { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin: 0; padding: 0.9rem 1rem;
+    border-radius: 8px; background: var(--background-body); border: 1px solid var(--border); color: var(--text-main);
     font: 0.85rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .st-copy { margin-top: 0.6rem; }
-/* Three columns from 970px; below that a panel is under 300px wide and its tiles clip. */
-@media (max-width: 969px) {
+/* Two columns at 1000px and below. */
+@media (max-width: 1000px) {
     .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Tighter panels, so two columns hold down to 621px. */
