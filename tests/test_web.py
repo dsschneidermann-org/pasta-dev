@@ -84,6 +84,24 @@ def test_the_front_page_ignores_the_archive_query(client):
     assert client.get("/?archived=true").status_code == 200
 
 
+_BACK = '<div class="heading-back"><h1>demo</h1><a class="back-link" href="/">&larr; All workspaces</a></div>'
+
+
+def test_the_workspace_view_links_back_to_the_front_page_right_after_its_title(client):
+    workspace = server.STORE.create_workspace("demo")
+    for path in (f"/{workspace.id}", f"/{workspace.id}?archived=true"):
+        text = client.get(path).text
+        assert _BACK in text
+        assert text.index(_BACK) < text.index("<hr />")
+
+
+def test_no_other_view_has_the_back_link(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Page").page
+    for path in ("/", f"/{workspace.id}/page/{page.id}", f"/{workspace.id}/timeline", f"/{workspace.id}/guidance"):
+        assert "back-link" not in client.get(path).text, path
+
+
 def test_tree_route_links_pages_workspace_scoped(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-fields", "Page title").page
