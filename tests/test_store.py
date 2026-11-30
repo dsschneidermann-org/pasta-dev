@@ -1903,6 +1903,17 @@ def test_setting_a_feature_to_delete_still_sets_its_pinned_children(STORE):
     assert loaded.pages[feature.children[0].id].delete_scheduled is True      # mirrors its parent
 
 
+def test_restore_works_on_an_archived_page_beneath_a_root(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, child.id)
+    STORE.archive_page(workspace.id, parent.id)
+    restored = STORE.unarchive_page(workspace.id, child.id)          # not a root, yet Restore is allowed
+    assert restored.archived is False
+    assert STORE.load_workspace(workspace.id).pages[parent.id].child_ids == [child.id]   # stays filed in place
+
+
 def test_keep_refuses_an_archived_page_beneath_a_root(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
