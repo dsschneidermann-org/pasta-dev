@@ -65,3 +65,38 @@ node scripts/tests/timeline/check_drag.js payload.json src/templates/_timeline.j
 The stub DOM records what the renderer asks for; it does not lay out, paint or hit-test. Styling,
 theme colours, overlapping labels and how a real browser routes pointer events are not checked here -
 look at the page in a browser for those.
+
+## Frame checks in a browser
+
+`run_frames.py` checks what the stub DOM cannot: how smoothly a real browser plays the Timeline, and
+whether the activity timeline slows the page it sits on. It renders the workspace page and the
+Timeline the way the web UI serves them, from a copy of the data dir, serves them from a local
+server with the live sockets stubbed out, and drives them in headless Edge or Chrome over the
+DevTools protocol (`check_frames.mjs`). It needs Node.js and Edge or Chrome, and runs in about a
+minute:
+
+```bash
+uv run python scripts/tests/timeline/run_frames.py
+```
+
+| Option | Default | Use |
+|---|---|---|
+| `--data-dir DIR` | `$PASTA_DATA_DIR`, else `.pasta-data` | Where the workspace and its logs live. It is copied, never written. |
+| `--workspace WS_ID` | `ws:mrteq0c5-238cf6` | Which workspace to draw. It needs at least 40 logged calls. |
+| `--browser EXE` | Edge or Chrome, on `PATH` or in its usual place | The browser to drive. |
+
+Each page is opened once to warm the browser up before anything is measured. Then:
+
+| Check | Passes when |
+|---|---|
+| timeline replay | Replaying the whole history from the start, at most 1 percent of steady frames (after the first 30) take over 33 ms - the smoothness the Timeline was built to. |
+| hover with the activity open | Moving the pointer on and off the workspace page's links with the activity open and at rest, the 95th percentile of the hover events' Event Timing duration is within two frames (33 ms) of the same page with the activity removed, and at most 1 percent of steady frames are slow. |
+
+A third line, `INFO`, measures the activity open while a call arrives every 1.5 s, the pushes being
+the workspace's last 40 calls as each landed. It is reported, not held to a bar: every call redraws
+the whole activity, which still costs one long task of around 100 ms.
+
+The numbers depend on the machine and on whether the browser got the GPU. To see the checks catch a
+regression, copy `run_frames.py` and `check_frames.mjs` into this folder of a checkout of an older
+commit and run the same command there: at 6807ef5, before the drawing got a layer of its own, the
+timeline replay and the hover check both fail, a hover taking seconds.

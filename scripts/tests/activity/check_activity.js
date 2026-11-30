@@ -66,6 +66,7 @@ const SLID = payload([1010, 1020, 1030, 1040]);     // the window slid past 1000
 function load(script, data, options = {}) {
   const created = [], ids = {}, documentListeners = {}, frames = [], timers = [], sockets = [];
   for (const id of IDS) ids[id] = makeElement(id, created);
+  ids["ac-stage"].parentElement = makeElement("div", created);   // the viewport _activity.html wraps it in
   ids["ac-play"].textContent = "Play";                         // as _activity.html serves them
   ids["ac-feed"].hidden = true;
   ids["ac-feed-toggle"].textContent = "▸";
