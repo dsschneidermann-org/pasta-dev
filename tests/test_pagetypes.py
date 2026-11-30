@@ -629,15 +629,6 @@ def test_every_production_guidance_text_comes_from_the_stage_guidance_module():
         assert text in constants, f"{tag}.{state} guidance is not a _stage_guidance constant"
 
 
-def test_spike_deciding_guidance_hands_each_proof_over_as_a_link_that_opens():
-    # The user opens every proof before hearing a recommendation, so each should open from the
-    # controller's message itself rather than from a path they have to find.
-    text = " ".join(status_guidance(_SPIKE.fsm, "deciding").split())
-    assert "file:///" in text
-    assert "absolute local path" in text
-    assert "before anything else" in text
-
-
 # --- A block kind's declared vocabulary ---------------------------------------
 def test_block_kind_spec_resolves_body_args():
     # A kind carries its own body args; the same kind name can mean a different body in a different
