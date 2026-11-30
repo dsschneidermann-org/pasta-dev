@@ -13,7 +13,6 @@ from src.event_timeline import (
     LANE_GAP,
     Segment,
     build_event_timeline,
-    is_hidden,
     playback_segments,
     to_playback,
 )
@@ -115,7 +114,15 @@ def _event(t: float, kind: str, page_id: str, status: str, previous: str | None 
 
 
 def _workspace(*pages: Page) -> Workspace:
-    return Workspace(id="ws:x", name="x", pages={page.id: page for page in pages})
+    """Pages filed the way the store files them: under their parent, or at the top level."""
+    by_id = {page.id: page for page in pages}
+    roots: list[str] = []
+    for page in pages:
+        if page.parent_id in by_id:
+            by_id[page.parent_id].child_ids.append(page.id)
+        else:
+            roots.append(page.id)
+    return Workspace(id="ws:x", name="x", root_page_ids=roots, pages=by_id)
 
 
 def _page(page_id: str, status: str, title: str = "Current title", parent: str | None = None,
@@ -378,11 +385,10 @@ def test_no_line_events_give_the_empty_payload():
     assert (payload["lines"], payload["feed"]) == ([], [])
 
 
-def test_is_hidden_follows_archived_ancestors_and_missing_pages():
-    workspace = _workspace(_page("epic:a", "open", archived=True),
-                           _page("feature-brief:b", "draft", parent="epic:a"),
-                           _page("feature-brief:c", "draft"))
-    assert is_hidden(workspace, "epic:a")
-    assert is_hidden(workspace, "feature-brief:b")
-    assert not is_hidden(workspace, "feature-brief:c")
-    assert is_hidden(workspace, "feature-brief:gone")
+def test_a_page_filed_nowhere_ends_dropped_at_its_last_event():
+    page = _id("feature-brief", T0)
+    events = [_event(T0, "created", page, "draft"), _event(T0 + HOUR, "status", page, "review", "building")]
+    workspace = _workspace(_page(page, "review"))
+    workspace.root_page_ids.remove(page)
+    line = _only_line(build_event_timeline(events, workspace, T0 + DAY))
+    assert line["end"] == "dropped" and line["p1"] == line["stops"][-1]["p"]

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from .archive_state import archive_state
 from .event_log import Event
 from .model import Workspace
 
@@ -84,16 +85,6 @@ def to_playback(t: float, segments: Sequence[Segment]) -> float:
     return segment.p0 + (t - segment.t0) / (segment.t1 - segment.t0) * (segment.p1 - segment.p0)
 
 
-def is_hidden(workspace: Workspace, page_id: str) -> bool:
-    """Whether the page is out of the live tree: gone, archived, or under an archived ancestor."""
-    page = workspace.pages.get(page_id)
-    while page is not None:
-        if page.archived:
-            return True
-        page = workspace.pages.get(page.parent_id) if page.parent_id else None
-    return page_id not in workspace.pages
-
-
 def title_path(workspace: Workspace, page_id: str) -> list[str]:
     """The titles from the page's root page down to it, following parent_id; a cycle stops the walk."""
     titles: list[str] = []
@@ -128,8 +119,9 @@ def _seconds(at: str) -> float:
     return datetime.fromisoformat(at).timestamp()
 
 
-def _line(page_id: str, events: list[Event], workspace: Workspace) -> _Line:
-    """One page's line from its events, already in time order."""
+def _line(page_id: str, events: list[Event], workspace: Workspace, live: frozenset[str]) -> _Line:
+    """One page's line from its events, already in time order. A page that is not `live` - archived,
+    beneath an archived page or filed nowhere - ends dropped."""
     times = [_seconds(event["at"]) for event in events]
     start = times[0]
     page_type = events[0]["type"]
@@ -159,7 +151,7 @@ def _line(page_id: str, events: list[Event], workspace: Workspace) -> _Line:
         end, end_at = "delivered", status_at
     elif put_away or status == DROPPED.get(page_type):
         end, end_at = "dropped", status_at
-    elif is_hidden(workspace, page_id):
+    elif page_id not in live:
         end, end_at = "dropped", max(times[-1], stops[-1].at)
     else:
         end, end_at = "open", None
@@ -186,7 +178,8 @@ def build_event_timeline(events: Sequence[Event], workspace: Workspace, now: flo
         return {"start": _round(now), "end": _round(now), "duration": 0, "baseRate": BASE_RATE,
                 "segments": [], "lanes": 0, "lines": [], "feed": []}
 
-    lines = [_line(page_id, page_events, workspace) for page_id, page_events in by_page.items()]
+    live = archive_state(workspace).live
+    lines = [_line(page_id, page_events, workspace, live) for page_id, page_events in by_page.items()]
     stop_times = [stop.at for line in lines for stop in line.stops]
     start, end = min(stop_times), max(stop_times)
     segments = playback_segments(stop_times, start, end)
