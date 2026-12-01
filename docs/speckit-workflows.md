@@ -373,7 +373,7 @@ Outside the text, the same three changes reach:
   and `abandon`.
 - The idea's verdict gate: `acceptGo` is now `close`, and `confirmKill` is gone, because `abandon`
   already leaves `verdictReview` for `abandoned`.
-- The speckit-idea description and its line in the MCP instructions, which named a go or kill verdict.
+- The speckit-idea description and its line in the MCP `extras` tool, which named a go or kill verdict.
 - The fixed notice on every Spec Kit page, which said a skill the text names is a status of that
   name. It now says a stage comes with its command, and on the spec page that the constitution is the
   `speckitConstitution` workspace guidance field, fetched with `getWorkspaceGuidance` if the

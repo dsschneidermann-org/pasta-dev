@@ -46,8 +46,8 @@ If calling `tree` reveals an empty workspace, no project overview doc or the `to
 
 - Project Overview + `architecture` and `document` pages go under the Documentation `toc` page.
 - `decision-record` pages go under the ADRs `toc` page.
-- `feature-brief`, `simple-change`, `epic`, `spike`, `speckit-idea` and `speckit-spec` pages go under the Features `toc` page.
-- `bug-report` and `speckit-bug` pages go under the Bug Reports `toc` page.
+- `feature-brief`, `simple-change`, `epic` and `spike` pages go under the Features `toc` page.
+- `bug-report` pages go under the Bug Reports `toc` page.
 
 ## Response shapes
 
@@ -92,6 +92,23 @@ spike: Works out how to build an idea before anything is planned: subagents inve
 
 agent-plan: One subagent an epic or a spike dispatches - its role, capability, exact task and worktree, linked to the pages it works on, and the page it reports back into as it starts and works. Created as a child of that epic or spike.
 
+**Extra page types** are available beyond the ones above. Use one only when the user specifically names it, and check `extras` for what each one is and where its pages go.
+"""
+
+
+# The page types instructions leaves out: each is for a user who names it, so it is listed here, on its
+# own tool, rather than among the page types an agent picks from by default.
+_EXTRAS = """# Extra page types
+
+These page types are not among the ones `instructions` summarizes. Use one only when the user specifically names it - its tag or the workflow it ports; otherwise pick from the page types in `instructions`.
+
+## GitHub Spec Kit
+
+Ports of GitHub Spec Kit's three processes. Each main page starts in `prepare`, where the project constitution is read from the `speckitConstitution` workspace guidance field and updated if it needs it.
+
+- `speckit-idea` and `speckit-spec` pages go under the Features `toc` page.
+- `speckit-bug` pages go under the Bug Reports `toc` page.
+
 speckit-idea: GitHub Spec Kit's idea assessment - intake, research, define, shape and decide - ending in a ship or close, or an abandon, that the user accepts. Use it ONLY when the user asks for a Spec Kit assessment.
 
 speckit-spec: GitHub Spec Kit's Spec-Driven Development - specify, clarify, plan, checklist, tasks, analyze, implement and converge - with the user approving the spec and the plan. Use it ONLY when the user asks for a Spec Kit spec; otherwise use a feature-brief.
@@ -100,6 +117,11 @@ speckit-tasks: The task list and analyze findings of a Spec Kit spec. Auto-creat
 
 speckit-bug: GitHub Spec Kit's bug triage - assess, fix and test - with the user approving the assessment before any code changes. Use it ONLY when the user asks for Spec Kit bug fixing; otherwise use a bug-report.
 """
+
+
+def render_extras() -> str:
+    """The extra page types: the ones a user has to name, each with what it is and where it goes."""
+    return _EXTRAS
 
 
 def render_tool_schemas(tools: list[tuple[str, dict[str, Any]]], named_text: str) -> str:
