@@ -33,17 +33,20 @@ docs:
     uv run sphinx-build -a docsite -b html docsite/_build/html
 
 # Start pasta MCP server (use this or `dev`).
-main: restore-workspace
+main:
+    uv run python main.py
+
+# Start pasta MCP server with live page-type docs rebuild.
+[parallel]
+dev: _dev _sphinx
+
+_dev: restore-workspace
     uv run python main.py
 
 _sphinx:
     uv run sphinx-autobuild docsite -q -b html docsite/_build/html \
     --watch src --port 8081 \
     --pre-build 'uv run python scripts/gen_page_type_docs.py'
-
-# Start pasta MCP server with live page-type docs rebuild.
-[parallel]
-dev: main _sphinx
 
 # Update gitnexus wiki.
 sync-wiki:
