@@ -1,6 +1,6 @@
 # pasta
 
-![version](https://img.shields.io/badge/version-0.1.0-blue)
+![version](https://img.shields.io/badge/version-1.0.0-blue)
 
 **A structured wiki over MCP that tells your coding agent what to do next, and won't let it skip ahead.**
 
