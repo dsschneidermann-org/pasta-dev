@@ -111,7 +111,7 @@ The page types are declared in code, which is the source of truth for sections, 
 | `speckit-bug` | `src/pagetypes/speckit_bug.py` |
 
 Field descriptions and stage guidance are Spec Kit's own words (MIT); the stage guidance is in
-`src/pagetypes/_stage_guidance.py`. Four kinds of reference in them are pasta's words instead: skills, the
+`src/pagetypes/_stage_guidance_speckit.py`. Four kinds of reference in them are pasta's words instead: skills, the
 constitution, go and kill (section 11), and Spec Kit's files (section 12). Otherwise only marks and line breaks
 differ from spec-kit: angle brackets around a whole sentence are dropped while a few-word placeholder keeps them,
 the marker of a list item that stands alone in a field is dropped, and lines are rewrapped to 86 characters. Left

@@ -8,7 +8,7 @@ text names onto this page.
 
 from __future__ import annotations
 
-from ._stage_guidance import (
+from ._stage_guidance_speckit import (
     SPECKIT_PREPARE,
     SPECKIT_CLARIFYING,
     SPECKIT_DECIDE,

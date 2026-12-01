@@ -104,7 +104,7 @@ from src.pagetypes.core.validation import (
     validate_pagetype_setter_descriptions,
 )
 from src.pagetypes._registry import get_page_type
-from src.pagetypes import _stage_guidance
+from src.pagetypes import _stage_guidance, _stage_guidance_speckit
 from src.pagetypes.agent_plan import _AGENT_PLAN
 from src.pagetypes.architecture import _ARCHITECTURE
 from src.pagetypes.bug_report import _BUG_REPORT
@@ -662,14 +662,15 @@ def test_every_production_guidance_text_comes_from_the_stage_guidance_module():
     # A page-type module declaring its own inline text is the thing this rules out: the
     # constants are normalized here the same way FSMSpec normalizes what it is handed.
     constants = {dedent(value.strip("\n")).rstrip()
-                 for name, value in vars(_stage_guidance).items()
+                 for module in (_stage_guidance, _stage_guidance_speckit)
+                 for name, value in vars(module).items()
                  if name.isupper() and isinstance(value, str)}
     declared = [(tag, state, text)
                 for tag, page_type in PRODUCTION_TYPES.items()
                 for state, text in page_type.fsm.status_guidance]
     assert declared, "no production page type declares stage guidance"
     for tag, state, text in declared:
-        assert text in constants, f"{tag}.{state} guidance is not a _stage_guidance constant"
+        assert text in constants, f"{tag}.{state} guidance is not a stage guidance constant"
 
 
 # --- A block kind's declared vocabulary ---------------------------------------

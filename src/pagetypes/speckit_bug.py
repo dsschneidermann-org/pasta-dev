@@ -8,7 +8,7 @@ breaks changed for reading; the notice maps the files and skills that text names
 
 from __future__ import annotations
 
-from ._stage_guidance import (
+from ._stage_guidance_speckit import (
     SPECKIT_ASSESS,
     SPECKIT_ASSESSMENT_REVIEW,
     SPECKIT_FIX,
