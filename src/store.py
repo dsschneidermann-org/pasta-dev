@@ -1144,13 +1144,13 @@ def clear_descendant_deletions(workspace: Workspace, page_id: str) -> None:
             descendant.expires_at = None
 
 
-def start_countdowns(workspace: Workspace, page_ids: Iterable[str], expiry: str) -> None:
+def start_countdowns(workspace: Workspace, page_ids: Iterable[str], expires_at: str) -> None:
     """Start the deletion countdown of pages just set to delete: each one that is a root the sweep
-    deletes gets `expiry`, and a page beneath an archived page, which goes with its root, gets none."""
+    deletes gets `expires_at`, and a page beneath an archived page, which goes with its root, gets none."""
     state = archive_state(workspace)
     for page_id in page_ids:
         if state.is_root(page_id):
-            workspace.pages[page_id].expires_at = expiry
+            workspace.pages[page_id].expires_at = expires_at
 
 
 def refile_at_top_level(workspace: Workspace, page_id: str) -> None:
