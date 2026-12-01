@@ -1,0 +1,512 @@
+"""The `speckit-spec` page type and the `speckit-tasks` page created with it: GitHub Spec Kit's
+Spec-Driven Development as one page and one child.
+
+They are declared together because each one's gates read the other's statuses. The spec starts in
+prepare, where the constitution is read and updated; after that each of its statuses is one
+`/speckit-*` skill, and the child holds what the gates count, the tasks and the analyze findings.
+Field descriptions are Spec Kit's own words (github/spec-kit at f201054, MIT), with only marks and
+line breaks changed for reading; each notice maps the files and skills that text names onto the
+page.
+"""
+
+from __future__ import annotations
+
+from ._stage_guidance_speckit import (
+    SPECKIT_PREPARE,
+    SPECKIT_ANALYZE,
+    SPECKIT_CHECKLIST,
+    SPECKIT_CLARIFY,
+    SPECKIT_CONVERGE,
+    SPECKIT_DRAFTING,
+    SPECKIT_IMPLEMENT,
+    SPECKIT_PLAN,
+    SPECKIT_SPECIFY,
+    SPECKIT_TASKS,
+)
+from ._workspace_guidance import (
+    SPECKIT_CONSTITUTION_DESC,
+    SPECKIT_CONSTITUTION_FIELD,
+    SPECKIT_CONSTITUTION_LABEL,
+    GROUNDING_TOOL_DESC,
+    GROUNDING_TOOL_FIELD,
+    GROUNDING_TOOL_LABEL,
+    MERGE_PROCESS_DESC,
+    MERGE_PROCESS_FIELD,
+    MERGE_PROCESS_LABEL,
+    TESTING_TOOL_DESC,
+    TESTING_TOOL_FIELD,
+    TESTING_TOOL_LABEL,
+)
+from .core.args import _boolean, _text, standard_blocks
+from .core.commands import (
+    add_link_cmd,
+    blocks_cmds,
+    element_cmds,
+    list_cmds,
+    set_element_field_cmd,
+    set_prose_cmd,
+    set_scalar_cmd,
+    set_title_cmd,
+    transition_cmd,
+    transition_on_add_cmd,
+)
+from .core.fields import SectionSpec, _blocks, _list, _prose, _scalar
+from .core.pagetype import PageType
+from .core.specs import (
+    AutoChildSpec,
+    ChildStateGuard,
+    ElementFSMSpec,
+    FSMSpec,
+    ParentStateGuard,
+    RefCheck,
+    WorkspaceGuidanceSpec,
+)
+
+# Only the user settles a question, so both of its marks are human.
+_QUESTION_FSM = ElementFSMSpec(
+    name="Question",
+    initial="open", states=("open", "answered", "deferred"),
+    transitions=(("answer", "open", "answered", "agent"),
+                 ("defer", "open", "deferred", "agent")),
+)
+
+# A requirements check belongs to the reviewer: the agent writes it and never ticks it.
+_CHECK_FSM = ElementFSMSpec(
+    name="Check",
+    initial="open", states=("open", "satisfied", "waived"),
+    transitions=(("satisfy", "open", "satisfied", "agent"),
+                 ("waive", "open", "waived", "agent")),
+    checkmark_done="satisfied",
+)
+
+_TASK_FSM = ElementFSMSpec(
+    name="Task",
+    initial="todo", states=("todo", "done", "skipped"),
+    transitions=(("complete", "todo", "done", "agent"),
+                 ("skip", "todo", "skipped", "agent")),
+    checkmark_done="done",
+)
+
+# The agent resolves a finding by fixing what it names; only the user accepts one as it is.
+_FINDING_FSM = ElementFSMSpec(
+    name="Finding",
+    initial="open", states=("open", "resolved", "accepted"),
+    transitions=(("resolve", "open", "resolved", "agent"),
+                 ("accept", "open", "accepted", "agent")),
+    checkmark_done="resolved",
+)
+
+# A check or a finding waiting on a person says so here, which is what puts it under attention: a
+# check until the reviewer has judged it, a finding when only the user can settle it.
+_CHECK_NEEDS_HUMAN = _boolean("needsHuman", required=False, description=(
+    "true while the check waits on the reviewer to judge it; it then shows under attention"))
+_FINDING_NEEDS_HUMAN = _boolean("needsHuman", required=False, description=(
+    "true when only the user can settle the finding, such as accepting it unfixed; it then shows "
+    "under attention"))
+
+_PRIORITIES = ("P1", "P2", "P3")
+_ASPECTS = ("Language/Version", "Primary Dependencies", "Storage", "Testing", "Target Platform",
+            "Project Type", "Performance Goals", "Constraints", "Scale/Scope")
+_PRINCIPLE_VERDICTS = ("pass", "violation")
+_DIMENSIONS = ("Requirement Completeness", "Requirement Clarity", "Requirement Consistency",
+               "Acceptance Criteria Quality", "Scenario Coverage", "Edge Case Coverage",
+               "Non-Functional Requirements", "Dependencies & Assumptions", "Ambiguities & Conflicts")
+_GAP_TYPES = ("missing", "partial", "contradicts", "unrequested")
+_CATEGORIES = ("Duplication", "Ambiguity", "Underspecification", "Constitution", "Coverage", "Inconsistency")
+_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+
+# Spec Kit's later skills never edit an earlier one's file, so each part of the page is locked to the
+# skill that owns it. clarify is the one exception: it folds the user's answers into the spec.
+_IN_SPEC = ("specify", "clarify")
+_IN_PLAN = ("plan",)
+_IN_CHECKLIST = ("checklist",)
+_IN_CONVERGE = ("converge",)
+
+_ALL_STATUSES = ("prepare", "specify", "clarify", "plan", "checklist", "tasks", "analyze", "implement", "converge",
+                 "shipped", "abandoned")
+
+# Shown to people in the web UI only, first on the page: where its text comes from, and its licence.
+_SOURCE = ("Adapted from GitHub Spec Kit, https://github.com/github/spec-kit, at commit f201054, "
+           "under the MIT License.")
+
+_SPEC_NOTICE = """
+    The field instructions and stage guidance of this page are GitHub Spec Kit's own words. Spec Kit
+    runs skills over files; this page stands in for both.
+
+    Where Spec Kit names one of its files, the text names the section or field that holds it
+    instead. The spec sections are Input through Assumptions, and Clarifications; `tasks.items` and
+    the analyze findings are on the Spec Kit tasks child. The constitution is the
+    `speckitConstitution` workspace guidance field: fetch it with `getWorkspaceGuidance` if the
+    `prepare` status response did not already show it. A stage it names comes with the command that
+    moves this page there, such as plan (`approveSpec`). A [NEEDS CLARIFICATION: ...] marker is an
+    open question on this page, flagged needsHuman, and only the user answers one.
+    """
+
+_TASKS_NOTICE = """
+    The field instructions and stage guidance of this page are GitHub Spec Kit's own words. Where
+    Spec Kit names one of its files, the text names the section or field that holds it instead:
+    `tasks.items` is on this page, and the spec sections, the `plan` section, `dataModel.entities`,
+    `contracts.items`, `research.decisions` and `quickstart.guide` are on the Spec Kit spec above
+    it. A stage it names comes with the command that moves the spec there.
+    """
+
+# What the spec's gates count on its one pinned child. A list with nothing in it passes.
+_TASKS_READY = ChildStateGuard("speckit-tasks", ("ready",), "the Spec Kit tasks child must be marked ready")
+_TASKS_DONE = ChildStateGuard("speckit-tasks", ("done", "skipped"), "every task must be done or skipped",
+                              section="tasks", field="items")
+_FINDINGS_CLOSED = ChildStateGuard("speckit-tasks", ("resolved", "accepted"),
+                                   "every analyze finding must be resolved or accepted",
+                                   section="findings", field="items")
+
+
+_SPECKIT_SPEC = PageType(
+    tag="speckit-spec",
+    name="Spec Kit spec",
+    description=(
+        "Spec Kit's Spec-Driven Development: carries one feature from a plain-language description "
+        "through specify, clarify, plan, checklist, tasks, analyze, implement and converge, with the "
+        "user approving the spec and then the plan before anything is built. Use it only when the user "
+        "asks for a Spec Kit spec; otherwise use a feature-brief, a spike when the way to build it is "
+        "open, or a speckit-idea when it is undecided whether to build it at all."
+    ),
+    sections=(
+        SectionSpec("source", "Spec Kit source", (
+            _prose("body", description="Spec Kit source fixed text, shown in the web UI only.",
+                   fixed=_SOURCE, web_only=True),
+        )),
+        SectionSpec("notice", "Spec Kit notice", (
+            _prose("body", description="Spec Kit notice fixed text.", fixed=_SPEC_NOTICE),
+        )),
+        SectionSpec("input", "Input", (
+            _prose("description", description="""
+                «input.description»
+                """),
+        )),
+        SectionSpec("stories", "User scenarios", (
+            _list("items", element_fields=("title", "priority", "journey", "why", "independentTest", "scenarios"),
+                  description="""
+                «stories.items»
+                """),
+        )),
+        SectionSpec("edges", "Edge cases", (
+            _list("items", element_fields=("text",), description="""
+                «edges.items»
+                """),
+        )),
+        SectionSpec("requirements", "Requirements", (
+            _list("functional", element_fields=("key", "text"), description="""
+                «requirements.functional»
+                """),
+            _list("entities", element_fields=("name", "text"), description="""
+                «requirements.entities»
+                """),
+        )),
+        SectionSpec("success", "Success criteria", (
+            _list("outcomes", element_fields=("key", "text"), description="""
+                «success.outcomes»
+                """),
+        )),
+        SectionSpec("assumptions", "Assumptions", (
+            _list("items", element_fields=("text",), description="""
+                «assumptions.items»
+                """),
+        )),
+        SectionSpec("quality", "Spec quality", (
+            _prose("criteria", description="Spec quality criteria fixed text.", fixed="""
+                «quality.criteria»
+                """),
+            _prose("result", description="""
+                «quality.result»
+                """),
+        )),
+        SectionSpec("questions", "Clarifications", (
+            _list("items", element_fields=("text", "why", "options", "answer", "needsHuman", "status"),
+                  element_fsm=_QUESTION_FSM, description="""
+                «spec.questions»
+                """),
+        )),
+        SectionSpec("plan", "Plan", (
+            _list("direction", element_fields=("text",), description="""
+                «plan.direction»
+                """),
+            _prose("summary", description="""
+                «plan.summary»
+                """),
+            _list("context", element_fields=("aspect", "value"), description="""
+                «plan.context»
+                """),
+            _list("constitutionCheck", element_fields=("principle", "verdict", "evidence"), description="""
+                «plan.constitutionCheck»
+                """),
+            _list("complexity", element_fields=("violation", "whyNeeded", "simplerRejected"), description="""
+                «plan.complexity»
+                """),
+            _blocks("structure", block_kinds=standard_blocks(), description="""
+                «plan.structure»
+                """),
+        )),
+        SectionSpec("research", "Research", (
+            _list("decisions", element_fields=("topic", "decision", "rationale", "alternatives"), description="""
+                «research.decisions»
+                """),
+        )),
+        SectionSpec("dataModel", "Data model", (
+            _list("entities", element_fields=("name", "fields", "relationships", "rules", "states"), description="""
+                «dataModel.entities»
+                """),
+        )),
+        SectionSpec("contracts", "Contracts", (
+            _list("items", element_fields=("name", "format", "shape"), description="""
+                «contracts.items»
+                """),
+        )),
+        SectionSpec("quickstart", "Quickstart", (
+            _blocks("guide", block_kinds=standard_blocks(), description="""
+                «quickstart.guide»
+                """),
+        )),
+        SectionSpec("checklist", "Requirements checklist", (
+            _list("items", element_fields=("domain", "dimension", "text", "trace", "needsHuman", "status"),
+                  element_fsm=_CHECK_FSM, description="""
+                «checklist.items»
+                """),
+        )),
+        SectionSpec("analysis", "Analysis", (
+            _list("reports", element_fields=("text",), description="""
+                «analysis.reports»
+                """),
+        )),
+        SectionSpec("convergence", "Convergence", (
+            _list("summaries", element_fields=("text",), description="""
+                «convergence.summaries»
+                """),
+        )),
+        SectionSpec("pull_request", "Pull Request", (
+            _scalar("url", description="""
+                The pull request URL created for this feature review.
+                """),
+        )),
+    ),
+    commands=(
+        set_prose_cmd("input", field="description", name="setDescription", label="feature description",
+                      legal_in=("specify",)),
+        *list_cmds("stories", singular="story", label="user story", editable=True, legal_in=_IN_SPEC,
+                   add_args=(_text("title"), _text("priority", choices=_PRIORITIES), _text("journey"),
+                             _text("why"), _text("independentTest"), _text("scenarios"))),
+        *list_cmds("edges", singular="edgeCase", label="edge case", legal_in=_IN_SPEC, add_args=(_text(),)),
+        *list_cmds("requirements", field="functional", singular="requirement", editable=True,
+                   legal_in=_IN_SPEC, add_args=(_text("key"), _text())),
+        *list_cmds("requirements", field="entities", singular="entity", legal_in=_IN_SPEC,
+                   add_args=(_text("name"), _text())),
+        *list_cmds("success", field="outcomes", editable=True, legal_in=_IN_SPEC,
+                   add_args=(_text("key"), _text())),
+        *list_cmds("assumptions", legal_in=_IN_SPEC, add_args=(_text(),)),
+        set_prose_cmd("quality", field="result", name="setQualityResult", label="spec quality result",
+                      legal_in=_IN_SPEC),
+        *list_cmds("questions", add_name="askQuestion", label="question", remove=False,
+                   add_args=(_text(), _text("why"), _text("options"), _boolean("needsHuman", required=False))),
+        *element_cmds("questions", marks=(
+            ("answerQuestion", "answer", "answer a question in the user's words (open -> answered)",
+             (_text("answer"),)),
+            ("deferQuestion", "defer", "defer a question the user leaves open (open -> deferred)"))),
+        set_element_field_cmd("questions", name="escalateQuestion",
+                              description="flag a question as awaiting a human", const=("needsHuman", True)),
+        # Written only by the gate that approves the spec, so the list needs no add of its own.
+        *list_cmds("plan", field="direction", add=False, remove=False, legal_in=_IN_PLAN),
+        set_prose_cmd("plan", field="summary", name="setPlanSummary", label="plan summary", legal_in=_IN_PLAN),
+        *list_cmds("plan", field="context", singular="contextEntry", label="technical-context entry",
+                   editable=True, legal_in=_IN_PLAN,
+                   add_args=(_text("aspect", choices=_ASPECTS), _text("value"))),
+        *list_cmds("plan", field="constitutionCheck", label="constitution check", editable=True,
+                   legal_in=_IN_PLAN,
+                   add_args=(_text("principle"), _text("verdict", choices=_PRINCIPLE_VERDICTS),
+                             _text("evidence"))),
+        *list_cmds("plan", field="complexity", label="justified violation", legal_in=_IN_PLAN,
+                   add_args=(_text("violation"), _text("whyNeeded"), _text("simplerRejected"))),
+        *blocks_cmds("plan", field="structure", add_name="addStructure",
+                     remove_name="removeStructureBlock", remove_desc="remove a structure block",
+                     reorder_name="reorderStructureBlock",
+                     reorder_desc="move a structure block to an anchored position (precedingId guards a stale read)",
+                     legal_in=_IN_PLAN),
+        *list_cmds("research", field="decisions", editable=True, legal_in=_IN_PLAN,
+                   add_args=(_text("topic"), _text("decision"), _text("rationale"), _text("alternatives"))),
+        *list_cmds("dataModel", field="entities", singular="dataEntity", label="data-model entity",
+                   editable=True, legal_in=_IN_PLAN,
+                   add_args=(_text("name"), _text("fields"), _text("relationships", required=False),
+                             _text("rules", required=False), _text("states", required=False))),
+        *list_cmds("contracts", legal_in=_IN_PLAN, editable=True,
+                   add_args=(_text("name"), _text("format"), _text("shape"))),
+        *blocks_cmds("quickstart", field="guide", add_name="addQuickstart",
+                     remove_name="removeQuickstartBlock", remove_desc="remove a quickstart block",
+                     reorder_name="reorderQuickstartBlock",
+                     reorder_desc="move a quickstart block to an anchored position (precedingId guards a stale read)",
+                     legal_in=_IN_PLAN),
+        # editCheck is how needsHuman is set or cleared once a check exists.
+        *list_cmds("checklist", singular="check", label="requirements check", editable=True,
+                   legal_in=_IN_CHECKLIST,
+                   add_args=(_text("domain"), _text("dimension", choices=_DIMENSIONS), _text(), _text("trace"),
+                             _CHECK_NEEDS_HUMAN)),
+        *element_cmds("checklist", singular="check", legal_in=_IN_CHECKLIST, marks=(
+            ("satisfyCheck", "satisfy", "tick a check the reviewer judged satisfied (open -> satisfied)"),
+            ("waiveCheck", "waive", "waive a check the reviewer leaves unsatisfied (open -> waived)"))),
+        # beginImplement adds the report it is fired with, so each visit's report is its own entry.
+        *list_cmds("analysis", field="reports", add=False, remove=False, legal_in=("analyze",)),
+        *list_cmds("convergence", field="summaries", singular="convergenceSummary",
+                   label="convergence summary", remove=False, legal_in=_IN_CONVERGE, add_args=(_text(),)),
+        # Open in every status: a pull request can be opened early and outlive the page's last status.
+        set_scalar_cmd("pull_request", "url", name="setPullRequestUrl", label="pull request url",
+                       legal_in=_ALL_STATUSES),
+        transition_cmd("proceed", "prepare -> specify"),
+        transition_cmd("submitSpec", "specify -> clarify",
+                       requires=(("input", "description"), ("stories", "items"), ("edges", "items"),
+                                 ("requirements", "functional"), ("success", "outcomes"),
+                                 ("assumptions", "items"), ("quality", "result"))),
+        # The gate carries the user's technical direction, which is what plan starts from.
+        transition_on_add_cmd("approveSpec", "clarify -> plan", section="plan", field="direction",
+                              agency="human",
+                              description="approve the spec AND record the user's technical direction",
+                              add_args=(_text(),)),
+        transition_cmd("submitPlan", "plan -> checklist",
+                       requires=(("plan", "summary"), ("plan", "context"), ("plan", "constitutionCheck"),
+                                 ("plan", "structure"), ("research", "decisions"), ("quickstart", "guide"))),
+        transition_cmd("approvePlan", "checklist -> tasks (human gate)", agency="human"),
+        transition_cmd("beginAnalyze", "tasks -> analyze", guards=(_TASKS_READY,)),
+        transition_cmd("skipAnalyze", "tasks -> implement (human gate)", agency="human", guards=(_TASKS_READY,)),
+        transition_on_add_cmd("beginImplement", "analyze -> implement", section="analysis", field="reports",
+                              description="record this visit's analysis report AND start implementing",
+                              add_args=(_text(),), guards=(_TASKS_READY, _FINDINGS_CLOSED)),
+        transition_cmd("beginConverge", "implement -> converge", guards=(_TASKS_DONE,)),
+        transition_on_add_cmd("appendWork", "converge -> implement", section="convergence", field="summaries",
+                              description="record this pass's convergence summary AND implement the appended tasks",
+                              add_args=(_text(),)),
+        # Shipping is the user's, and is held while any task is open.
+        transition_cmd("ship", "converge -> shipped (human gate)", agency="human",
+                       requires=(("convergence", "summaries"),), guards=(_TASKS_DONE,)),
+        transition_cmd("requestChanges", "converge -> implement", agency="either"),
+        transition_cmd("reviseSpec", "back to the spec -> specify", agency="either",
+                       legal_in=("clarify", "checklist", "analyze", "implement", "converge")),
+        transition_cmd("revisePlan", "back to the plan -> plan", agency="either",
+                       legal_in=("checklist", "analyze", "implement", "converge")),
+        transition_cmd("reviseTasks", "back to the tasks -> tasks", agency="either",
+                       legal_in=("analyze", "implement")),
+        transition_cmd("reopen", "shipped -> specify (human gate)", agency="human"),
+        transition_cmd("abandon", "drop the work -> abandoned", agency="human",
+                       legal_in=("prepare", "specify", "clarify", "plan", "checklist", "tasks", "analyze",
+                                 "implement", "converge")),
+        add_link_cmd(),
+        set_title_cmd(),
+    ),
+    fsm=FSMSpec(
+        name="SpeckitSpec",
+        initial="prepare",
+        states=_ALL_STATUSES,
+        terminal_states=("shipped", "abandoned"),
+        status_guidance=(
+            ("prepare", SPECKIT_PREPARE),
+            ("specify", SPECKIT_SPECIFY),
+            ("clarify", SPECKIT_CLARIFY),
+            ("plan", SPECKIT_PLAN),
+            ("checklist", SPECKIT_CHECKLIST),
+            ("tasks", SPECKIT_TASKS),
+            ("analyze", SPECKIT_ANALYZE),
+            ("implement", SPECKIT_IMPLEMENT),
+            ("converge", SPECKIT_CONVERGE),
+        ),
+    ),
+    auto_children=(AutoChildSpec("speckit-tasks"),),
+    workspace_guidance=(
+        WorkspaceGuidanceSpec(SPECKIT_CONSTITUTION_FIELD,
+                              ("prepare", "specify", "clarify", "plan", "checklist", "tasks", "analyze",
+                               "implement", "converge"),
+                              SPECKIT_CONSTITUTION_DESC, SPECKIT_CONSTITUTION_LABEL),
+        WorkspaceGuidanceSpec(GROUNDING_TOOL_FIELD, ("plan",), GROUNDING_TOOL_DESC, GROUNDING_TOOL_LABEL),
+        WorkspaceGuidanceSpec(TESTING_TOOL_FIELD, ("implement",), TESTING_TOOL_DESC, TESTING_TOOL_LABEL),
+        WorkspaceGuidanceSpec(MERGE_PROCESS_FIELD, ("implement", "converge"), MERGE_PROCESS_DESC,
+                              MERGE_PROCESS_LABEL),
+    ),
+)
+
+
+# The child waits until its spec is in tasks, and goes back to drafting only while it is there again.
+_SPEC_IN_TASKS = ParentStateGuard(
+    parent_type="speckit-spec",
+    required_statuses=("tasks",),
+    message="the Spec Kit spec must be in tasks",
+)
+_SPEC_FINISHED = ParentStateGuard(
+    parent_type="speckit-spec",
+    required_statuses=("shipped", "abandoned"),
+    message="the Spec Kit spec must be shipped or abandoned",
+)
+
+# converge appends tasks to a finished list but never rewrites one.
+_TASKS_WRITABLE = ("drafting", "ready")
+
+
+_SPECKIT_TASKS = PageType(
+    tag="speckit-tasks",
+    name="Spec Kit tasks",
+    description=(
+        "The task list and the analyze findings of a Spec Kit spec, which the spec's gates count. "
+        "Auto-created as a child of a speckit-spec."
+    ),
+    sections=(
+        SectionSpec("notice", "Spec Kit notice", (
+            _prose("body", description="Spec Kit notice fixed text.", fixed=_TASKS_NOTICE),
+        )),
+        SectionSpec("tasks", "Tasks", (
+            _list("items", element_fields=("key", "phase", "parallel", "storyId", "text", "sourceRef", "gapType",
+                                           "status"),
+                  element_fsm=_TASK_FSM, description="""
+                «tasks.items»
+                """),
+            _prose("execution", description="""
+                «tasks.execution»
+                """),
+        )),
+        SectionSpec("findings", "Analyze findings", (
+            _list("items", element_fields=("key", "category", "severity", "location", "summary", "recommendation",
+                                           "needsHuman", "status"),
+                  element_fsm=_FINDING_FSM, description="""
+                «findings.items»
+                """),
+        )),
+    ),
+    commands=(
+        # storyId is left out of Setup, Foundational, Polish and Convergence tasks, and gapType is
+        # sent only by converge.
+        *list_cmds("tasks", reorder=False, remove=False, legal_in=_TASKS_WRITABLE,
+                   add_args=(_text("key"), _text("phase"), _boolean("parallel", required=False),
+                             _text("storyId", required=False), _text(), _text("sourceRef", required=False),
+                             _text("gapType", choices=_GAP_TYPES, required=False)),
+                   ref_check=RefCheck(arg="storyId", scope="parent", section="stories", field="items")),
+        *list_cmds("tasks", add=False, legal_in=("drafting",)),
+        *element_cmds("tasks", legal_in=("ready",), marks=(
+            ("markTaskDone", "complete", "mark a task done (todo -> done)"),
+            ("skipTask", "skip", "skip a task the user drops (todo -> skipped)"))),
+        set_prose_cmd("tasks", field="execution", name="setExecution", label="execution order",
+                      legal_in=("drafting",)),
+        # editFinding is how needsHuman is set or cleared once a finding exists.
+        *list_cmds("findings", legal_in=("ready",), editable=True,
+                   add_args=(_text("key"), _text("category", choices=_CATEGORIES),
+                             _text("severity", choices=_SEVERITIES), _text("location"), _text("summary"),
+                             _text("recommendation"), _FINDING_NEEDS_HUMAN)),
+        *element_cmds("findings", legal_in=("ready",), marks=(
+            ("resolveFinding", "resolve", "resolve a finding that was fixed (open -> resolved)"),
+            ("acceptFinding", "accept", "accept a finding the user leaves as it is (open -> accepted)"))),
+        transition_cmd("openTasks", "waiting -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
+        transition_cmd("markReady", "drafting -> ready", requires=(("tasks", "items"), ("tasks", "execution"))),
+        transition_cmd("reviseTasks", "ready -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
+        transition_cmd("closeTasks", "ready -> closed", parent_guards=(_SPEC_FINISHED,)),
+        transition_cmd("reopenTasks", "closed -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
+        add_link_cmd(),
+        set_title_cmd(),
+    ),
+    fsm=FSMSpec(
+        name="SpeckitTasks",
+        initial="waiting",
+        states=("waiting", "drafting", "ready", "closed"),
+        terminal_states=("closed",),
+        status_guidance=(("drafting", SPECKIT_DRAFTING),),
+    ),
+)

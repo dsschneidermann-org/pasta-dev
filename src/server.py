@@ -37,7 +37,7 @@ from .event_timeline import build_event_timeline
 from .live_digest import items_digest
 from .live_publish import LivePublisher
 from .live_sockets import LiveConnectionManager, Scope, reload_failure, ws_activity, ws_events, ws_reloader
-from .instructions import render_instructions
+from .instructions import render_extras, render_instructions
 from .pagetypes._registry import (
     declaration_errors,
     get_page_type,
@@ -686,6 +686,12 @@ async def instructions() -> str:
     """Retrieve instructions for pasta MCP."""
     tools = [(tool.name, tool.to_mcp_tool().input_schema) for tool in await mcp.list_tools()]
     return render_instructions(tools, sorted(workspace_guidance_fields()))
+
+
+@mcp.tool
+async def extras() -> str:
+    """Retrieve the extra page types, which are used only when the user names one."""
+    return render_extras()
 
 
 @mcp.tool

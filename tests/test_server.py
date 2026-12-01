@@ -20,6 +20,7 @@ import src.server as server
 from src.activity_log import sent_bytes
 from src.activity_timeline import build_activity_timeline
 from src.hmr_server import _build_proxy, _mount
+from src.instructions import render_extras
 from src.pagetypes._stage_guidance import PAGE_STATUS_GUIDANCE
 from src.store import Store
 
@@ -533,10 +534,15 @@ def test_instructions_lists_named_request_tool_schemas(mcp):
     # Tools the prose names carry a schema entry...
     assert '"name": "mutatePageBatch"' in text
     assert '"name": "createPage"' in text
+    assert '"name": "extras"' in text
     # ...while unnamed tools and the two non-advertised tools do not.
     assert '"name": "getPage"' not in text
     assert '"name": "listPageTypes"' not in text
     assert '"name": "instructions"' not in text
+
+
+def test_extras_serves_the_extra_page_types_text(mcp):
+    assert call(mcp, "extras") == render_extras()
 
 
 def test_instructions_lists_workspace_guidance_setup(mcp):

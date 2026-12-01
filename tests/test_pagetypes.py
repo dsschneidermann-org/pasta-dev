@@ -104,7 +104,7 @@ from src.pagetypes.core.validation import (
     validate_pagetype_setter_descriptions,
 )
 from src.pagetypes._registry import get_page_type
-from src.pagetypes import _stage_guidance
+from src.pagetypes import _stage_guidance, _stage_guidance_speckit
 from src.pagetypes.agent_plan import _AGENT_PLAN
 from src.pagetypes.architecture import _ARCHITECTURE
 from src.pagetypes.bug_report import _BUG_REPORT
@@ -119,6 +119,9 @@ from src.pagetypes.feature import (
 )
 from src.pagetypes.simple_change import _SIMPLE_CHANGE
 from src.pagetypes.spike import _SOLUTION_INVESTIGATION, _SPIKE
+from src.pagetypes.speckit_bug import _SPECKIT_BUG
+from src.pagetypes.speckit_idea import _SPECKIT_IDEA
+from src.pagetypes.speckit_spec import _SPECKIT_SPEC, _SPECKIT_TASKS
 from src.pagetypes.toc import _TOC
 from src.testtypes import TEST_REGISTRY
 
@@ -138,7 +141,7 @@ def _kinds(*names: str) -> tuple[BlockKindSpec, ...]:
 PRODUCTION_TYPES = {page_type.tag: page_type for page_type in (
     _ARCHITECTURE, _DECISION_RECORD, _BUG_REPORT, _SIMPLE_CHANGE, _FEATURE_BRIEF, _FEATURE_SPEC,
     _IMPLEMENTATION_PLAN, _TESTING_PLAN, _EPIC, _AGENT_PLAN, _SPIKE, _SOLUTION_INVESTIGATION,
-    _DOCUMENT, _TOC,
+    _SPECKIT_IDEA, _SPECKIT_SPEC, _SPECKIT_TASKS, _SPECKIT_BUG, _DOCUMENT, _TOC,
 )}
 
 # Structural invariants must hold for EVERY page type - production and hand-authored fixture alike.
@@ -659,14 +662,15 @@ def test_every_production_guidance_text_comes_from_the_stage_guidance_module():
     # A page-type module declaring its own inline text is the thing this rules out: the
     # constants are normalized here the same way FSMSpec normalizes what it is handed.
     constants = {dedent(value.strip("\n")).rstrip()
-                 for name, value in vars(_stage_guidance).items()
+                 for module in (_stage_guidance, _stage_guidance_speckit)
+                 for name, value in vars(module).items()
                  if name.isupper() and isinstance(value, str)}
     declared = [(tag, state, text)
                 for tag, page_type in PRODUCTION_TYPES.items()
                 for state, text in page_type.fsm.status_guidance]
     assert declared, "no production page type declares stage guidance"
     for tag, state, text in declared:
-        assert text in constants, f"{tag}.{state} guidance is not a _stage_guidance constant"
+        assert text in constants, f"{tag}.{state} guidance is not a stage guidance constant"
 
 
 # --- A block kind's declared vocabulary ---------------------------------------
@@ -1004,14 +1008,14 @@ def test_validate_block_and_validate_blocks_are_one_grammar():
 def test_the_block_surface_is_three_commands_per_field():
     """The headline outcome, and the only place it is pinned.
 
-    One add per blocks field - nine page-level fields plus one block-bearing element field - and
+    One add per blocks field - thirteen page-level fields plus one block-bearing element field - and
     no in-place edit at all: a block is replaced by removing it and adding at its slot.
     """
     adds = [command.name
             for page_type in PRODUCTION_TYPES.values()
             for command in page_type.commands
             if command.kind == ADD_BLOCK]
-    assert len(adds) == 10
+    assert len(adds) == 14
     document = {command.name for command in PRODUCTION_TYPES["document"].commands}
     assert document == {"addBody", "removeBlock", "reorderBlock", "addLink", "setTitle"}
 
