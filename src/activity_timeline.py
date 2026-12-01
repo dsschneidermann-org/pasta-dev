@@ -11,8 +11,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from . import store
 from .activity_log import UNRECORDED_TOOLS, WINDOW_SECONDS, ActivityEntry, entry_seconds
-from .cleanup import _descendants
 from .event_log import Event
 from .event_timeline import LINE_TYPES, _round, _seconds, playback_segments, title_path, to_playback
 from .model import Workspace
@@ -74,7 +74,7 @@ def build_activity_timeline(entries: Sequence[ActivityEntry], events: Sequence[E
     workspace when None - as plain JSON for the activity view."""
     since = now - WINDOW_SECONDS
     members = (None if scope is None
-               else _descendants(workspace, scope) if scope in workspace.pages else {scope})
+               else store.descendants(workspace, scope) if scope in workspace.pages else {scope})
 
     # (time, entries before events, file order, line, mark, the event behind it). A batch's links, refs and
     # status share the instant of its save, and its transition is its last command.

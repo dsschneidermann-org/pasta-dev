@@ -83,21 +83,6 @@ class SweepReport:
     waiting: tuple[str, ...] = ()  # as Sweep.waiting
 
 
-def _descendants(workspace: Workspace, page_id: str) -> set[str]:
-    """`page_id` and every page reachable from it through child_ids (cycle-safe)."""
-    out: set[str] = set()
-    stack = [page_id]
-    while stack:
-        current = stack.pop()
-        if current in out:
-            continue
-        out.add(current)
-        page = workspace.pages.get(current)
-        if page is not None:
-            stack.extend(page.child_ids)
-    return out
-
-
 def classify(workspace: Workspace, now: datetime) -> Sweep:
     """Decide one workspace's pass: what to stamp, clear and prune.
 

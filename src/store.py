@@ -616,7 +616,7 @@ class Store:
             keep_action = kept is not None and archived is None
             if keep_action and not state.is_root(page_id):
                 raise IllegalCommandError(
-                    f"Page '{page_id}' is not an archive root; only a page listed with Keep in the Archive "
+                    f"Page '{page_id}' is not an archive root; only a page listed with Keep in the Archive " +
                     f"view can be kept or un-kept.")
             # Only a deletion newly set starts a countdown, so repeating it never moves the deadline.
             starts_countdown = delete_scheduled is True and not page.delete_scheduled
@@ -1134,10 +1134,25 @@ def apply_archive_state(page: Page, at: str, *, archived: bool | None = None,
         page.kept = kept
 
 
+def descendants(workspace: Workspace, page_id: str) -> set[str]:
+    """`page_id` and every page reachable from it through child_ids (cycle-safe)."""
+    out: set[str] = set()
+    stack = [page_id]
+    while stack:
+        current = stack.pop()
+        if current in out:
+            continue
+        out.add(current)
+        page = workspace.pages.get(current)
+        if page is not None:
+            stack.extend(page.child_ids)
+    return out
+
+
 def clear_descendant_deletions(workspace: Workspace, page_id: str) -> None:
     """Call off a deletion, and its countdown, on every page below `page_id`; the page itself is
     left as it is."""
-    for descendant_id in cleanup._descendants(workspace, page_id) - {page_id}:
+    for descendant_id in descendants(workspace, page_id) - {page_id}:
         descendant = workspace.pages.get(descendant_id)
         if descendant is not None:
             descendant.delete_scheduled = False
