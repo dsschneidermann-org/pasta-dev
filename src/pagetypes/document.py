@@ -8,6 +8,8 @@ from .core.commands import add_link_cmd, set_title_cmd, blocks_cmds
 from .core.fields import SectionSpec, _blocks
 from .core.pagetype import PageType
 
+_ACTIVE = ("active",)  # document's only status is terminal, so each command names it to stay editable
+
 _DOCUMENT = PageType(
     tag="document",
     name="Document",
@@ -25,10 +27,11 @@ _DOCUMENT = PageType(
                 """),
         )),
     ),
-    commands=(*blocks_cmds("body"), add_link_cmd(), set_title_cmd()),
+    commands=(*blocks_cmds("body", legal_in=_ACTIVE), add_link_cmd(legal_in=_ACTIVE), set_title_cmd(legal_in=_ACTIVE)),
     fsm=FSMSpec(
         name="Document",
         initial="active",
         states=("active",),
+        terminal_states=_ACTIVE,
     ),
 )

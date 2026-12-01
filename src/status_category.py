@@ -1,10 +1,10 @@
-"""The category of a page's status - To do, In progress or Ended - for the web UI's listings, derived
-from its page type's FSM with nothing declared per status. Pure."""
+"""The category of a page's status - To do, In progress or Ended - for the web UI's listings, read
+from its page type's declared terminal statuses. Pure."""
 
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from types import MappingProxyType
 
 from .pagetypes.core.pagetype import PageType
@@ -18,46 +18,16 @@ CATEGORY_ORDER: tuple[str, ...] = (TODO, IN_PROGRESS, ENDED)
 CATEGORY_LABELS: dict[str, str] = {TODO: "To do", IN_PROGRESS: "In progress", ENDED: "Ended"}
 
 
-def _reachable(start: Iterable[str], edges: Mapping[str, set[str]], avoid: str | None = None) -> set[str]:
-    """Every status reached from `start` along `edges`, never entering `avoid`."""
-    seen: set[str] = set()
-    pending = [status for status in start if status != avoid]
-    while pending:
-        status = pending.pop()
-        if status in seen:
-            continue
-        seen.add(status)
-        pending.extend(dest for dest in edges.get(status, ()) if dest != avoid and dest not in seen)
-    return seen
-
-
 @functools.cache
 def status_categories(fsm: FSMSpec) -> Mapping[str, str]:
-    """Every status of `fsm` mapped to its category. A status with no way out is Ended, the initial one
-    included; any other initial status is To do. A status whose every way out leads back to a status
-    before it is Ended too - before it meaning reachable from the initial status without passing
-    through it, and able to reach it again. Any other status is In progress. A transition back to the
-    same status is no way out.
+    """Every status of `fsm` mapped to its category: Ended when the type declares it terminal
+    (fsm.terminal_states), else To do for the initial status, else In progress. Read off the
+    declaration, never inferred from the transitions.
 
     Cached by the spec's value, which is frozen and hashable, so a reloaded spec is a new key."""
-    forward: dict[str, set[str]] = {}
-    backward: dict[str, set[str]] = {}
-    for _event, source, dest, _agency in fsm.transitions:
-        if source != dest:
-            forward.setdefault(source, set()).add(dest)
-            backward.setdefault(dest, set()).add(source)
-    categories: dict[str, str] = {}
-    for status in fsm.states:
-        exits = forward.get(status, set())
-        if not exits:
-            categories[status] = ENDED
-        elif status == fsm.initial:
-            categories[status] = TODO
-        else:
-            before = (_reachable([fsm.initial], forward, avoid=status)
-                      & _reachable(backward.get(status, ()), backward))
-            categories[status] = ENDED if exits <= before else IN_PROGRESS
-    return MappingProxyType(categories)
+    return MappingProxyType({
+        status: ENDED if status in fsm.terminal_states else TODO if status == fsm.initial else IN_PROGRESS
+        for status in fsm.states})
 
 
 def category_of(page_type: PageType | None, status: str) -> str:

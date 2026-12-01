@@ -468,6 +468,7 @@ _IMPLEMENTATION_PLAN = PageType(
         name="ImplementationPlan",
         initial="draft",
         states=("draft", "ready"),
+        terminal_states=("ready",),
     ),
 )
 
@@ -510,5 +511,6 @@ _TESTING_PLAN = PageType(
         name="TestingPlan",
         initial="draft",
         states=("draft", "ready"),
+        terminal_states=("ready",),
     ),
 )

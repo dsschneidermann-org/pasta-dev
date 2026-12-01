@@ -507,6 +507,14 @@ def test_legal_in_override_is_per_state_not_merely_declared():
     assert written.page.sections["log"]["body"] == "landed as abc123"
 
 
+@pytest.mark.parametrize("tag", ["test-fields", "test-blocks"])
+def test_a_type_whose_only_status_is_terminal_keeps_every_opted_in_command_legal(tag):
+    page_type = get_page_type(tag)
+    page = create_page(page_type, "A fixture", None, make_counter())
+    assert page.status in page_type.fsm.terminal_states
+    assert all(legal_commands(page, page_type, ignore_requirements=True).values())
+
+
 # ============================================================================
 # test-lifecycle - lifecycle FSM + required-field preconditions + questions
 # ============================================================================
@@ -668,13 +676,13 @@ def test_step_lifecycle_and_ready_lock():
     assert added.page.sections["steps"]["items"][0]["status"] == "todo"
     done = apply_command(added.page, CHILD, "markStepDone", {"stepId": step_id}, factory)
     assert done.page.sections["steps"]["items"][0]["status"] == "done"
-    # In `ready`, structural edits are locked but the element-status marks stay legal
-    # - progress is still recordable against a finalized plan.
+    # In the terminal `ready`, structural edits, links and the title are locked but the
+    # element-status marks stay legal - progress is still recordable against a finalized plan.
     ready = apply_command(done.page, CHILD, "markReady", {}, factory)
     legal = legal_commands(ready.page, CHILD)
     assert {name for name, ok in legal.items() if ok} == {
         "reopen", "markStepDone", "markStepSkipped", "markStepTodo",
-        "markCheckPassed", "markCheckFailed", "markCheckSkipped", "addLink", "setTitle"}
+        "markCheckPassed", "markCheckFailed", "markCheckSkipped"}
     with pytest.raises(IllegalCommandError):
         _ = apply_command(ready.page, CHILD, "addStep", {"text": "late"}, factory)
 

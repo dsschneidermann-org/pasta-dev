@@ -81,7 +81,9 @@ class FSMSpec:
     them) - but any remaining status transitions stay legal, so a terminal status can still offer, e.g., a
     `reopen` edge. This is an explicit declaration, NOT inferred from a status merely lacking outgoing
     transitions: only statuses listed here are authoring-locked. An authoring command can opt out by naming
-    the terminal status in `legal_in`.
+    the terminal status in `legal_in`. The same declaration decides which statuses the web UI shows as
+    Ended, so every finished status is listed, one that keeps a `reopen` edge included; a status with no
+    way out must be listed, which loading the page types checks.
 
     `status_guidance` is the per-status stage instruction: what a page in that status is for and
     what the work in it consists of. It is a tuple of `(status, text)` pairs, not a mapping, which

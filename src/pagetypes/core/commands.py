@@ -498,29 +498,32 @@ def transition_on_add_cmd(name: str, t_description: str, *, legal_in: tuple[str,
     )
 
 
-def add_link_cmd() -> CommandSpec:
+def add_link_cmd(*, legal_in: tuple[str, ...] | None = None) -> CommandSpec:
     """The universal reference-link authoring command: add an outgoing typed edge (this --role--> toId)
     to Page.links. Added to every authorable page type's command surface, so linking is discoverable as
-    a page command and not only through the separate top-level `link` tool. Always legal - no legal_in /
-    requires - so it runs in any status. The store's _check_link precheck enforces the cross-page rules
+    a page command and not only through the separate top-level `link` tool. No requires, and legal in
+    every non-terminal status; in a terminal status only when `legal_in` names it - the opt-in a type
+    whose only status is terminal uses. The store's _check_link precheck enforces the cross-page rules
     shared with link_page, before the pure core appends."""
     return AddLinkCommand(
         name="addLink",
         description="add a typed reference link from this page to another (this --role--> toId)",
         args=(_text("toId", description="the target page id to link to"),
               _text("role", description="the edge role, e.g. depends-on / relates-to")),
+        legal_in=legal_in,
     )
 
 
-def set_title_cmd() -> CommandSpec:
+def set_title_cmd(*, legal_in: tuple[str, ...] | None = None) -> CommandSpec:
     """The universal page-rename authoring command: set this page's title - an alias for the top-level
     renamePage tool, exposed as a page command (like add_link_cmd's addLink) so a title can be fixed in
     the same authoring surface (describeMutations / mutatePageBatch) as the content it describes. Added to
-    every authorable page type EXCEPT the command-less toc. Always legal - no legal_in / requires - so it
-    runs in any status (locked only in a terminal status, as all authoring is). The pure core sets
+    every authorable page type EXCEPT the command-less toc. No requires, and legal in every non-terminal
+    status; in a terminal status only when `legal_in` names it, as with all authoring. The pure core sets
     Page.title after rejecting a blank title, exactly as renamePage does."""
     return SetTitleCommand(
         name="setTitle",
         description="set this page's title (an alias for the renamePage operation)",
         args=(_text("title", description="the new page title (must be non-empty)"),),
+        legal_in=legal_in,
     )

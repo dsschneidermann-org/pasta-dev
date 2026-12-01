@@ -1,4 +1,4 @@
-"""Unit tests for the status categories the web UI derives from a page type's FSM (src.status_category)."""
+"""Unit tests for the status categories the web UI reads off a page type's FSM (src.status_category)."""
 
 from types import MappingProxyType
 
@@ -8,46 +8,28 @@ from src.status_category import (CATEGORY_LABELS, CATEGORY_ORDER, ENDED, IN_PROG
                                  category_of, has_lifecycle, status_categories)
 
 
-def _fsm(initial, states, *edges):
-    return FSMSpec(name="x", initial=initial, states=tuple(states),
+def _fsm(initial, states, *edges, terminal=()):
+    return FSMSpec(name="x", initial=initial, states=tuple(states), terminal_states=tuple(terminal),
                    transitions=tuple((f"{source}-{dest}", source, dest, "agent") for source, dest in edges))
 
 
-def test_an_initial_status_with_no_way_out_is_ended():
-    assert status_categories(_fsm("a", ["a"])) == {"a": ENDED}
-
-
-def test_an_initial_status_with_a_way_out_is_to_do():
-    assert status_categories(_fsm("a", ["a", "b"], ("a", "b")))["a"] == TODO
-
-
-def test_a_status_with_no_outgoing_transition_is_ended():
-    assert status_categories(_fsm("a", ["a", "b"], ("a", "b")))["b"] == ENDED
-
-
-def test_a_self_loop_does_not_count_as_a_way_out():
-    assert status_categories(_fsm("a", ["a", "b"], ("a", "b"), ("b", "b")))["b"] == ENDED
-
-
-def test_a_status_that_only_loops_back_to_an_earlier_status_is_ended():
-    # A closed bug can be reopened, and open comes before closed, so closed has ended.
-    fsm = _fsm("draft", ["draft", "open", "closed"],
-               ("draft", "open"), ("open", "closed"), ("closed", "open"))
+def test_a_declared_terminal_status_is_ended_even_with_a_way_out():
+    # A closed bug can be reopened; it is Ended because the type says it is finished.
+    fsm = _fsm("draft", ["draft", "open", "closed"], ("draft", "open"), ("open", "closed"), ("closed", "open"),
+               terminal=["closed"])
     assert status_categories(fsm) == {"draft": TODO, "open": IN_PROGRESS, "closed": ENDED}
 
 
-def test_a_status_with_any_way_forward_is_in_progress():
-    # done can go back to building or on to shipped, so it has not ended yet.
-    fsm = _fsm("draft", ["draft", "building", "done", "shipped"],
-               ("draft", "building"), ("building", "done"), ("done", "building"), ("done", "shipped"))
-    assert status_categories(fsm)["done"] == IN_PROGRESS
-    assert status_categories(fsm)["shipped"] == ENDED
+def test_a_status_is_never_ended_by_its_shape_alone():
+    # No way out, and a way out that only leads back, are both In progress until declared.
+    assert status_categories(_fsm("a", ["a", "b"], ("a", "b")))["b"] == IN_PROGRESS
+    fsm = _fsm("draft", ["draft", "open", "closed"], ("draft", "open"), ("open", "closed"), ("closed", "open"))
+    assert status_categories(fsm)["closed"] == IN_PROGRESS
 
 
-def test_a_target_only_reachable_through_the_status_itself_is_not_before_it():
-    # c reaches b again, but the initial status only reaches c through b.
-    fsm = _fsm("a", ["a", "b", "c"], ("a", "b"), ("b", "c"), ("c", "b"))
-    assert status_categories(fsm) == {"a": TODO, "b": IN_PROGRESS, "c": ENDED}
+def test_the_initial_status_is_to_do_unless_declared_terminal():
+    assert status_categories(_fsm("a", ["a"])) == {"a": TODO}
+    assert status_categories(_fsm("a", ["a"], terminal=["a"])) == {"a": ENDED}
 
 
 def test_the_categories_are_read_only():
@@ -71,7 +53,7 @@ def test_the_test_registry_derives_as_the_spec_lists():
 
 PRODUCTION_TYPES = {
     "agent-plan": {"draft": TODO, "ready": IN_PROGRESS, "working": IN_PROGRESS, "finished": IN_PROGRESS,
-                   "blocked": ENDED, "accepted": ENDED},
+                   "blocked": IN_PROGRESS, "accepted": ENDED},
     "architecture": {"authoring": TODO, "current": ENDED},
     "bug-report": {"draft": TODO, "open": IN_PROGRESS, "review": IN_PROGRESS, "done": IN_PROGRESS, "closed": ENDED},
     "decision-record": {"authoring": TODO, "accepted": ENDED},
@@ -94,7 +76,7 @@ PRODUCTION_TYPES = {
 }
 
 
-def test_the_production_registry_derives_as_the_brief_mapped_it(production_mode):
+def test_the_production_registry_categorises_as_declared(production_mode):
     assert ({tag: dict(status_categories(get_page_type(tag).fsm)) for tag in PRODUCTION_TYPES}
             == PRODUCTION_TYPES)
 
