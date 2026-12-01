@@ -1,8 +1,8 @@
 """The recurring workspace cleanup job: stamp, back up, prune.
 
-Hourly at five past, each workspace is swept and a uniform expiry stamped on the archive
-roots and disconnected roots that are set to delete. Once that expiry passes the root and
-every page beneath it are deleted, backup first.
+Hourly at five past, each workspace is swept, and every root set to delete whose countdown
+has run out is deleted with every page beneath it, backup first. Setting a root to delete
+starts its countdown; the sweep starts one itself only for a root set to delete that has none.
 
 Classification is pure, so it unit-tests with no filesystem; the store owns the
 transaction. This module never imports store - the dependency runs store -> cleanup.
@@ -64,35 +64,23 @@ def seconds_until_next_run(now: datetime) -> float:
 
 @dataclass(frozen=True)
 class Sweep:
-    stamp: dict[str, str]          # root id -> expiry to write; only roots carrying none today
-    clear: list[str]               # page ids that are no target - drop the stamp
+    stamp: dict[str, str]          # root id -> expiry to write; only a root set to delete that has none
+    clear: list[str]               # page ids that are no target - drop the countdown
     prune: dict[str, list[str]]    # expired root id -> every page id removed with it, root included
+    waiting: tuple[str, ...]       # deadline of each root still set to delete after the pass, earliest first
 
 
 @dataclass(frozen=True)
 class SweepReport:
     """What one workspace's pass did. `error` set means nothing was written."""
     workspace_id: str
-    stamped: int
+    stamped: int            # countdowns the sweep started for roots set to delete without one
     cleared: int
     pruned: list[str]       # every page id removed, subtrees expanded
     backup: str | None      # path written, or None when nothing was pruned
     error: str | None
-
-
-def _descendants(workspace: Workspace, page_id: str) -> set[str]:
-    """`page_id` and every page reachable from it through child_ids (cycle-safe)."""
-    out: set[str] = set()
-    stack = [page_id]
-    while stack:
-        current = stack.pop()
-        if current in out:
-            continue
-        out.add(current)
-        page = workspace.pages.get(current)
-        if page is not None:
-            stack.extend(page.child_ids)
-    return out
+    pruned_roots: int = 0          # roots deleted; `pruned` lists them with every page beneath
+    waiting: tuple[str, ...] = ()  # as Sweep.waiting
 
 
 def classify(workspace: Workspace, now: datetime) -> Sweep:
@@ -113,7 +101,9 @@ def classify(workspace: Workspace, now: datetime) -> Sweep:
     prune = {root: sorted(state.subtree(root)) for root in sorted(targets)
              if (stamped := workspace.pages[root].expires_at) is not None
              and datetime.fromisoformat(stamped) <= now}
-    return Sweep(stamp=stamp, clear=clear, prune=prune)
+    waiting = tuple(sorted(workspace.pages[root].expires_at or expiry
+                           for root in targets if root not in prune))
+    return Sweep(stamp=stamp, clear=clear, prune=prune, waiting=waiting)
 
 
 def delete_subtree(workspace: Workspace, removed: Collection[str]) -> None:
@@ -126,6 +116,38 @@ def delete_subtree(workspace: Workspace, removed: Collection[str]) -> None:
     for page in workspace.pages.values():
         page.child_ids = [child_id for child_id in page.child_ids if child_id not in gone]
         page.links = [link for link in page.links if link.get("to") not in gone]
+
+
+def _when(deadline: str) -> str:
+    """A deadline as the Archive view writes it: to the minute, in UTC."""
+    return f"{deadline[:16].replace('T', ' ')} UTC"
+
+
+def describe(report: SweepReport) -> str | None:
+    """The console line for one workspace's pass, or None when it deleted nothing, dropped no
+    countdown and did not fail. A countdown the sweep started itself shows only in what waits."""
+    prefix = f"[cleanup] {report.workspace_id}: "
+    if report.error is not None:
+        return f"{prefix}nothing changed, {report.error}"
+    if not (report.pruned or report.cleared):
+        return None
+    clauses: list[str] = []
+    if report.pruned:
+        roots, beneath = report.pruned_roots, len(report.pruned) - report.pruned_roots
+        deleted = f"deleted {roots}"
+        if beneath:
+            deleted += (f" with the {beneath} {'page' if beneath == 1 else 'pages'}"
+                        f" beneath {'it' if roots == 1 else 'them'}")
+        clauses.append(f"{deleted}, backup {report.backup}")
+    if report.cleared:
+        clauses.append(f"{report.cleared} no longer set to delete")
+    if report.waiting:
+        first = report.waiting[0]
+        due = report.waiting.count(first)
+        later = len(report.waiting) - due
+        next_due = f"next {due} {'goes' if due == 1 else 'go'} after {_when(first)}"
+        clauses.append(next_due + (f", then {later} set to delete later" if later else ""))
+    return prefix + "; ".join(clauses)
 
 
 # --- the sweep pass ----------------------------------------------------------
@@ -148,10 +170,9 @@ def run_once(store: Any, now: datetime | None = None) -> list[SweepReport]:
         except Exception as exc:               # one bad workspace must not end the pass
             logger.exception("[cleanup] %s failed", workspace_id)
             report = SweepReport(workspace_id, 0, 0, [], None, str(exc))
-        if report.stamped or report.cleared or report.pruned or report.error:
-            logger.info("[cleanup] %s stamped=%d cleared=%d pruned=%d backup=%s",
-                        workspace_id, report.stamped, report.cleared,
-                        len(report.pruned), report.backup)
+        else:
+            if (line := describe(report)) is not None:
+                logger.log(logging.WARNING if report.error else logging.INFO, line)
         reports.append(report)
     return reports
 

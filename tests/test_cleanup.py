@@ -6,6 +6,7 @@ is covered in test_store.py.
 """
 
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -151,6 +152,57 @@ def test_classify_ignores_a_scheduled_page_that_is_still_findable():
     assert sweep.prune == {}
 
 
+def test_classify_lists_the_deadline_of_every_root_still_set_to_delete():
+    later = "2026-08-20T12:00:00+00:00"
+    ws = _ws(_p("root", ["due", "later", "fresh", "kept"]),
+             _p("due", archived=True, delete_scheduled=True, expires_at=PAST),
+             _p("later", archived=True, delete_scheduled=True, expires_at=later),
+             _p("fresh", archived=True, delete_scheduled=True),
+             _p("kept", archived=True), roots=["root"])
+    sweep = cleanup.classify(ws, NOW)
+    assert sweep.waiting == (SOON, later)   # the due root is pruned; the fresh one waits on the fallback start
+
+
+def _report(**fields) -> cleanup.SweepReport:
+    base = dict(workspace_id="ws:t", stamped=0, cleared=0, pruned=[], backup=None, error=None)
+    return cleanup.SweepReport(**(base | fields))
+
+
+def test_describe_says_nothing_for_a_pass_that_deleted_nothing_dropped_nothing_and_did_not_fail():
+    assert cleanup.describe(_report()) is None
+    assert cleanup.describe(_report(stamped=2, waiting=(SOON, SOON))) is None   # a fallback start is no news
+
+
+def test_describe_a_deletion_with_the_pages_beneath_and_the_backup():
+    assert cleanup.describe(_report(pruned=["a", "a1", "b", "b1"], pruned_roots=2, backup="b.json")) == (
+        "[cleanup] ws:t: deleted 2 with the 2 pages beneath them, backup b.json")
+    assert cleanup.describe(_report(pruned=["a", "a1"], pruned_roots=1, backup="b.json")) == (
+        "[cleanup] ws:t: deleted 1 with the 1 page beneath it, backup b.json")
+    assert cleanup.describe(_report(pruned=["a"], pruned_roots=1, backup="b.json")) == (
+        "[cleanup] ws:t: deleted 1, backup b.json")
+
+
+def test_describe_dropped_countdowns_and_what_goes_next():
+    later = "2026-08-20T12:00:00+00:00"
+    assert cleanup.describe(_report(cleared=1, waiting=(SOON,))) == (
+        "[cleanup] ws:t: 1 no longer set to delete; next 1 goes after 2026-08-18 12:00 UTC")
+    assert cleanup.describe(_report(cleared=3, waiting=(SOON, SOON, later))) == (
+        "[cleanup] ws:t: 3 no longer set to delete; next 2 go after 2026-08-18 12:00 UTC, "
+        "then 1 set to delete later")
+
+
+def test_describe_joins_every_clause_in_order():
+    assert cleanup.describe(_report(pruned=["a", "a1"], pruned_roots=1, backup="b.json", cleared=1,
+                                    waiting=(SOON,))) == (
+        "[cleanup] ws:t: deleted 1 with the 1 page beneath it, backup b.json; 1 no longer set to delete; "
+        "next 1 goes after 2026-08-18 12:00 UTC")
+
+
+def test_describe_a_failed_pass_says_only_that_nothing_changed_and_why():
+    assert cleanup.describe(_report(error="could not write the backup: disk full", cleared=1)) == (
+        "[cleanup] ws:t: nothing changed, could not write the backup: disk full")
+
+
 def test_delete_subtree_removes_the_pages_and_unlinks_them_everywhere():
     ws = _ws(_p("root", ["arch", "keep"]), _p("arch", ["kid"], archived=True), _p("kid"), _p("keep"),
              _p("top"), roots=["root", "top"])
@@ -168,12 +220,12 @@ def test_run_once_sweeps_every_workspace(tmp_path):
     for name in ("one", "two"):
         workspace = store.create_workspace(name)
         page = store.create_page(workspace.id, "test-fields", "Bye").page
-        store.schedule_page_deletion(workspace.id, page.id)
+        store.schedule_page_deletion(workspace.id, page.id, now=NOW)
 
     reports = cleanup.run_once(store, now=NOW)
 
     assert len(reports) == 2
-    assert all(report.stamped == 1 for report in reports)
+    assert all(report.stamped == 0 and report.pruned == [] for report in reports)
 
 
 def test_run_once_drops_day_old_activity_from_every_workspace(tmp_path):
@@ -208,6 +260,59 @@ def test_run_once_survives_one_bad_workspace(tmp_path, monkeypatch):
     assert len(reports) == 2                                    # both reported
     failed = [report for report in reports if report.error is not None]
     assert len(failed) == 1 and "corrupt" in failed[0].error    # the good one still ran
+
+
+def _cleanup_lines(caplog):
+    return [(record.levelname, record.getMessage()) for record in caplog.records
+            if record.name == "uvicorn.error" and record.getMessage().startswith("[cleanup]")]
+
+
+def _set_to_delete(store, name):
+    workspace = store.create_workspace(name)
+    page = store.create_page(workspace.id, "test-fields", "Bye").page
+    store.schedule_page_deletion(workspace.id, page.id, now=NOW)
+    return workspace
+
+
+def test_run_once_logs_one_line_for_a_pass_that_deleted(tmp_path, caplog):
+    store = Store(tmp_path)
+    workspace = _set_to_delete(store, "one")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        [report] = cleanup.run_once(store, now=NOW + timedelta(days=6))
+    assert _cleanup_lines(caplog) == [("INFO", f"[cleanup] {workspace.id}: deleted 1, backup {report.backup}")]
+
+
+def test_run_once_logs_nothing_for_a_pass_with_nothing_due(tmp_path, caplog):
+    store = Store(tmp_path)
+    _set_to_delete(store, "one")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        cleanup.run_once(store, now=NOW)
+    assert _cleanup_lines(caplog) == []
+
+
+def test_run_once_logs_a_failed_backup_as_one_warning(tmp_path, caplog, monkeypatch):
+    store = Store(tmp_path)
+    workspace = _set_to_delete(store, "one")
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(Store, "write_backup", boom)
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        cleanup.run_once(store, now=NOW + timedelta(days=6))
+    assert _cleanup_lines(caplog) == [
+        ("WARNING", f"[cleanup] {workspace.id}: nothing changed, could not write the backup: disk full")]
+
+
+def test_run_once_logs_a_failed_workspace_once_with_no_summary_line(tmp_path, caplog, monkeypatch):
+    store = Store(tmp_path)
+    bad = store.create_workspace("bad")
+
+    def corrupt(self, workspace_id, *args, **kwargs):
+        raise RuntimeError("corrupt")
+    monkeypatch.setattr(Store, "cleanup_workspace", corrupt)
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        cleanup.run_once(store, now=NOW)
+    assert _cleanup_lines(caplog) == [("ERROR", f"[cleanup] {bad.id} failed")]
 
 
 def test_start_scheduler_is_idempotent(tmp_path):
