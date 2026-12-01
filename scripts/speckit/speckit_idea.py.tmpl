@@ -1,0 +1,317 @@
+"""The `speckit-idea` page type: GitHub Spec Kit's idea assessment as one page.
+
+It starts in prepare, where the constitution is read and updated; after that each status is one
+`/speckit-assess-*` skill. Field descriptions are Spec Kit's own words (github/spec-kit at f201054,
+MIT), with only marks and line breaks changed for reading; the notice maps the files and skills that
+text names onto this page.
+"""
+
+from __future__ import annotations
+
+from ._stage_guidance_speckit import (
+    SPECKIT_PREPARE,
+    SPECKIT_CLARIFYING,
+    SPECKIT_DECIDE,
+    SPECKIT_DEFINE,
+    SPECKIT_INTAKE,
+    SPECKIT_RESEARCH,
+    SPECKIT_SHAPE,
+    SPECKIT_VERDICT_REVIEW,
+)
+from ._workspace_guidance import (
+    SPECKIT_CONSTITUTION_DESC,
+    SPECKIT_CONSTITUTION_FIELD,
+    SPECKIT_CONSTITUTION_LABEL,
+)
+from .core.args import _boolean, _text
+from .core.commands import (
+    add_link_cmd,
+    element_cmds,
+    list_cmds,
+    set_element_field_cmd,
+    set_prose_cmd,
+    set_scalar_cmd,
+    set_title_cmd,
+    transition_cmd,
+    transition_on_add_cmd,
+)
+from .core.fields import SectionSpec, _list, _prose, _scalar
+from .core.pagetype import PageType
+from .core.specs import ElementFSMSpec, FSMSpec, WorkspaceGuidanceSpec
+
+# Only the user settles a question, so both of its marks are human.
+_QUESTION_FSM = ElementFSMSpec(
+    name="Question",
+    initial="open", states=("open", "answered", "deferred"),
+    transitions=(("answer", "open", "answered", "agent"),
+                 ("defer", "open", "deferred", "agent")),
+)
+
+_IDEA_TYPES = ("new-capability", "improvement", "fix", "exploration", "cost-saving", "compliance", "other")
+_STAGES = ("intake", "research", "define", "shape")
+_CONFIDENCE = ("high", "medium", "low")
+_LENSES = ("users", "prior-art", "market", "data")
+_BASIS = ("cited", "assumption")
+_URL_POLICY = ("allowlisted", "confirmed-by-user", "auto-refused", "skipped")
+_APPETITE = ("small", "medium", "large")
+_VERDICTS = ("ship or close", "needs-clarification", "abandon")
+_CRITERIA = ("Problem validity", "Evidence strength", "Value vs. inaction", "Feasibility / appetite",
+             "Strategic fit", "Risk posture")
+_RATINGS = ("strong", "adequate", "weak", "unknown")
+
+# Each skill owns one part of the page, so its fields are locked to its status - and to clarifying,
+# where the facts the user supplied are worked into whichever part they change.
+_IN_INTAKE = ("intake", "clarifying")
+_IN_RESEARCH = ("research", "clarifying")
+_IN_DEFINE = ("define", "clarifying")
+_IN_SHAPE = ("shape", "clarifying")
+_IN_DECIDE = ("decide",)
+
+# Shown to people in the web UI only, first on the page: where its text comes from, and its licence.
+_SOURCE = ("Adapted from GitHub Spec Kit, https://github.com/github/spec-kit, at commit f201054, "
+           "under the MIT License.")
+
+_NOTICE = """
+    The field instructions and stage guidance of this page are GitHub Spec Kit's own words. Spec Kit
+    runs skills over files; this page stands in for both.
+
+    Where Spec Kit names one of its files, the text names the section or field of this page that
+    holds it instead. A stage it names comes with the command that moves this page there, such as
+    define (`beginDefine`), and specify is a new speckit-spec page. A [NEEDS CLARIFICATION: ...]
+    marker is an open question on this page, flagged needsHuman, and only the user answers one.
+    """
+
+# Everything intake must hold before any later stage, whichever one the user goes to next.
+_INTAKE_DONE = (("intake", "source"), ("intake", "type"), ("intake", "captured"), ("intake", "restated"),
+                ("intake", "origin"), ("questions", "items"))
+
+
+_SPECKIT_IDEA = PageType(
+    tag="speckit-idea",
+    name="Spec Kit idea",
+    description=(
+        "Spec Kit's idea assessment: decides whether an idea is worth building by capturing it, "
+        "gathering evidence for and against it, defining the problem, shaping options and recording a "
+        "ship or close, needs-clarification or abandon verdict the user accepts. Use it only when the "
+        "user asks for "
+        "a Spec Kit assessment; use a spike when the idea is worth doing and the open question is how, "
+        "and a speckit-spec when it is already decided and ready to specify."
+    ),
+    sections=(
+        SectionSpec("source", "Spec Kit source", (
+            _prose("body", description="Spec Kit source fixed text, shown in the web UI only.",
+                   fixed=_SOURCE, web_only=True),
+        )),
+        SectionSpec("notice", "Spec Kit notice", (
+            _prose("body", description="Spec Kit notice fixed text.", fixed=_NOTICE),
+        )),
+        SectionSpec("intake", "Intake", (
+            _scalar("source", description="""
+                «intake.source»
+                """),
+            _scalar("type", choices=_IDEA_TYPES, description="""
+                «intake.type»
+                """),
+            _prose("captured", description="""
+                «intake.captured»
+                """),
+            _prose("restated", description="""
+                «intake.restated»
+                """),
+            _prose("origin", description="""
+                «intake.origin»
+                """),
+        )),
+        SectionSpec("questions", "Open questions", (
+            _list("items", element_fields=("text", "stage", "answer", "needsHuman", "status"),
+                  element_fsm=_QUESTION_FSM, description="""
+                «intake.questions»
+                """),
+        )),
+        SectionSpec("research", "Research", (
+            _scalar("confidence", choices=_CONFIDENCE, description="""
+                «research.confidence»
+                """),
+            _list("findings", element_fields=("lens", "text", "source", "confidence", "basis"), description="""
+                «research.findings»
+                """),
+            _list("against", element_fields=("text", "source"), description="""
+                «research.against»
+                """),
+            _list("sources", element_fields=("url", "host", "policy"), description="""
+                «research.sources»
+                """),
+        )),
+        SectionSpec("problem", "Problem", (
+            _prose("statement", description="""
+                «problem.statement»
+                """),
+            _list("users", element_fields=("who", "effect"), description="""
+                «problem.users»
+                """),
+            _list("stakeholders", element_fields=("role", "interest"), description="""
+                «problem.stakeholders»
+                """),
+            _list("goals", element_fields=("text",), description="""
+                «problem.goals»
+                """),
+            _list("nonGoals", element_fields=("text",), description="""
+                «problem.nonGoals»
+                """),
+            _list("metrics", element_fields=("text", "baseline"), description="""
+                «problem.metrics»
+                """),
+            _prose("inaction", description="""
+                «problem.inaction»
+                """),
+        )),
+        SectionSpec("concept", "Concept", (
+            _list("options", element_fields=("name", "sketch", "appetite", "tradeoffs", "rabbitHoles"), description="""
+                «concept.options»
+                """),
+            _scalar("recommended", description="""
+                «concept.recommended»
+                """),
+            _prose("recommendation", description="""
+                «concept.recommendation»
+                """),
+            _list("outOfScope", element_fields=("text",), description="""
+                «concept.outOfScope»
+                """),
+            _list("assumptions", element_fields=("text",), description="""
+                «concept.assumptions»
+                """),
+        )),
+        SectionSpec("decision", "Decision", (
+            _scalar("verdict", choices=_VERDICTS, description="""
+                «decision.verdict»
+                """),
+            _list("scorecard", element_fields=("criterion", "rating", "justification"), description="""
+                «decision.scorecard»
+                """),
+            _prose("rationale", description="""
+                «decision.rationale»
+                """),
+        )),
+        SectionSpec("handoff", "Handoff to specify", (
+            _prose("summary", description="""
+                «handoff.summary»
+                """),
+        )),
+        SectionSpec("clarifications", "Facts supplied", (
+            _list("facts", element_fields=("stage", "text"), description="""
+                «clarifications.facts»
+                """),
+        )),
+    ),
+    commands=(
+        set_scalar_cmd("intake", "source", legal_in=_IN_INTAKE),
+        set_scalar_cmd("intake", "type", choices=_IDEA_TYPES, legal_in=_IN_INTAKE),
+        set_prose_cmd("intake", field="captured", name="setCaptured", label="captured idea", legal_in=_IN_INTAKE),
+        set_prose_cmd("intake", field="restated", name="setRestated", label="restated idea", legal_in=_IN_INTAKE),
+        set_prose_cmd("intake", field="origin", name="setOrigin", legal_in=_IN_INTAKE),
+        *list_cmds("questions", add_name="askQuestion", label="question", remove=False,
+                   add_args=(_text(), _text("stage", choices=_STAGES), _boolean("needsHuman", required=False))),
+        *element_cmds("questions", marks=(
+            ("answerQuestion", "answer", "answer a question in the user's words (open -> answered)",
+             (_text("answer"),)),
+            ("deferQuestion", "defer", "defer a question the user leaves open (open -> deferred)"))),
+        set_element_field_cmd("questions", name="escalateQuestion",
+                              description="flag a question as awaiting a human", const=("needsHuman", True)),
+        set_scalar_cmd("research", "confidence", label="evidence confidence", choices=_CONFIDENCE,
+                       legal_in=_IN_RESEARCH),
+        *list_cmds("research", field="findings", editable=True, legal_in=_IN_RESEARCH,
+                   add_args=(_text("lens", choices=_LENSES), _text(), _text("source"),
+                             _text("confidence", choices=_CONFIDENCE), _text("basis", choices=_BASIS))),
+        *list_cmds("research", field="against", singular="evidenceAgainst",
+                   label="piece of evidence against the idea", legal_in=_IN_RESEARCH,
+                   add_args=(_text(), _text("source"))),
+        *list_cmds("research", field="sources", legal_in=_IN_RESEARCH,
+                   add_args=(_text("url"), _text("host"), _text("policy", choices=_URL_POLICY))),
+        set_prose_cmd("problem", field="statement", name="setProblemStatement", label="problem statement",
+                      legal_in=_IN_DEFINE),
+        *list_cmds("problem", field="users", legal_in=_IN_DEFINE, add_args=(_text("who"), _text("effect"))),
+        *list_cmds("problem", field="stakeholders", legal_in=_IN_DEFINE,
+                   add_args=(_text("role"), _text("interest"))),
+        *list_cmds("problem", field="goals", legal_in=_IN_DEFINE, add_args=(_text(),)),
+        *list_cmds("problem", field="nonGoals", label="non-goal", legal_in=_IN_DEFINE, add_args=(_text(),)),
+        *list_cmds("problem", field="metrics", label="success metric", legal_in=_IN_DEFINE,
+                   add_args=(_text(), _text("baseline"))),
+        set_prose_cmd("problem", field="inaction", name="setInaction", label="cost of inaction",
+                      legal_in=_IN_DEFINE),
+        *list_cmds("concept", field="options", editable=True, legal_in=_IN_SHAPE,
+                   add_args=(_text("name"), _text("sketch"), _text("appetite", choices=_APPETITE),
+                             _text("tradeoffs"), _text("rabbitHoles"))),
+        set_scalar_cmd("concept", "recommended", label="recommended option", legal_in=_IN_SHAPE),
+        set_prose_cmd("concept", field="recommendation", name="setRecommendation", label="recommendation",
+                      legal_in=_IN_SHAPE),
+        *list_cmds("concept", field="outOfScope", label="out-of-scope item", legal_in=_IN_SHAPE,
+                   add_args=(_text(),)),
+        *list_cmds("concept", field="assumptions", label="assumption to validate", legal_in=_IN_SHAPE,
+                   add_args=(_text(),)),
+        set_scalar_cmd("decision", "verdict", choices=_VERDICTS, legal_in=_IN_DECIDE),
+        *list_cmds("decision", field="scorecard", singular="score", editable=True, legal_in=_IN_DECIDE,
+                   add_args=(_text("criterion", choices=_CRITERIA), _text("rating", choices=_RATINGS),
+                             _text("justification"))),
+        set_prose_cmd("decision", field="rationale", name="setRationale", legal_in=_IN_DECIDE),
+        # Written with the verdict when it is a go, and still writable at the gate that needs it.
+        set_prose_cmd("handoff", field="summary", name="setHandoff", label="handoff",
+                      legal_in=("decide", "verdictReview")),
+        # The gate below records the fact it was sent back with; the rest are added while refining.
+        *list_cmds("clarifications", field="facts", label="supplied fact", remove=False,
+                   legal_in=("clarifying",), add_args=(_text("stage", choices=_STAGES), _text())),
+        transition_cmd("proceed", "prepare -> intake"),
+        transition_cmd("beginResearch", "intake -> research", requires=_INTAKE_DONE),
+        transition_cmd("skipResearch", "intake -> define (human gate)", agency="human", requires=_INTAKE_DONE),
+        transition_cmd("beginDefine", "research -> define",
+                       requires=(("research", "confidence"), ("research", "findings"), ("research", "against"))),
+        transition_cmd("beginShape", "define -> shape",
+                       requires=(("problem", "statement"), ("problem", "users"), ("problem", "stakeholders"),
+                                 ("problem", "goals"), ("problem", "nonGoals"), ("problem", "metrics"),
+                                 ("problem", "inaction"))),
+        transition_cmd("beginDecide", "shape -> decide",
+                       requires=(("concept", "options"), ("concept", "recommended"),
+                                 ("concept", "recommendation"), ("concept", "outOfScope"),
+                                 ("concept", "assumptions"))),
+        transition_cmd("submitVerdict", "decide -> verdictReview",
+                       requires=(("decision", "verdict"), ("decision", "scorecard"), ("decision", "rationale"))),
+        # The ways out of the verdict gate are the user's: close on a ship or close verdict, supply the
+        # facts it lacks, or abandon, which is also how an abandon verdict is confirmed.
+        transition_cmd("close", "verdictReview -> closed (human gate)", agency="human",
+                       requires=(("handoff", "summary"),)),
+        transition_on_add_cmd("supplyFacts", "verdictReview -> clarifying", section="clarifications",
+                              field="facts", agency="human",
+                              description="record a fact the user supplied AND go back to refining",
+                              add_args=(_text("stage", choices=_STAGES), _text())),
+        transition_cmd("reviseVerdict", "verdictReview -> decide", agency="either"),
+        transition_cmd("redecide", "clarifying -> decide"),
+        # An idea abandoned before it had a verdict never went through every stage, so it stays closed.
+        transition_cmd("reopen", "closed or abandoned -> clarifying", legal_in=("closed", "abandoned"),
+                       agency="human", requires=(("decision", "verdict"),)),
+        transition_cmd("abandon", "drop the idea -> abandoned", agency="human",
+                       legal_in=("prepare", "intake", "research", "define", "shape", "decide", "verdictReview",
+                                 "clarifying")),
+        add_link_cmd(),
+        set_title_cmd(),
+    ),
+    fsm=FSMSpec(
+        name="SpeckitIdea",
+        initial="prepare",
+        states=("prepare", "intake", "research", "define", "shape", "decide", "verdictReview", "clarifying",
+                "closed", "abandoned"),
+        terminal_states=("closed", "abandoned"),
+        status_guidance=(
+            ("prepare", SPECKIT_PREPARE),
+            ("intake", SPECKIT_INTAKE),
+            ("research", SPECKIT_RESEARCH),
+            ("define", SPECKIT_DEFINE),
+            ("shape", SPECKIT_SHAPE),
+            ("decide", SPECKIT_DECIDE),
+            ("verdictReview", SPECKIT_VERDICT_REVIEW),
+            ("clarifying", SPECKIT_CLARIFYING),
+        ),
+    ),
+    workspace_guidance=(
+        WorkspaceGuidanceSpec(SPECKIT_CONSTITUTION_FIELD, ("prepare", "decide"), SPECKIT_CONSTITUTION_DESC, SPECKIT_CONSTITUTION_LABEL),
+    ),
+)

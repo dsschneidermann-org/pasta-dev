@@ -122,6 +122,9 @@ fixed section on each page that says how the text's words map onto the page. Abo
 pages open with a web-only line that agents never receive: "Adapted from GitHub Spec Kit,
 https://github.com/github/spec-kit, at commit f201054, under the MIT License."
 
+`scripts/speckit/build.py` regenerates the three page-type modules and `_stage_guidance_speckit.py` from a
+spec-kit checkout; its docstring says how.
+
 What the engine changed from the design above it:
 
 - Spec, idea and bug start in `prepare`, which shows the `speckitConstitution` workspace guidance: the agent
