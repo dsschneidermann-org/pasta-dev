@@ -8,7 +8,7 @@ So a process you write down once (TDD, reproduce-before-you-fix, spec-then-plan)
 
 > *Pages are driven by an **FSM**, and an FSM is of course the Flying Spaghetti Monster. Hence pasta.*
 
-<img src="docs/pasta-ui-bug-example.png" width="550" alt="A bug report page in the pasta web UI">
+<img src="docs/pasta-ui-example.png" width="550" alt="A feature page in the pasta web UI">
 
 Code documentation lives at [pasta.dennis-s.dk](https://pasta.dennis-s.dk).
 
