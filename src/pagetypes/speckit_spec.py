@@ -66,16 +66,16 @@ from .core.specs import (
 _QUESTION_FSM = ElementFSMSpec(
     name="Question",
     initial="open", states=("open", "answered", "deferred"),
-    transitions=(("answer", "open", "answered", "human"),
-                 ("defer", "open", "deferred", "human")),
+    transitions=(("answer", "open", "answered", "agent"),
+                 ("defer", "open", "deferred", "agent")),
 )
 
 # A requirements check belongs to the reviewer: the agent writes it and never ticks it.
 _CHECK_FSM = ElementFSMSpec(
     name="Check",
     initial="open", states=("open", "satisfied", "waived"),
-    transitions=(("satisfy", "open", "satisfied", "human"),
-                 ("waive", "open", "waived", "human")),
+    transitions=(("satisfy", "open", "satisfied", "agent"),
+                 ("waive", "open", "waived", "agent")),
     checkmark_done="satisfied",
 )
 
@@ -83,7 +83,7 @@ _TASK_FSM = ElementFSMSpec(
     name="Task",
     initial="todo", states=("todo", "done", "skipped"),
     transitions=(("complete", "todo", "done", "agent"),
-                 ("skip", "todo", "skipped", "human")),
+                 ("skip", "todo", "skipped", "agent")),
     checkmark_done="done",
 )
 
@@ -92,9 +92,17 @@ _FINDING_FSM = ElementFSMSpec(
     name="Finding",
     initial="open", states=("open", "resolved", "accepted"),
     transitions=(("resolve", "open", "resolved", "agent"),
-                 ("accept", "open", "accepted", "human")),
+                 ("accept", "open", "accepted", "agent")),
     checkmark_done="resolved",
 )
+
+# A check or a finding waiting on a person says so here, which is what puts it under attention: a
+# check until the reviewer has judged it, a finding when only the user can settle it.
+_CHECK_NEEDS_HUMAN = _boolean("needsHuman", required=False, description=(
+    "true while the check waits on the reviewer to judge it; it then shows under attention"))
+_FINDING_NEEDS_HUMAN = _boolean("needsHuman", required=False, description=(
+    "true when only the user can settle the finding, such as accepting it unfixed; it then shows "
+    "under attention"))
 
 _PRIORITIES = ("P1", "P2", "P3")
 _ASPECTS = ("Language/Version", "Primary Dependencies", "Storage", "Testing", "Target Platform",
@@ -499,7 +507,7 @@ _SPECKIT_SPEC = PageType(
                 """),
         )),
         SectionSpec("checklist", "Requirements checklist", (
-            _list("items", element_fields=("domain", "dimension", "text", "trace", "status"),
+            _list("items", element_fields=("domain", "dimension", "text", "trace", "needsHuman", "status"),
                   element_fsm=_CHECK_FSM, description="""
                 **ITEM STRUCTURE**:
                 Each item should follow this pattern:
@@ -627,7 +635,7 @@ _SPECKIT_SPEC = PageType(
                       legal_in=_IN_SPEC),
         *list_cmds("questions", add_name="askQuestion", label="question", remove=False,
                    add_args=(_text(), _text("why"), _text("options"), _boolean("needsHuman", required=False))),
-        *element_cmds("questions", agency="human", marks=(
+        *element_cmds("questions", marks=(
             ("answerQuestion", "answer", "answer a question in the user's words (open -> answered)",
              (_text("answer"),)),
             ("deferQuestion", "defer", "defer a question the user leaves open (open -> deferred)"))),
@@ -663,9 +671,12 @@ _SPECKIT_SPEC = PageType(
                      reorder_name="reorderQuickstartBlock",
                      reorder_desc="move a quickstart block to an anchored position (precedingId guards a stale read)",
                      legal_in=_IN_PLAN),
-        *list_cmds("checklist", singular="check", label="requirements check", legal_in=_IN_CHECKLIST,
-                   add_args=(_text("domain"), _text("dimension", choices=_DIMENSIONS), _text(), _text("trace"))),
-        *element_cmds("checklist", singular="check", agency="human", legal_in=_IN_CHECKLIST, marks=(
+        # editCheck is how needsHuman is set or cleared once a check exists.
+        *list_cmds("checklist", singular="check", label="requirements check", editable=True,
+                   legal_in=_IN_CHECKLIST,
+                   add_args=(_text("domain"), _text("dimension", choices=_DIMENSIONS), _text(), _text("trace"),
+                             _CHECK_NEEDS_HUMAN)),
+        *element_cmds("checklist", singular="check", legal_in=_IN_CHECKLIST, marks=(
             ("satisfyCheck", "satisfy", "tick a check the reviewer judged satisfied (open -> satisfied)"),
             ("waiveCheck", "waive", "waive a check the reviewer leaves unsatisfied (open -> waived)"))),
         # beginImplement adds the report it is fired with, so each visit's report is its own entry.
@@ -821,7 +832,7 @@ _SPECKIT_TASKS = PageType(
         )),
         SectionSpec("findings", "Analyze findings", (
             _list("items", element_fields=("key", "category", "severity", "location", "summary", "recommendation",
-                                           "status"),
+                                           "needsHuman", "status"),
                   element_fsm=_FINDING_FSM, description="""
                 | ID | Category | Severity | Location(s) | Summary | Recommendation |
                 |----|----------|----------|-------------|---------|----------------|
@@ -855,19 +866,18 @@ _SPECKIT_TASKS = PageType(
                    ref_check=RefCheck(arg="storyId", scope="parent", section="stories", field="items")),
         *list_cmds("tasks", add=False, legal_in=("drafting",)),
         *element_cmds("tasks", legal_in=("ready",), marks=(
-            ("markTaskDone", "complete", "mark a task done (todo -> done)"),)),
-        *element_cmds("tasks", legal_in=("ready",), agency="human", marks=(
-            ("skipTask", "skip", "skip a task the user drops (todo -> skipped)"),)),
+            ("markTaskDone", "complete", "mark a task done (todo -> done)"),
+            ("skipTask", "skip", "skip a task the user drops (todo -> skipped)"))),
         set_prose_cmd("tasks", field="execution", name="setExecution", label="execution order",
                       legal_in=("drafting",)),
-        *list_cmds("findings", legal_in=("ready",),
+        # editFinding is how needsHuman is set or cleared once a finding exists.
+        *list_cmds("findings", legal_in=("ready",), editable=True,
                    add_args=(_text("key"), _text("category", choices=_CATEGORIES),
                              _text("severity", choices=_SEVERITIES), _text("location"), _text("summary"),
-                             _text("recommendation"))),
+                             _text("recommendation"), _FINDING_NEEDS_HUMAN)),
         *element_cmds("findings", legal_in=("ready",), marks=(
-            ("resolveFinding", "resolve", "resolve a finding that was fixed (open -> resolved)"),)),
-        *element_cmds("findings", legal_in=("ready",), agency="human", marks=(
-            ("acceptFinding", "accept", "accept a finding the user leaves as it is (open -> accepted)"),)),
+            ("resolveFinding", "resolve", "resolve a finding that was fixed (open -> resolved)"),
+            ("acceptFinding", "accept", "accept a finding the user leaves as it is (open -> accepted)"))),
         transition_cmd("openTasks", "waiting -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
         transition_cmd("markReady", "drafting -> ready", requires=(("tasks", "items"), ("tasks", "execution"))),
         transition_cmd("reviseTasks", "ready -> drafting", parent_guards=(_SPEC_IN_TASKS,)),

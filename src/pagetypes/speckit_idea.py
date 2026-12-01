@@ -43,8 +43,8 @@ from .core.specs import ElementFSMSpec, FSMSpec, WorkspaceGuidanceSpec
 _QUESTION_FSM = ElementFSMSpec(
     name="Question",
     initial="open", states=("open", "answered", "deferred"),
-    transitions=(("answer", "open", "answered", "human"),
-                 ("defer", "open", "deferred", "human")),
+    transitions=(("answer", "open", "answered", "agent"),
+                 ("defer", "open", "deferred", "agent")),
 )
 
 _IDEA_TYPES = ("new-capability", "improvement", "fix", "exploration", "cost-saving", "compliance", "other")
@@ -337,7 +337,7 @@ _SPECKIT_IDEA = PageType(
         set_prose_cmd("intake", field="origin", name="setOrigin", legal_in=_IN_INTAKE),
         *list_cmds("questions", add_name="askQuestion", label="question", remove=False,
                    add_args=(_text(), _text("stage", choices=_STAGES), _boolean("needsHuman", required=False))),
-        *element_cmds("questions", agency="human", marks=(
+        *element_cmds("questions", marks=(
             ("answerQuestion", "answer", "answer a question in the user's words (open -> answered)",
              (_text("answer"),)),
             ("deferQuestion", "defer", "defer a question the user leaves open (open -> deferred)"))),

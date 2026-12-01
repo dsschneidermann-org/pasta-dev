@@ -25,7 +25,9 @@ Spec Kit's `workflow.yml` files do, rather than stopping after every skill as it
    agent is prompted for it. A heading the template calls optional is a field outside `requires`.
 3. **One file's owner is a lock.** Spec Kit says "plan never edits spec.md" and "never edit
    assessment.md". Here each field is `locked-to` the status of the skill that owns its file.
-4. **`[NEEDS CLARIFICATION]` is a question element** flagged `needsHuman`. Only a human command answers it.
+4. **`[NEEDS CLARIFICATION]` is a question element** flagged `needsHuman`, which shows it under
+   `attention` until the user's answer is recorded. A requirements check waiting on the reviewer, and an
+   analyze finding only the user can settle, carry the same flag.
 5. **Where Spec Kit waits for the user, the edge is human.** Where the wait collects input, the edge is
    a compound that writes the input, so the gate cannot pass without it.
 6. **Everything else is an agent edge.**
@@ -82,13 +84,13 @@ Spec Kit's `workflow.yml` files do, rather than stopping after every skill as it
 
 | Spec Kit | pasta |
 |---|---|
-| `specify` asks up to 3 critical questions | `questions.items` flagged `needsHuman`; `answerQuestion` is human |
+| `specify` asks up to 3 critical questions | `questions.items` flagged `needsHuman`, so an open one shows under `attention` |
 | `clarify` asks up to 5, one at a time | the same list |
 | `review-spec` gate, then `plan` takes the stack as its argument | one gate, `approveSpec(direction)`, which writes `plan.direction` |
-| a reviewer ticks custom checklist items | `satisfyCheck` and `waiveCheck` are human |
+| a reviewer ticks custom checklist items | `checklist.items` flagged `needsHuman` show under `attention` until `satisfyCheck` or `waiveCheck` records the reviewer's call |
 | `review-plan` gate | `approvePlan` |
 | `implement` asks "unchecked items, proceed anyway?" | asked at `approvePlan`, where the same person sees the open items |
-| `analyze` leaves findings for the user to decide | `acceptFinding` is human; `beginImplement` is held while any finding is open |
+| `analyze` leaves findings for the user to decide | a finding only the user can settle is flagged `needsHuman` and shows under `attention`; `beginImplement` is held while any finding is open |
 | `converge` ends in review or a PR | `ship`, or `requestChanges` |
 | bug `review-assessment` gate, and `fix` asking before it proceeds on an unreproduced report | `approveAssessment`, or `closeInvalid` |
 | bug result `verified`, `partial` or `failed` | `close`, `refix`, `retest` or `reassess` |

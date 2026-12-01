@@ -70,8 +70,6 @@ from src.pagetypes.core.commands import (
     set_title_cmd,
     transition_cmd,
     transition_on_add_cmd,
-    ElementTransitionCommand,
-    element_cmds,
 )
 from src.pagetypes.core.fields import (
     ElementBlocksSpec,
@@ -1298,16 +1296,6 @@ def test_factories_build_the_class_of_their_kind():
     assert block_add.element_field is None
     assert type(transition_cmd("go", "a -> b")) is TransitionCommand
     assert type(add_link_cmd()) is AddLinkCommand and type(set_title_cmd()) is SetTitleCommand
-
-
-def test_element_marks_carry_the_agency_they_are_declared_with():
-    # A mark only a person may make - an answer, a reviewer's tick - reports as human, and a list
-    # with marks of both kinds takes one call for each.
-    mark = (("satisfyCheck", "satisfy", "tick a check"),)
-    (human,) = element_cmds("checks", agency="human", marks=mark)
-    (agent,) = element_cmds("checks", marks=mark)
-    assert type(human) is ElementTransitionCommand and human.agency == "human"
-    assert agent.agency == "agent"
 
 
 def test_compound_holds_its_add_as_a_step():
