@@ -21,7 +21,7 @@ Hand back what section 6 of the brief lists.
 
 You are designing a *page type*: a reusable, typed document that also runs a workflow.
 Work only with the model and pseudocode notation below. Do not write Python, name
-libraries, or discuss installing, hosting or storing anything. The user will turn your
+libraries, or discuss installing, hosting or storing anything. A person will turn your
 design into the real system later.
 
 ## 1. What a page type is
@@ -134,7 +134,7 @@ declaration after every change and gives the agent four lists:
 - **blocked**: agent transitions that can't fire yet, with the reason (missing fields,
   an unfinished child, the parent status still needed).
 - **humanGates**: human edges. The agent works up to them and stops.
-- **attention**: list elements waiting on the user: each one in a state named `open`
+- **attention**: list elements waiting on a person: each one in a state named `open`
   with its `needsHuman` flag set, such as an escalated open question.
 
 What this means for your design:
@@ -146,16 +146,16 @@ What this means for your design:
   agent finds them when it asks what it can run on a page.
 - Field instructions and status guidance *are* the agent's instructions. Write them as
   directives.
-- Use a human gate wherever the user must sign off. Make everything else an agent edge
+- Use a human gate wherever a person must sign off. Make everything else an agent edge
   so the work keeps moving.
 - Give every review stage a send-back edge (`requestChanges`, `reviseDecomposition`) so
   problems found in review go back to the right stage instead of being patched past it.
-- To have an element wait on the user, give its lifecycle a state named `open` and its
+- To have an element wait on a person, give its lifecycle a state named `open` and its
   record a `needsHuman` flag, set when the element is added or later by a flag setter
   (`escalateQuestion`). It is in attention while it is `open` with the flag set, and
   leaves once a transition moves it out of `open`. The flag stays set, so an element
   that can return to `open` comes back. Attention holds no transition: where the page
-  must wait on the user's decision, use a human gate. If the workflow needs another
+  must wait on a person's decision, use a human gate. If the workflow needs another
   name for that state, use it and mark it `EXTENSION:` so the rule is changed with it.
 
 ## 3. Notation
@@ -310,11 +310,11 @@ Two limits this example exposes:
 - The type's description says when to use it and what to use instead.
 - Every status is reachable from the initial status, and every non-terminal status has an exit.
 - Each stage's field work appears in its exit edge's `requires`; non-field work is in its guidance.
-- Human gates sit exactly where the user must sign off, and abandoning is a human edge.
+- Human gates sit exactly where a person must sign off, and abandoning is a human edge.
 - Every review stage has a send-back edge.
 - Every field instruction is specific enough for a stranger to act on.
 - Locks are deliberate: verdicts only in review, records only once the work has started.
-- Every element meant to wait on the user has an `open` state and a `needsHuman` flag, or
+- Every element meant to wait on a person has an `open` state and a `needsHuman` flag, or
   an `EXTENSION:` line for the state it uses instead.
 - Any "all items done" gate uses a child page and a child guard; siblings are ordered
   through a parent status.
