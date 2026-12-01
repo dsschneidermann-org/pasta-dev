@@ -69,7 +69,8 @@ optionally the statuses it is allowed in. Names follow the field they write:
   it unfinished, and a finished status left off the list shows as In progress.
 - In a terminal status, all content commands are frozen and only transitions (like
   `reopen`) remain. A content command can opt back in by naming the terminal status as
-  one it is allowed in; a type whose only status is terminal opts every command back in.
+  one it is allowed in; a type whose only status is terminal has to opt every command
+  back in.
 - Each edge is declared once, on the transition that fires it: event, source
   status(es), destination, agency.
 - An edge can **require** fields to be non-empty before it fires. This checks only that
