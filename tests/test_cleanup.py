@@ -6,6 +6,7 @@ is covered in test_store.py.
 """
 
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -259,6 +260,59 @@ def test_run_once_survives_one_bad_workspace(tmp_path, monkeypatch):
     assert len(reports) == 2                                    # both reported
     failed = [report for report in reports if report.error is not None]
     assert len(failed) == 1 and "corrupt" in failed[0].error    # the good one still ran
+
+
+def _cleanup_lines(caplog):
+    return [(record.levelname, record.getMessage()) for record in caplog.records
+            if record.name == "uvicorn.error" and record.getMessage().startswith("[cleanup]")]
+
+
+def _set_to_delete(store, name):
+    workspace = store.create_workspace(name)
+    page = store.create_page(workspace.id, "test-fields", "Bye").page
+    store.schedule_page_deletion(workspace.id, page.id, now=NOW)
+    return workspace
+
+
+def test_run_once_logs_one_line_for_a_pass_that_deleted(tmp_path, caplog):
+    store = Store(tmp_path)
+    workspace = _set_to_delete(store, "one")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        [report] = cleanup.run_once(store, now=NOW + timedelta(days=6))
+    assert _cleanup_lines(caplog) == [("INFO", f"[cleanup] {workspace.id}: deleted 1, backup {report.backup}")]
+
+
+def test_run_once_logs_nothing_for_a_pass_with_nothing_due(tmp_path, caplog):
+    store = Store(tmp_path)
+    _set_to_delete(store, "one")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        cleanup.run_once(store, now=NOW)
+    assert _cleanup_lines(caplog) == []
+
+
+def test_run_once_logs_a_failed_backup_as_one_warning(tmp_path, caplog, monkeypatch):
+    store = Store(tmp_path)
+    workspace = _set_to_delete(store, "one")
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(Store, "write_backup", boom)
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        cleanup.run_once(store, now=NOW + timedelta(days=6))
+    assert _cleanup_lines(caplog) == [
+        ("WARNING", f"[cleanup] {workspace.id}: nothing changed, could not write the backup: disk full")]
+
+
+def test_run_once_logs_a_failed_workspace_once_with_no_summary_line(tmp_path, caplog, monkeypatch):
+    store = Store(tmp_path)
+    bad = store.create_workspace("bad")
+
+    def corrupt(self, workspace_id, *args, **kwargs):
+        raise RuntimeError("corrupt")
+    monkeypatch.setattr(Store, "cleanup_workspace", corrupt)
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        cleanup.run_once(store, now=NOW)
+    assert _cleanup_lines(caplog) == [("ERROR", f"[cleanup] {bad.id} failed")]
 
 
 def test_start_scheduler_is_idempotent(tmp_path):

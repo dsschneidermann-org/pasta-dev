@@ -185,10 +185,9 @@ def run_once(store: Any, now: datetime | None = None) -> list[SweepReport]:
         except Exception as exc:               # one bad workspace must not end the pass
             logger.exception("[cleanup] %s failed", workspace_id)
             report = SweepReport(workspace_id, 0, 0, [], None, str(exc))
-        if report.stamped or report.cleared or report.pruned or report.error:
-            logger.info("[cleanup] %s stamped=%d cleared=%d pruned=%d backup=%s",
-                        workspace_id, report.stamped, report.cleared,
-                        len(report.pruned), report.backup)
+        else:
+            if (line := describe(report)) is not None:
+                logger.log(logging.WARNING if report.error else logging.INFO, line)
         reports.append(report)
     return reports
 
