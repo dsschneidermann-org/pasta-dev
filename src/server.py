@@ -46,7 +46,7 @@ from .pagetypes._registry import (
     workspace_guidance_fields,
 )
 from .render import build_ref_context, render_page_parts
-from .render_html import render_markdown_source_html, render_page_html
+from .render_html import render_markdown_source_html, render_page_html, render_unregistered_page_html
 from .render_listing import render_archive_banner_html, render_board_html, render_nav_html, render_rows_html
 from .render_overview import render_overview_html
 from .serialize import page_to_dict
@@ -363,15 +363,18 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, markdo
         if page is None:
             raise NotFoundError(f"Page '{pageId}' not found in workspace '{workspace_id}'.")
         page_type = get_page_type(page.type)
-        if page_type is None:
-            raise PastaError(f"Page '{pageId}' has unregistered type '{page.type}'.")
         # A page view's archive mode is where the page is, whatever its query says.
         page_in_archive = store.in_archive(workspace, page.id)
         nav_tree = store.archive_tree(workspace) if page_in_archive else store.tree(workspace)
         nav = render_nav_html(nav_tree, archive=page_in_archive)
         # ?markdown=true shows the page's Markdown exactly as renderPage returns it, as source text.
         markdown_view = markdown == "true"
-        if markdown_view:
+        if page_type is None:
+            # The web view alone shows a page the MCP refuses: the error, then its stored fields.
+            body = render_unregistered_page_html(
+                page, f"Page '{pageId}' has unregistered type '{page.type}'.",
+                build_ref_context(workspace, escape_plain_text=True))
+        elif markdown_view:
             body = render_markdown_source_html(
                 render_page_parts(page, page_type, ref_context=build_ref_context(workspace)))
         else:
@@ -397,7 +400,7 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, markdo
                 "delete_scheduled": page.delete_scheduled,
                 # Drives the status dropdown next to the Archive button: every status of this
                 # page's type, with the current one preselected.
-                "statuses": page_type.fsm.states,
+                "statuses": page_type.fsm.states if page_type is not None else [],
                 "status": page.status,
                 # The Model overlay loads the docsite page for the page's type AND current status.
                 "page_type_doc": f"{page.type}-{page.status}",

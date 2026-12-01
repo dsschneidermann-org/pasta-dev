@@ -17,7 +17,7 @@ from typing import Any
 from wenmode import Wenmode
 from wenmode.presets import github
 
-from .model import Page
+from .model import JSONValue, Page
 from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR
 from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields, title_element_field
 from .pagetypes.core.pagetype import PageType
@@ -296,15 +296,16 @@ def _pinned_child_ids(page_type: PageType, page: Page, ref_context: RefContext) 
             and is_auto_child_type(page_type, ref_context.types[child_id])]
 
 
-def _contents_html(page_type: PageType, page: Page, ref_context: RefContext | None) -> str:
+def _contents_html(page_type: PageType | None, sections: Iterable[SectionSpec], page: Page,
+                   ref_context: RefContext | None) -> str:
     """A strip of links to every section, each carrying its element count when it has one, so a
     page of long lists can be navigated without scrolling it. The strip opens with the page's
-    parent, ends its in-page anchors with one to the bottom of the page, and closes with its pinned
-    children, linked by title."""
+    parent, ends its in-page anchors with one to the bottom of the page, and closes with the
+    children its type pins, linked by title."""
     links: list[str] = []
     if ref_context is not None and page.parent_id is not None and page.parent_id in ref_context.titles:
         links.append(f'<a href="{_page_href(page.parent_id, ref_context)}">Parent{_PAGE_LINK_MARK}</a>')
-    for section in page_type.sections:
+    for section in sections:
         count = _section_count(section, page)
         badge = f'<span class="count">{count}</span>' if count else ""
         links.append(f'<a href="#section-{_escape(section.key)}">' +
@@ -312,7 +313,7 @@ def _contents_html(page_type: PageType, page: Page, ref_context: RefContext | No
     links.append('<a href="#section-references">References</a>')
     links.append('<a href="#section-children">Child pages</a>')
     links.append('<a href="#footer">Bottom</a>')
-    if ref_context is not None:
+    if ref_context is not None and page_type is not None:
         links += [f'<a href="{_page_href(child_id, ref_context)}">' +
                   f"{_escape(ref_context.titles[child_id])}{_PAGE_LINK_MARK}</a>"
                   for child_id in _pinned_child_ids(page_type, page, ref_context)]
@@ -334,6 +335,28 @@ def _section_html(section: SectionSpec, page: Page, ref_context: RefContext | No
             f'<h2 class="section-title">{_escape(section.name)}{badge}</h2>{fields}</section>')
 
 
+def _page_head_html(page: Page, page_type: PageType | None) -> str:
+    """The page's title over its type, status chip and revision."""
+    revision = ""
+    if page.status_revision_token is not None:
+        revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
+                    f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
+    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
+    chip = status_chip_html(page.status, category_of(page_type, page.status))
+    return (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
+            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
+
+
+def _tail_html(page: Page, ref_context: RefContext | None) -> str:
+    """The `References` and `Child pages` sections that close a page."""
+    return ('<section class="page-section" id="section-references">'
+            '<h2 class="section-title">References</h2>'
+            f"{_references_html(page, ref_context)}</section>"
+            '<section class="page-section" id="section-children">'
+            '<h2 class="section-title">Child pages</h2>'
+            f"{_children_html(page, ref_context)}</section>")
+
+
 def render_page_html(page: Page, page_type: PageType,
                      ref_context: RefContext | None = None) -> str:
     """One page as structured HTML: a header, a contents strip, every declared section and field,
@@ -342,27 +365,72 @@ def render_page_html(page: Page, page_type: PageType,
     A toc carries no subject matter and can hold no outgoing link, so it renders as its header and
     its child list alone: that list IS the table of contents.
     """
-    revision = ""
-    if page.status_revision_token is not None:
-        revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
-                    f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
-    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
-    chip = status_chip_html(page.status, category_of(page_type, page.status))
-    head = (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
-            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
+    head = _page_head_html(page, page_type)
     if page_type.tag == "toc":
         return (f'<article class="pasta-page">{head}'
                 f"{_children_html(page, ref_context, toc_listing=True)}</article>")
     sections = "".join(_section_html(section, page, ref_context)
                        for section in page_type.sections)
-    tail = ('<section class="page-section" id="section-references">'
-            '<h2 class="section-title">References</h2>'
-            f"{_references_html(page, ref_context)}</section>"
-            '<section class="page-section" id="section-children">'
-            '<h2 class="section-title">Child pages</h2>'
-            f"{_children_html(page, ref_context)}</section>")
     return (f'<article class="pasta-page">{head}'
-            f"{_contents_html(page_type, page, ref_context)}{sections}{tail}</article>")
+            f"{_contents_html(page_type, page_type.sections, page, ref_context)}{sections}"
+            f"{_tail_html(page, ref_context)}</article>")
+
+
+# The block kinds the Markdown block renderer spells out: a stored list made only of them is
+# rich content rather than a list of elements.
+_RENDERED_BLOCK_KINDS = frozenset(
+    {"heading", "paragraph", "code", "list", "quote", "table", "divider", "decision"})
+
+# Shown under the error on a page whose type is not registered.
+UNREGISTERED_TYPE_NOTE = (
+    "This error stops the MCP from returning this page: renderPage, outline, describeMutations "
+    "and mutatePageBatch refuse it, and getPage hands back only its raw stored state. The web "
+    "wiki alone shows its stored fields, below.")
+
+
+def _is_block(element: dict[str, JSONValue]) -> bool:
+    kind = element.get("kind")
+    return isinstance(kind, str) and kind in _RENDERED_BLOCK_KINDS
+
+
+def _stored_field_spec(key: str, value: JSONValue) -> FieldSpec:
+    """A field's declaration read off its stored value alone."""
+    if isinstance(value, list):
+        elements = [item for item in value if isinstance(item, dict)]
+        if len(elements) == len(value):
+            if elements and all(_is_block(element) for element in elements):
+                return FieldSpec(key=key, kind=BLOCKS)
+            element_fields = dict.fromkeys(field for element in elements for field in element
+                                           if field not in ("id", "status"))
+            return FieldSpec(key=key, kind=LIST, element_fields=tuple(element_fields))
+    if isinstance(value, str) and "\n" in value.strip():
+        return FieldSpec(key=key, kind=PROSE)
+    return FieldSpec(key=key, kind=SCALAR)
+
+
+def stored_section_specs(page: Page) -> tuple[SectionSpec, ...]:
+    """The sections a page stored, declared from their values alone, for a page whose type is not
+    registered to declare them. Sections and fields keep their stored order and are named by their
+    keys: a list of block kinds is a blocks field, any other list of elements a list field naming
+    every key its elements carry, a string of several lines prose, and anything else a scalar."""
+    return tuple(SectionSpec(section_key, section_key,
+                             tuple(_stored_field_spec(key, value) for key, value in fields.items()))
+                 for section_key, fields in page.sections.items())
+
+
+def render_unregistered_page_html(page: Page, error: str,
+                                  ref_context: RefContext | None = None) -> str:
+    """A page whose type is not registered, as only the web view shows it: its header, then the
+    error that keeps it from the MCP with what that means, then every section it stored, declared
+    from the stored values, and `References` and `Child pages`."""
+    sections = stored_section_specs(page)
+    alert = ('<div class="type-error" role="alert">'
+             f'<p class="type-error-message">{_escape(error)}</p>'
+             f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
+    body = "".join(_section_html(section, page, ref_context) for section in sections)
+    return (f'<article class="pasta-page">{_page_head_html(page, None)}{alert}'
+            f"{_contents_html(None, sections, page, ref_context)}{body}"
+            f"{_tail_html(page, ref_context)}</article>")
 
 
 # The Markdown part roles the raw view styles, and the tags each is wrapped in.

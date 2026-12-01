@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import src.server as server
-from src.errors import ValidationError
+from src.errors import PastaError, ValidationError
 from src.event_log import to_jsonl
 from src.live_digest import items_digest
 from src.render import WEB_ONLY_NOTE
@@ -1051,6 +1051,35 @@ def test_page_view_renders_the_structured_body(client):
     assert '<nav class="page-contents"' in response.text
     assert "The body." in response.text                 # the prose field still reaches the page
     assert 'id="sidebar"' in response.text              # the nav sidebar layout
+
+
+def _retype(workspace_id, page_id, type_tag, sections):
+    """Leave a page stored under a page type the registry does not know, holding `sections`."""
+    loaded = server.STORE.load_workspace(workspace_id)
+    loaded.pages[page_id].type, loaded.pages[page_id].sections = type_tag, sections
+    server.STORE._write_file(server.STORE._path_for(workspace_id), loaded)
+
+
+def test_a_page_of_an_unregistered_type_shows_its_stored_fields_under_the_error(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Research notes").page
+    _retype(workspace.id, page.id, "solution-research", {
+        "understanding": {"body": "What we learned.\n\nAnd what it means."},
+        "review": {"verdict": "approve", "findings": [{"id": "f1", "text": "One finding"}]},
+    })
+    error = f"Page '{page.id}' has unregistered type 'solution-research'."
+    for query in ("", "?archived=true", "?markdown=true"):
+        response = client.get(f"{_page_path(workspace, page)}{query}")
+        assert response.status_code == 200, query
+        text = response.text
+        assert _in_order(text, "Research notes", html.escape(error), "What we learned.",
+                         "<dt>verdict</dt><dd>approve</dd>", "<dt>text</dt><dd><p>One finding</p></dd>"), query
+        assert "MCP" in text[text.index(html.escape(error)):text.index("What we learned.")], query
+        assert 'id="sidebar"' in text and 'id="archive-form"' in text, query
+        assert 'id="status-form"' not in text, query          # no FSM to pick a state from
+    for refused in (store.render_markdown, store.outline):    # the MCP keeps refusing the page
+        with pytest.raises(PastaError, match=re.escape(error)):
+            refused(server.STORE.load_workspace(workspace.id), page.id)
 
 
 # --- Raw Markdown view (?markdown=true) ------------------------------------------

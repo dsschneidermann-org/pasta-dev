@@ -5,13 +5,14 @@ import re
 
 from src.commands import apply_command, create_page
 from src.model import Page
-from src.pagetypes.core.specs import LIST, SCALAR, FSMSpec
+from src.pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR, FSMSpec
 from src.pagetypes.core.fields import FieldSpec, SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
 from src.render import WEB_ONLY_NOTE, RefContext
-from src.render_html import (_children_html, _field_html, _list_html, _references_html,
-                             _text_html, element_view, render_markdown_source_html, render_page_html,
+from src.render_html import (UNREGISTERED_TYPE_NOTE, _children_html, _field_html, _list_html,
+                             _references_html, _text_html, element_view, render_markdown_source_html,
+                             render_page_html, render_unregistered_page_html, stored_section_specs,
                              type_status_html)
 
 CHILD = get_page_type("test-child")
@@ -628,3 +629,62 @@ def test_raw_markdown_wraps_the_title_line_like_a_heading():
     out = render_markdown_source_html([("page-title", "# A <b>"), ("text", "\n\n*t* · `s`\n")])
     assert out == ('<article class="pasta-page raw-markdown"><pre class="markdown-source">'
                    '<span class="page-title"># A &lt;b&gt;</span>\n\n*t* · `s`\n</pre></article>')
+
+
+# --- A page whose type is not registered: specified from its stored values ---------
+
+STORED = {
+    "understanding": {"body": "What we <b>learned</b>.\n\nAnd what it means.", "short": "One line."},
+    "review": {"verdict": "approve",
+               "findings": [{"id": "f1", "title": "First", "status": "open"}, {"id": "f2", "note": "n"}],
+               "notes": [{"id": "b1", "kind": "code", "language": "python", "source": "x = 1"}]},
+    "refs": {"items": [{"id": "c1", "file": "a.py", "kind": "function"}], "empty": [],
+             "tags": ["a", "b"], "odd": [{"id": "o1", "kind": ["x"]}]},
+}
+
+
+def test_stored_sections_read_each_field_kind_off_its_value():
+    sections = stored_section_specs(_page(type="gone", sections=STORED))
+    assert [(section.key, section.name) for section in sections] == [
+        ("understanding", "understanding"), ("review", "review"), ("refs", "refs")]
+    kinds = {(section.key, spec.key): (spec.kind, spec.element_fields)
+             for section in sections for spec in section.fields}
+    assert kinds == {
+        ("understanding", "body"): (PROSE, None),
+        ("understanding", "short"): (SCALAR, None),
+        ("review", "verdict"): (SCALAR, None),
+        ("review", "findings"): (LIST, ("title", "note")),       # every element key but id and status
+        ("review", "notes"): (BLOCKS, None),                     # a list of block kinds
+        ("refs", "items"): (LIST, ("file", "kind")),             # a kind that names no block is a field
+        ("refs", "empty"): (LIST, ()),
+        ("refs", "tags"): (SCALAR, None),                        # not a list of elements
+        ("refs", "odd"): (LIST, ("kind",)),
+    }
+
+
+def _in_order(text, *marks):
+    positions = [text.index(mark) for mark in marks]
+    return positions == sorted(positions)
+
+
+def test_an_unregistered_page_shows_the_error_then_its_stored_fields():
+    page = _page(type="gone", title="R & D", status="reported", parent_id="a:1",
+                 child_ids=["b:2"], links=[{"to": "a:1", "role": "relates-to"}], sections=STORED)
+    out = render_unregistered_page_html(page, "Page 'p:1' has <unregistered> type 'gone'.", _context())
+    assert out.startswith('<article class="pasta-page"><header class="page-head">')
+    assert '<h1 class="page-title">R &amp; D</h1>' in out
+    assert '<span class="tag-status" data-category="progress">reported</span>' in out
+    assert ('<div class="type-error" role="alert"><p class="type-error-message">'
+            "Page &#x27;p:1&#x27; has &lt;unregistered&gt; type &#x27;gone&#x27;.</p>"
+            f"<p>{html.escape(UNREGISTERED_TYPE_NOTE)}</p></div>") in out
+    assert _in_order(out, "</header>", 'class="type-error"', '<nav class="page-contents"',
+                     'id="section-understanding"', 'id="section-review"', 'id="section-refs"',
+                     'id="section-references"', 'id="section-children"')
+    assert f'href="/ws:demo/page/a:1">Parent{_LINK_MARK}</a>' in out
+    assert "<p>What we &lt;b&gt;learned&lt;/b&gt;.</p><p>And what it means.</p>" in out
+    assert "<dt>short</dt><dd>One line.</dd>" in out and "<dt>verdict</dt><dd>approve</dd>" in out
+    assert '<h3 class="element-title">First</h3><span class="element-status">open</span>' in out
+    assert "<dt>note</dt><dd><p>n</p></dd>" in out
+    assert '<code class="language-python">x = 1' in out
+    assert "<dt>kind</dt><dd><p>function</p></dd>" in out
+    assert "Alpha</a>" in out and "relates-to" in out and "Beta</a>" in out
