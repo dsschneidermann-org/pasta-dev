@@ -136,6 +136,7 @@ _BUG_REPORT = PageType(
         name="BugReport",
         initial="draft",
         states=("draft", "open", "review", "done", "closed"),
+        terminal_states=("closed",),
         status_guidance=(
             ("draft", BUG_REPORT_DRAFT),
             ("open", BUG_REPORT_OPEN),

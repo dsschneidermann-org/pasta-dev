@@ -23,5 +23,6 @@ _TOC = PageType(
         name="Toc",
         initial="active",
         states=("active",),
+        terminal_states=("active",),
     ),
 )

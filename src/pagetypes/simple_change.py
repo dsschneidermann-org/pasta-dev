@@ -123,6 +123,7 @@ _SIMPLE_CHANGE = PageType(
         name="SimpleChange",
         initial="draft",
         states=("draft", "open", "review", "done", "closed"),
+        terminal_states=("closed",),
         status_guidance=(
             ("draft", SIMPLE_CHANGE_DRAFT),
             ("open", SIMPLE_CHANGE_OPEN),
