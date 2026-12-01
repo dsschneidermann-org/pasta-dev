@@ -141,15 +141,13 @@ The lifecycles above are data, not framework internals. Each page type is one mo
 
 Want your agent to always run the linter before review, or always write the ADR before the code? Add it to the status that owns that moment, and it will be there when the moment arrives.
 
-To sketch a whole new process before writing any of it, read [Designing a page type](docs/designing-page-types.md). It describes the model in pseudocode, with no Python, so it also works as a brief for any LLM.
-
-To brainstorm one with your agent, copy the bundled skill that carries that brief:
+To design a completely new one with your agent, run the `just dev` recipe to start the server and import the bundled pasta-dev workspace file, then instruct your agent from the repo root:
 
 ```text
-mkdir -p .claude/skills && cp -R path/to/pasta/.claude/skills/pasta-workflow-creation .claude/skills/
+/pasta-workflow-creation Create a workflow that lets me...
 ```
 
-**Then run `/pasta-workflow-creation` and describe the process you have in mind.**
+**Follow up with `/cook` to build the designed workflow and the server hot-reloads when it lands on main.**
 
 ## Development
 
