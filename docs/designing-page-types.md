@@ -37,7 +37,8 @@ A page type is declared as data, not code. It has six parts:
 A list element can also have:
 - **its own lifecycle**, e.g. `todo -> done | skipped`, `pending -> passed | failed | skipped`,
   `open -> answered`. One state can be drawn as a checked box.
-- **flags** that a command sets, e.g. `stale`, `needsHuman`.
+- **flags** that a command sets, e.g. `stale`, or `needsHuman`, which puts the element
+  in attention (section 2).
 - **a checked reference** to an element on another page, which must exist (e.g. a spec's
   decision points at a question id on its parent brief).
 
@@ -114,7 +115,8 @@ declaration after every change and gives the agent four lists:
 - **blocked**: agent transitions that can't fire yet, with the reason (missing fields,
   an unfinished child, the parent status still needed).
 - **humanGates**: human edges. The agent works up to them and stops.
-- **attention**: list elements waiting on a person, such as an escalated open question.
+- **attention**: list elements waiting on a person: each one in a state named `open`
+  with its `needsHuman` flag set, such as an escalated open question.
 
 What this means for your design:
 - **The agent is only prompted to fill a field in a stage if the transition leaving that
@@ -129,6 +131,13 @@ What this means for your design:
   so the work keeps moving.
 - Give every review stage a send-back edge (`requestChanges`, `reviseDecomposition`) so
   problems found in review go back to the right stage instead of being patched past it.
+- To have an element wait on a person, give its lifecycle a state named `open` and its
+  record a `needsHuman` flag, set when the element is added or later by a flag setter
+  (`escalateQuestion`). It is in attention while it is `open` with the flag set, and
+  leaves once a transition moves it out of `open`. The flag stays set, so an element
+  that can return to `open` comes back. Attention holds no transition: where the page
+  must wait on a person's decision, use a human gate. If the workflow needs another
+  name for that state, use it and mark it `EXTENSION:` so the rule is changed with it.
 
 ## 3. Notation
 
@@ -286,6 +295,8 @@ Two limits this example exposes:
 - Every review stage has a send-back edge.
 - Every field instruction is specific enough for a stranger to act on.
 - Locks are deliberate: verdicts only in review, records only once the work has started.
+- Every element meant to wait on a person has an `open` state and a `needsHuman` flag, or
+  an `EXTENSION:` line for the state it uses instead.
 - Any "all items done" gate uses a child page and a child guard; siblings are ordered
   through a parent status.
 - Every child guard names children that will exist when it is checked: it fails while
