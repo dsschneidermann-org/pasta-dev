@@ -588,13 +588,15 @@ class Store:
     def _set_page_archive_state(
         self, workspace_id: str, page_id: str, *,
         archived: bool | None = None, delete_scheduled: bool | None = None, kept: bool | None = None,
+        now: datetime | None = None,
     ) -> Page:
         """Set any archive flag on a page, leaving a flag passed as None as it was.
 
         Every archive flag moves through here so the archive rules are applied once, each derived
         from the flags the action sets: the flags never disagree on a pinned child, Keep and un-Keep
         belong to the roots the archive lists, archiving, restoring and keeping a page call off every
-        deletion beneath it, and a restored disconnected root returns at the top level.
+        deletion beneath it, setting a root to delete starts its countdown, and a restored
+        disconnected root returns at the top level.
         """
         with self._transaction_lock_for(workspace_id):
             workspace = self.load_workspace(workspace_id)
@@ -615,12 +617,16 @@ class Store:
                 raise IllegalCommandError(
                     f"Page '{page_id}' is not an archive root; only a page listed with Keep in the Archive "
                     f"view can be kept or un-kept.")
+            # Only a deletion newly set starts a countdown, so repeating it never moves the deadline.
+            starts_countdown = delete_scheduled is True and not page.delete_scheduled
             if archived is not None or kept is True:
                 clear_descendant_deletions(workspace, page_id)
             self._apply_with_pinned_children(workspace, page, _now(), archived=archived,
                                              delete_scheduled=delete_scheduled, kept=kept)
             if archived is False and disconnected:
                 refile_at_top_level(workspace, page_id)
+            if starts_countdown:
+                start_countdowns(workspace, [page_id], cleanup.expiry_for(now or datetime.now(timezone.utc)))
             self._touch_and_save(workspace, before)
             return page
 
@@ -648,9 +654,10 @@ class Store:
         return self._set_page_archive_state(workspace_id, page_id, archived=False, delete_scheduled=False,
                                             kept=False)
 
-    def schedule_page_deletion(self, workspace_id: str, page_id: str) -> Page:
+    def schedule_page_deletion(self, workspace_id: str, page_id: str, now: datetime | None = None) -> Page:
         # Scheduling implies archiving, so a page queued for deletion is never left in a live view.
-        return self._set_page_archive_state(workspace_id, page_id, archived=True, delete_scheduled=True)
+        return self._set_page_archive_state(workspace_id, page_id, archived=True, delete_scheduled=True,
+                                            now=now)
 
     def unschedule_page_deletion(self, workspace_id: str, page_id: str) -> Page:
         # The page stays archived; only the deletion is called off.
@@ -663,13 +670,14 @@ class Store:
     def unkeep_page(self, workspace_id: str, page_id: str) -> Page:
         return self._set_page_archive_state(workspace_id, page_id, kept=False)
 
-    def schedule_archive_deletion(self, workspace_id: str, ids: list[str]) -> list[str]:
+    def schedule_archive_deletion(self, workspace_id: str, ids: list[str],
+                                  now: datetime | None = None) -> list[str]:
         """Set the named archive roots to delete in one commit and return the ids set.
 
         whole_archive_targets keeps only the named archive roots that are not kept, not already set
         and not pinned. Only delete_scheduled moves, cascading onto pinned children like
-        schedule_page_deletion, so the next sweep stamps each one and prunes it only after the grace
-        period, behind a backup. Nothing is saved when no id qualifies.
+        schedule_page_deletion, and starts each one's countdown, so the sweep deletes it only once
+        the grace period is over, behind a backup. Nothing is saved when no id qualifies.
         """
         with self._transaction_lock_for(workspace_id):
             workspace = self.load_workspace(workspace_id)
@@ -680,6 +688,7 @@ class Store:
                 for page_id in targets:
                     self._apply_with_pinned_children(workspace, workspace.pages[page_id], at,
                                                      delete_scheduled=True)
+                start_countdowns(workspace, targets, cleanup.expiry_for(now or datetime.now(timezone.utc)))
                 self._touch_and_save(workspace, before)
             return targets
 
@@ -1109,7 +1118,7 @@ def apply_archive_state(page: Page, at: str, *, archived: bool | None = None,
                         delete_scheduled: bool | None = None, kept: bool | None = None) -> None:
     """Set the given archive flags on `page`, leaving a flag passed as None as it was. Archiving a
     page that is not archived stamps archived_at with `at`; an already-archived page keeps its
-    stamp, and unarchiving clears it."""
+    stamp, and unarchiving clears it. Calling off a deletion drops its countdown."""
     if archived is True and not page.archived:
         page.archived_at = at
     elif archived is False:
@@ -1118,16 +1127,29 @@ def apply_archive_state(page: Page, at: str, *, archived: bool | None = None,
         page.archived = archived
     if delete_scheduled is not None:
         page.delete_scheduled = delete_scheduled
+        if not delete_scheduled:
+            page.expires_at = None
     if kept is not None:
         page.kept = kept
 
 
 def clear_descendant_deletions(workspace: Workspace, page_id: str) -> None:
-    """Call off a deletion on every page below `page_id`; the page itself is left as it is."""
+    """Call off a deletion, and its countdown, on every page below `page_id`; the page itself is
+    left as it is."""
     for descendant_id in cleanup._descendants(workspace, page_id) - {page_id}:
         descendant = workspace.pages.get(descendant_id)
         if descendant is not None:
             descendant.delete_scheduled = False
+            descendant.expires_at = None
+
+
+def start_countdowns(workspace: Workspace, page_ids: Iterable[str], expiry: str) -> None:
+    """Start the deletion countdown of pages just set to delete: each one that is a root the sweep
+    deletes gets `expiry`, and a page beneath an archived page, which goes with its root, gets none."""
+    state = archive_state(workspace)
+    for page_id in page_ids:
+        if state.is_root(page_id):
+            workspace.pages[page_id].expires_at = expiry
 
 
 def refile_at_top_level(workspace: Workspace, page_id: str) -> None:

@@ -808,6 +808,39 @@ def test_clear_descendant_deletions_reaches_every_descendant_but_not_the_page():
         "simple-change:a": True, "simple-change:b": False, "simple-change:c": False}
 
 
+def test_apply_archive_state_drops_the_countdown_when_a_deletion_is_called_off():
+    page = Page(id="p", type="test-fields", title="P", status="active", archived=True,
+                delete_scheduled=True, expires_at="2026-08-18T12:00:00+00:00")
+    store.apply_archive_state(page, "2026-11-25T09:00:00+00:00", kept=True)
+    assert page.expires_at == "2026-08-18T12:00:00+00:00"             # a flag passed as None leaves it
+    store.apply_archive_state(page, "2026-11-25T09:00:00+00:00", delete_scheduled=False)
+    assert page.delete_scheduled is False and page.expires_at is None
+
+
+def test_clear_descendant_deletions_drops_their_countdowns_but_not_the_page_s():
+    workspace = _hand_built(("simple-change:a", "simple-change", None, True),
+                            ("simple-change:b", "simple-change", "simple-change:a", True))
+    for page in workspace.pages.values():
+        page.delete_scheduled, page.expires_at = True, "2026-08-18T12:00:00+00:00"
+    store.clear_descendant_deletions(workspace, "simple-change:a")
+    assert workspace.pages["simple-change:a"].expires_at == "2026-08-18T12:00:00+00:00"
+    assert workspace.pages["simple-change:b"].expires_at is None
+
+
+def test_start_countdowns_gives_the_expiry_to_roots_only():
+    workspace = _hand_built(("toc:f", "toc", None, False),
+                            ("simple-change:a", "simple-change", "toc:f", True),
+                            ("simple-change:a1", "simple-change", "simple-change:a", True),
+                            ("simple-change:live", "simple-change", "toc:f", False))
+    workspace.pages["simple-change:lost"] = Page(id="simple-change:lost", type="simple-change",
+                                                 title="lost", status="active")   # filed nowhere
+    store.start_countdowns(workspace, ["simple-change:a", "simple-change:a1", "simple-change:live",
+                                       "simple-change:lost"], "2026-08-18T12:00:00+00:00")
+    assert {page_id: page.expires_at for page_id, page in workspace.pages.items()} == {
+        "toc:f": None, "simple-change:a": "2026-08-18T12:00:00+00:00", "simple-change:a1": None,
+        "simple-change:live": None, "simple-change:lost": "2026-08-18T12:00:00+00:00"}
+
+
 def test_refile_at_top_level_moves_a_page_last_into_the_roots_with_its_children():
     workspace = _hand_built(("toc:f", "toc", None, False),
                             ("simple-change:b", "simple-change", "toc:f", False),
@@ -1774,6 +1807,52 @@ def test_unarchiving_cancels_a_scheduled_deletion(STORE):
     assert stored.delete_scheduled is False                                 # anything findable is not scheduled
 
 
+def test_setting_a_page_to_delete_starts_its_countdown_on_it_alone(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "Feat")
+    STORE.schedule_page_deletion(workspace.id, result.page.id, now=NOW)
+    loaded = STORE.load_workspace(workspace.id)
+    assert loaded.pages[result.page.id].expires_at == "2026-08-18T12:00:00+00:00"
+    assert all(loaded.pages[child.id].expires_at is None for child in result.children)   # no roots
+
+
+def test_setting_a_page_to_delete_again_keeps_its_deadline(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Bye").page
+    STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
+    STORE.schedule_page_deletion(workspace.id, page.id, now=AFTER_EXPIRY)
+    assert STORE.load_workspace(workspace.id).pages[page.id].expires_at == "2026-08-18T12:00:00+00:00"
+
+
+def test_a_page_set_to_delete_beneath_an_archived_page_gets_no_countdown(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.archive_page(workspace.id, parent.id)
+    STORE.schedule_page_deletion(workspace.id, child.id, now=NOW)
+    assert STORE.load_workspace(workspace.id).pages[child.id].expires_at is None
+
+
+def test_keep_restore_and_cancel_delete_each_drop_the_countdown(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-fields", "Bye").page
+    for call_off in (STORE.keep_page, STORE.unarchive_page, STORE.unschedule_page_deletion):
+        STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
+        assert STORE.load_workspace(workspace.id).pages[page.id].expires_at is not None
+        call_off(workspace.id, page.id)
+        assert STORE.load_workspace(workspace.id).pages[page.id].expires_at is None
+
+
+def test_archiving_an_ancestor_drops_the_countdown_beneath_it(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
+    STORE.schedule_page_deletion(workspace.id, child.id, now=NOW)
+    STORE.archive_page(workspace.id, parent.id)
+    stored = STORE.load_workspace(workspace.id).pages[child.id]
+    assert stored.delete_scheduled is False and stored.expires_at is None
+
+
 def test_archiving_a_page_does_not_schedule_it(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Page title").page
@@ -1940,19 +2019,21 @@ def test_schedule_archive_deletion_sets_only_unkept_archive_roots_and_their_pinn
     loaded = STORE.load_workspace(workspace.id)
     assert all(loaded.pages[page_id].delete_scheduled for page_id in (feat.page.id, feat.children[0].id, parent.id))
     assert not any(loaded.pages[page_id].delete_scheduled for page_id in (kept.id, beneath.id, live.id))
+    assert loaded.pages[feat.page.id].expires_at is not None and loaded.pages[feat.children[0].id].expires_at is None
     assert loaded.pages[live.id].archived is False
     assert len(STORE.read_events(workspace.id)) == events                    # no logged flag moved
     assert STORE.schedule_archive_deletion(workspace.id, ids) == []          # already set: nothing to do
 
 
-def test_a_root_set_by_the_whole_archive_delete_waits_out_the_grace_period(STORE):
+def test_a_root_set_by_the_whole_archive_delete_starts_its_countdown_at_once(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Old").page
     STORE.archive_page(workspace.id, page.id)
-    STORE.schedule_archive_deletion(workspace.id, [page.id])
-    report = STORE.cleanup_workspace(workspace.id, datetime(2026, 11, 29, 12, 5, tzinfo=timezone.utc))
-    assert report.stamped == 1 and report.pruned == []
+    STORE.schedule_archive_deletion(workspace.id, [page.id],
+                                    now=datetime(2026, 11, 29, 12, 5, tzinfo=timezone.utc))
     assert STORE.load_workspace(workspace.id).pages[page.id].expires_at == "2026-12-04T12:00:00+00:00"
+    report = STORE.cleanup_workspace(workspace.id, datetime(2026, 11, 29, 13, 5, tzinfo=timezone.utc))
+    assert report.stamped == 0 and report.pruned == []
 
 
 def test_non_pinned_child_is_still_mutable(STORE):
@@ -2004,22 +2085,22 @@ def test_backup_is_a_loadable_workspace_document(STORE):
     assert restored.pages[page.id].title == "Keep me"
 
 
-def test_cleanup_stamps_a_scheduled_page_but_does_not_delete_it(STORE):
+def test_cleanup_leaves_a_page_set_to_delete_until_its_countdown_ends(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Bye").page
-    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
 
     report = STORE.cleanup_workspace(workspace.id, NOW)
 
-    assert report.stamped == 1 and report.pruned == [] and report.backup is None
+    assert report.stamped == 0 and report.pruned == [] and report.backup is None
     assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at == "2026-08-18T12:00:00+00:00"
 
 
 def test_cleanup_prunes_only_after_the_expiry_passes(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Bye").page
-    STORE.schedule_page_deletion(workspace.id, page.id)
-    STORE.cleanup_workspace(workspace.id, NOW)                  # stamps for 2026-08-18
+    STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
+    STORE.cleanup_workspace(workspace.id, NOW)                  # nothing due yet
 
     STORE.cleanup_workspace(workspace.id, NOW)                  # same hour: still no-op
     assert store.get_page(STORE.load_workspace(workspace.id), page.id) is not None
@@ -2033,7 +2114,7 @@ def test_cleanup_prunes_only_after_the_expiry_passes(STORE):
 def test_cleanup_writes_a_backup_before_pruning(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Bye").page
-    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
     STORE.cleanup_workspace(workspace.id, NOW)
 
     report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
@@ -2044,24 +2125,20 @@ def test_cleanup_writes_a_backup_before_pruning(STORE):
     assert page.id in saved["pages"]
 
 
-def test_cleanup_clears_the_stamp_when_a_page_is_unarchived(STORE):
+def test_restoring_drops_the_countdown_before_any_sweep(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Back").page
-    STORE.schedule_page_deletion(workspace.id, page.id)
-    STORE.cleanup_workspace(workspace.id, NOW)
+    STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
     STORE.unarchive_page(workspace.id, page.id)
-
-    report = STORE.cleanup_workspace(workspace.id, NOW)
-
-    assert report.cleared == 1
     assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at is None
+    assert STORE.cleanup_workspace(workspace.id, NOW).cleared == 0
 
 
 def test_cleanup_prunes_a_scheduled_parent_with_its_shadowed_children(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
     child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
-    STORE.schedule_page_deletion(workspace.id, parent.id)
+    STORE.schedule_page_deletion(workspace.id, parent.id, now=NOW)
     # The child is neither archived nor scheduled - it is hidden only because its parent is.
     assert store.get_page(STORE.load_workspace(workspace.id), child.id).archived is False
     assert store.get_page(STORE.load_workspace(workspace.id), child.id).delete_scheduled is False
@@ -2088,9 +2165,10 @@ def test_cleanup_clears_a_stamp_left_on_an_archived_page_nobody_scheduled(STORE)
     # A stamp written under the old rule is dropped by the next sweep rather than acted on.
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Keep me").page
-    STORE.schedule_page_deletion(workspace.id, page.id)
-    STORE.cleanup_workspace(workspace.id, NOW)
-    STORE.unschedule_page_deletion(workspace.id, page.id)
+    STORE.archive_page(workspace.id, page.id)
+    loaded = STORE.load_workspace(workspace.id)
+    loaded.pages[page.id].expires_at = "2026-08-18T12:00:00+00:00"
+    STORE._touch_and_save(loaded)
 
     report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
 
@@ -2101,8 +2179,7 @@ def test_cleanup_clears_a_stamp_left_on_an_archived_page_nobody_scheduled(STORE)
 def test_cleanup_deletes_a_scheduled_page_once_its_expiry_passes(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Bye").page
-    STORE.schedule_page_deletion(workspace.id, page.id)
-    STORE.cleanup_workspace(workspace.id, NOW)
+    STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
     assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at == "2026-08-18T12:00:00+00:00"
 
     report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
@@ -2143,13 +2220,11 @@ def test_cleanup_deletes_a_page_beneath_a_root_only_with_its_root(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
     child = STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id).page
-    STORE.schedule_page_deletion(workspace.id, child.id)
-    STORE.cleanup_workspace(workspace.id, NOW)                                   # the child, a root, is stamped
-    STORE.archive_page(workspace.id, parent.id)                                  # now it sits beneath a root
-    assert STORE.cleanup_workspace(workspace.id, NOW).cleared == 1                # its own stamp is dropped
+    STORE.schedule_page_deletion(workspace.id, child.id, now=NOW)               # the child, a root, gets a countdown
+    STORE.archive_page(workspace.id, parent.id)                                  # now beneath a root: called off
+    assert STORE.cleanup_workspace(workspace.id, NOW).cleared == 0               # nothing left for the sweep to drop
     assert STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned == []      # and it never goes alone
-    STORE.schedule_page_deletion(workspace.id, parent.id)
-    STORE.cleanup_workspace(workspace.id, NOW)
+    STORE.schedule_page_deletion(workspace.id, parent.id, now=NOW)
     assert sorted(STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY).pruned) == sorted([parent.id, child.id])
 
 
@@ -2164,7 +2239,7 @@ def test_cleanup_rejects_a_naive_datetime(STORE):
 def test_cleanup_aborts_without_deleting_when_the_backup_cannot_be_written(STORE, monkeypatch):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-fields", "Bye").page
-    STORE.schedule_page_deletion(workspace.id, page.id)
+    STORE.schedule_page_deletion(workspace.id, page.id, now=NOW)
     STORE.cleanup_workspace(workspace.id, NOW)
 
     def boom(*args, **kwargs):
