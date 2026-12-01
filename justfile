@@ -6,7 +6,7 @@ _list:
 probe:
     uv run python scripts/mcp_probe.py
 
-# Walk a feature-brief through its lifecycle, then archive it. Server must be running. Pass args through, e.g. `--keep`.
+# Walk a feature-brief through its lifecycle, then archive it.
 probe-brief *ARGS:
     uv run python scripts/feature_brief_probe.py {{ARGS}}
 
@@ -25,18 +25,6 @@ types:
 # Run validation on the pasta workspace file.
 validate:
     uv run python scripts/validate_workspace.py
-
-# Print the project version.
-version:
-    uv version --short
-
-# Move the version on to its next dev build and update the README badge. A release moves to the next minor, a dev build to its next dev number; PART (major, minor or patch) bumps that part instead.
-version-next-dev PART="":
-    uv run python scripts/project_version.py next-dev {{PART}}
-
-# Drop the dev suffix before a Version increment and update the README badge.
-version-release:
-    uv run python scripts/project_version.py release
 
 # Build sphinx docs for page-types.
 docs:
@@ -63,6 +51,14 @@ sync-wiki:
     uv run python scripts/reset_stale_wiki.py
     gitnexus wiki
     cp -f .gitnexus/wiki/index.html ../pasta.dennis-s.dk/index.html
+
+# Move version to next dev and update the README. PART eg. `major`.
+version-next PART="":
+    uv run python scripts/project_version.py next-dev {{PART}}
+
+# Drop the dev suffix before a Version increment and update the README.
+version-release:
+    uv run python scripts/project_version.py release
 
 # Copy pasta's own workspace into `.pasta-data/snapshot` and commit. Only the copies are tracked.
 commit-workspace:
