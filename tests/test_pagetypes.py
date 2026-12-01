@@ -447,6 +447,14 @@ def test_set_title_on_every_authorable_type_but_not_toc():
             assert command is not None and command.kind == SET_TITLE, f"{tag} is missing setTitle"
 
 
+def test_add_link_and_set_title_take_an_optional_legal_in():
+    # A type whose only status is terminal opts these two back in, as it does its content commands.
+    assert add_link_cmd().legal_in is None
+    assert set_title_cmd().legal_in is None
+    assert add_link_cmd(legal_in=("active",)).legal_in == ("active",)
+    assert set_title_cmd(legal_in=("active",)).legal_in == ("active",)
+
+
 def test_reorder_split_into_two_kinds_with_anchored_args():
     # The list-field and blocks-field reorders are two parallel kinds; both carry (id, toIndex, precedingId).
     child_names = {command.name for command in CHILD.commands}
