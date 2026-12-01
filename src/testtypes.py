@@ -125,8 +125,10 @@ _QUESTION_FSM = ElementFSMSpec(
 # one optional, no element FSM). Commands cover set_scalar, set_prose, add_element (append +
 # positioned insert), remove_element, reorder_element, and set_element_field (a boolean const, and
 # an in-place edit). Single `active` status: this fixture has no lifecycle of its own - it is
-# purely a content surface.
+# purely a content surface. `active` is terminal, so every command names it to stay legal.
 # ============================================================================
+_ACTIVE = ("active",)
+
 TEST_FIELDS = PageType(
     tag="test-fields",
     name="Fields fixture",
@@ -152,15 +154,17 @@ TEST_FIELDS = PageType(
         )),
     ),
     commands=(
-        set_scalar_cmd("basics", "label"),
-        set_scalar_cmd("basics", "kind", choices=("alpha", "beta", "gamma")),
-        set_prose_cmd("basics", name="setBody", label="body"),
-        *list_cmds("items", add_args=(_text("text"), _text("note", required=False)), editable=True),
-        set_element_field_cmd("items", name="flagItem", const=("flagged", True), description="set an item's flag"),
-        add_link_cmd(),
-        set_title_cmd(),
+        set_scalar_cmd("basics", "label", legal_in=_ACTIVE),
+        set_scalar_cmd("basics", "kind", choices=("alpha", "beta", "gamma"), legal_in=_ACTIVE),
+        set_prose_cmd("basics", name="setBody", label="body", legal_in=_ACTIVE),
+        *list_cmds("items", add_args=(_text("text"), _text("note", required=False)), editable=True,
+                   legal_in=_ACTIVE),
+        set_element_field_cmd("items", name="flagItem", const=("flagged", True), description="set an item's flag",
+                              legal_in=_ACTIVE),
+        add_link_cmd(legal_in=_ACTIVE),
+        set_title_cmd(legal_in=_ACTIVE),
     ),
-    fsm=FSMSpec(name="TestFields", initial="active", states=("active",)),
+    fsm=FSMSpec(name="TestFields", initial="active", states=("active",), terminal_states=_ACTIVE),
 )
 
 
@@ -181,8 +185,8 @@ TEST_BLOCKS = PageType(
     ),
     # The field is passed to both its section and its factory, so its vocabulary - here the
     # default, every standard kind - is declared once.
-    commands=(*blocks_cmds("body"), add_link_cmd(), set_title_cmd()),
-    fsm=FSMSpec(name="TestBlocks", initial="active", states=("active",)),
+    commands=(*blocks_cmds("body", legal_in=_ACTIVE), add_link_cmd(legal_in=_ACTIVE), set_title_cmd(legal_in=_ACTIVE)),
+    fsm=FSMSpec(name="TestBlocks", initial="active", states=("active",), terminal_states=_ACTIVE),
 )
 
 
@@ -225,7 +229,7 @@ TEST_ELEMENT_BLOCKS = PageType(
         add_link_cmd(),
         set_title_cmd(),
     ),
-    fsm=FSMSpec(name="TestElementBlocks", initial="draft", states=("draft", "ready")),
+    fsm=FSMSpec(name="TestElementBlocks", initial="draft", states=("draft", "ready"), terminal_states=("ready",)),
 )
 
 
@@ -469,6 +473,7 @@ TEST_CHILD = PageType(
         name="TestChild",
         initial="draft",
         states=("draft", "ready"),
+        terminal_states=("ready",),
         # A guided initial status, which is what makes createPage's echo testable.
         status_guidance=(("draft", "draft - write the steps and checks here."),),
     ),
