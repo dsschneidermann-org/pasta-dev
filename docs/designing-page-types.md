@@ -62,16 +62,23 @@ optionally the statuses it is allowed in. Names follow the field they write:
 
 ### The lifecycle
 
-- One initial status and one or more **terminal** statuses. In a terminal status, all
-  content commands are frozen and only transitions (like `reopen`) remain. A content
-  command can opt back in by naming the terminal status as one it is allowed in.
+- One initial status and one or more **terminal** statuses - the statuses where the work
+  is finished. The terminal list alone decides what the web UI shows as Ended; the initial
+  status shows as To do and every other status as In progress. Declare every finished
+  status terminal, including one that can still be reopened: a `reopen` edge does not make
+  it unfinished, and a finished status left off the list shows as In progress.
+- In a terminal status, all content commands are frozen and only transitions (like
+  `reopen`) remain. A content command can opt back in by naming the terminal status as
+  one it is allowed in; a type whose only status is terminal opts every command back in.
 - Each edge is declared once, on the transition that fires it: event, source
   status(es), destination, agency.
 - An edge can **require** fields to be non-empty before it fires. This checks only that
   the field has content, not what the value is.
 - A content command can be **locked** to some statuses (a review verdict only during review).
 - Every status must be reachable from the initial status, and only terminal statuses
-  may lack an exit.
+  may lack an exit. Loading the page types rejects a status with no exit that is not
+  declared terminal, but it cannot see a finished status that has one, such as a
+  `reopen` - declaring those is up to the designer.
 - A status and an event may share a name (`open` can be both).
 
 ### Relationships across pages
