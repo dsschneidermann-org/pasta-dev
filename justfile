@@ -26,6 +26,18 @@ types:
 validate:
     uv run python scripts/validate_workspace.py
 
+# Print the project version.
+version:
+    uv version --short
+
+# Move the version on to its next dev build and update the README badge. A release moves to the next minor, a dev build to its next dev number; PART (major, minor or patch) bumps that part instead.
+version-next-dev PART="":
+    uv run python scripts/project_version.py next-dev {{PART}}
+
+# Drop the dev suffix before a Version increment and update the README badge.
+version-release:
+    uv run python scripts/project_version.py release
+
 # Build sphinx docs for page-types.
 docs:
     rm -rf docsite/page-types

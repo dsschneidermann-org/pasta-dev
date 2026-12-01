@@ -1,3 +1,6 @@
+import tomllib
+from pathlib import Path
+
 import pytest
 
 from scripts.project_version import (
@@ -7,6 +10,8 @@ from scripts.project_version import (
     next_dev_bumps,
     with_version_badge,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
@@ -56,3 +61,13 @@ def test_with_version_badge_rewrites_only_the_badge() -> None:
 def test_with_version_badge_needs_exactly_one_badge(readme: str) -> None:
     with pytest.raises(ValueError, match="version badges, expected 1"):
         _ = with_version_badge(readme, "0.2.0")
+
+
+def test_readme_badge_shows_the_pyproject_version() -> None:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    version = pyproject["project"]["version"]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert badge_url(version) in readme, (
+        f"README.md's version badge is not {version}; "
+        "run `uv run python scripts/project_version.py badge`"
+    )
