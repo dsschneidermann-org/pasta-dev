@@ -6,7 +6,7 @@ _list:
 probe:
     uv run python scripts/mcp_probe.py
 
-# Walk a feature-brief through its lifecycle, then archive it. Server must be running. Pass args through, e.g. `--keep`.
+# Walk a feature-brief through its lifecycle, then archive it.
 probe-brief *ARGS:
     uv run python scripts/feature_brief_probe.py {{ARGS}}
 
@@ -51,6 +51,14 @@ sync-wiki:
     uv run python scripts/reset_stale_wiki.py
     gitnexus wiki
     cp -f .gitnexus/wiki/index.html ../pasta.dennis-s.dk/index.html
+
+# Move version to next dev and update the README. PART eg. `major`.
+version-next PART="":
+    uv run python scripts/project_version.py next-dev {{PART}}
+
+# Drop the dev suffix before a Version increment and update the README.
+version-release:
+    uv run python scripts/project_version.py release
 
 # Copy pasta's own workspace into `.pasta-data/snapshot` and commit. Only the copies are tracked.
 commit-workspace:
