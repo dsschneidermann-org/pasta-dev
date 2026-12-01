@@ -2188,6 +2188,18 @@ def test_cleanup_deletes_a_scheduled_page_once_its_expiry_passes(STORE):
     assert report.backup is not None                    # deleted only behind a backup
 
 
+def test_cleanup_reports_the_roots_it_deleted_and_the_deadlines_still_waiting(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-fields", "Parent").page
+    STORE.create_page(workspace.id, "test-fields", "Child", parent_id=parent.id)
+    other = STORE.create_page(workspace.id, "test-fields", "Other").page
+    STORE.schedule_page_deletion(workspace.id, parent.id, now=NOW)
+    STORE.schedule_page_deletion(workspace.id, other.id, now=AFTER_EXPIRY)
+    report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
+    assert report.pruned_roots == 1 and len(report.pruned) == 2
+    assert report.waiting == ("2026-08-24T12:00:00+00:00",)
+
+
 def _orphan(STORE, workspace_id, page_id):
     """File a page nowhere: nothing the tree reaches lists it any more."""
     loaded = STORE.load_workspace(workspace_id)
@@ -2248,7 +2260,7 @@ def test_cleanup_aborts_without_deleting_when_the_backup_cannot_be_written(STORE
 
     report = STORE.cleanup_workspace(workspace.id, AFTER_EXPIRY)
 
-    assert report.error is not None and "disk full" in report.error
+    assert report.error == "could not write the backup: disk full"
     assert report.pruned == [] and report.stamped == 0
     # Page and stamp must both be exactly as they were - no half-applied pass.
     assert store.get_page(STORE.load_workspace(workspace.id), page.id).expires_at == "2026-08-18T12:00:00+00:00"

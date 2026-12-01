@@ -570,7 +570,7 @@ class Store:
                 try:
                     backup = str(self.write_backup(workspace, now))
                 except OSError as exc:
-                    return cleanup.SweepReport(workspace_id, 0, 0, [], None, str(exc))
+                    return cleanup.SweepReport(workspace_id, 0, 0, [], None, f"could not write the backup: {exc}")
 
             for page_id in sweep.clear:
                 workspace.pages[page_id].expires_at = None
@@ -581,7 +581,8 @@ class Store:
                 workspace.deleted = workspace.deleted.plus(delete_pages(workspace, pruned, os.linesep))
             self._touch_and_save(workspace)
             return cleanup.SweepReport(
-                workspace_id, len(sweep.stamp), len(sweep.clear), pruned, backup, None
+                workspace_id, len(sweep.stamp), len(sweep.clear), pruned, backup, None,
+                pruned_roots=len(sweep.prune), waiting=sweep.waiting,
             )
 
     # --- archiving -----------------------------------------------------------
