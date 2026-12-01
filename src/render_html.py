@@ -17,12 +17,13 @@ from typing import Any
 from wenmode import Wenmode
 from wenmode.presets import github
 
-from .model import JSONValue, Page
+from .model import Page
 from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR
 from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields, title_element_field
 from .pagetypes.core.pagetype import PageType
 from .pagetypes._registry import get_page_type, is_auto_child_type
-from .render import WEB_ONLY_NOTE, MarkdownPart, RefContext, checkbox_state, render_blocks
+from .render import (WEB_ONLY_NOTE, MarkdownPart, RefContext, checkbox_state, render_blocks,
+                     stored_section_specs)
 from .status_category import category_of
 
 # The one Markdown-to-HTML engine, defined here because this is where HTML is produced.
@@ -376,11 +377,6 @@ def render_page_html(page: Page, page_type: PageType,
             f"{_tail_html(page, ref_context)}</article>")
 
 
-# The block kinds the Markdown block renderer spells out: a stored list made only of them is
-# rich content rather than a list of elements.
-_RENDERED_BLOCK_KINDS = frozenset(
-    {"heading", "paragraph", "code", "list", "quote", "table", "divider", "decision"})
-
 # Shown under the error on a page whose type is not registered.
 UNREGISTERED_TYPE_NOTE = (
     "This error stops the MCP from returning this page: renderPage, outline, describeMutations "
@@ -388,34 +384,11 @@ UNREGISTERED_TYPE_NOTE = (
     "wiki alone shows its stored fields, below.")
 
 
-def _is_block(element: dict[str, JSONValue]) -> bool:
-    kind = element.get("kind")
-    return isinstance(kind, str) and kind in _RENDERED_BLOCK_KINDS
-
-
-def _stored_field_spec(key: str, value: JSONValue) -> FieldSpec:
-    """A field's declaration read off its stored value alone."""
-    if isinstance(value, list):
-        elements = [item for item in value if isinstance(item, dict)]
-        if len(elements) == len(value):
-            if elements and all(_is_block(element) for element in elements):
-                return FieldSpec(key=key, kind=BLOCKS)
-            element_fields = dict.fromkeys(field for element in elements for field in element
-                                           if field not in ("id", "status"))
-            return FieldSpec(key=key, kind=LIST, element_fields=tuple(element_fields))
-    if isinstance(value, str) and "\n" in value.strip():
-        return FieldSpec(key=key, kind=PROSE)
-    return FieldSpec(key=key, kind=SCALAR)
-
-
-def stored_section_specs(page: Page) -> tuple[SectionSpec, ...]:
-    """The sections a page stored, declared from their values alone, for a page whose type is not
-    registered to declare them. Sections and fields keep their stored order and are named by their
-    keys: a list of block kinds is a blocks field, any other list of elements a list field naming
-    every key its elements carry, a string of several lines prose, and anything else a scalar."""
-    return tuple(SectionSpec(section_key, section_key,
-                             tuple(_stored_field_spec(key, value) for key, value in fields.items()))
-                 for section_key, fields in page.sections.items())
+def _type_error_html(error: str) -> str:
+    """The error that keeps a page of an unregistered type from the MCP, and what that means."""
+    return ('<div class="type-error" role="alert">'
+            f'<p class="type-error-message">{_escape(error)}</p>'
+            f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
 
 
 def render_unregistered_page_html(page: Page, error: str,
@@ -424,11 +397,8 @@ def render_unregistered_page_html(page: Page, error: str,
     error that keeps it from the MCP with what that means, then every section it stored, declared
     from the stored values, and `References` and `Child pages`."""
     sections = stored_section_specs(page)
-    alert = ('<div class="type-error" role="alert">'
-             f'<p class="type-error-message">{_escape(error)}</p>'
-             f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
     body = "".join(_section_html(section, page, ref_context) for section in sections)
-    return (f'<article class="pasta-page">{_page_head_html(page, None)}{alert}'
+    return (f'<article class="pasta-page">{_page_head_html(page, None)}{_type_error_html(error)}'
             f"{_contents_html(None, sections, page, ref_context)}{body}"
             f"{_tail_html(page, ref_context)}</article>")
 
@@ -439,15 +409,20 @@ _SOURCE_TAGS = {"page-title": ('<span class="page-title">', "</span>"),
                 "field-name": ('<strong class="field-name">', "</strong>")}
 
 
-def render_markdown_source_html(parts: Iterable[MarkdownPart]) -> str:
+def render_markdown_source_html(parts: Iterable[MarkdownPart], error: str | None = None) -> str:
     """A page's agent Markdown as source text for the web's ?markdown=true view: every part
     HTML-escaped into one pre, with only the title line, section headings and scalar field names
     wrapped for styling. Nothing else is added, so the pre's text is the Markdown exactly and a
     copy of it pastes as real Markdown. The text starts with '# ', so the parser's drop of a
     newline right after <pre> never removes a character. A heading is an inline span, not an h2:
     an h2 is not allowed in a pre, and a block there would add line breaks to a copy.
+
+    The `error` that keeps a page of an unregistered type from the MCP goes above the pre, outside
+    the text a copy takes.
     """
     body = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
                    if role in _SOURCE_TAGS else _escape(text)
                    for role, text in parts)
-    return f'<article class="pasta-page raw-markdown"><pre class="markdown-source">{body}</pre></article>'
+    alert = _type_error_html(error) if error is not None else ""
+    return (f'<article class="pasta-page raw-markdown">{alert}'
+            f'<pre class="markdown-source">{body}</pre></article>')

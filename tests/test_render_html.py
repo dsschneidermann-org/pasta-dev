@@ -9,11 +9,10 @@ from src.pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR, FSMSpec
 from src.pagetypes.core.fields import FieldSpec, SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
-from src.render import WEB_ONLY_NOTE, RefContext
+from src.render import WEB_ONLY_NOTE, RefContext, stored_section_specs
 from src.render_html import (UNREGISTERED_TYPE_NOTE, _children_html, _field_html, _list_html,
                              _references_html, _text_html, element_view, render_markdown_source_html,
-                             render_page_html, render_unregistered_page_html, stored_section_specs,
-                             type_status_html)
+                             render_page_html, render_unregistered_page_html, type_status_html)
 
 CHILD = get_page_type("test-child")
 FIELDS = get_page_type("test-fields")

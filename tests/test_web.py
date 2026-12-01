@@ -1068,7 +1068,7 @@ def test_a_page_of_an_unregistered_type_shows_its_stored_fields_under_the_error(
         "review": {"verdict": "approve", "findings": [{"id": "f1", "text": "One finding"}]},
     })
     error = f"Page '{page.id}' has unregistered type 'solution-research'."
-    for query in ("", "?archived=true", "?markdown=true"):
+    for query in ("", "?archived=true"):
         response = client.get(f"{_page_path(workspace, page)}{query}")
         assert response.status_code == 200, query
         text = response.text
@@ -1080,6 +1080,27 @@ def test_a_page_of_an_unregistered_type_shows_its_stored_fields_under_the_error(
     for refused in (store.render_markdown, store.outline):    # the MCP keeps refusing the page
         with pytest.raises(PastaError, match=re.escape(error)):
             refused(server.STORE.load_workspace(workspace.id), page.id)
+
+
+def test_the_markdown_view_of_an_unregistered_page_is_its_stored_fields_under_the_error(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Research notes").page
+    _retype(workspace.id, page.id, "solution-research", {
+        "understanding": {"body": "What we learned.\n\nAnd what it means."},
+        "review": {"verdict": "approve", "findings": [{"id": "f1", "text": "One finding"}]},
+    })
+    error = f"Page '{page.id}' has unregistered type 'solution-research'."
+    response = client.get(f"{_page_path(workspace, page)}?markdown=true")
+    assert response.status_code == 200
+    source = _source_text(response.text)
+    assert source.startswith("# Research notes\n\n*solution-research* · `")
+    assert "## understanding\n\nWhat we learned.\n\nAnd what it means.\n\n## review\n\n" in source
+    assert "- **verdict:** approve" in source and "One finding" in source
+    assert source.endswith("## Child pages\n\n*None.*\n")
+    assert error not in source                                # a copy of the source is the Markdown alone
+    assert _in_order(response.text, html.escape(error), '<pre class="markdown-source">')
+    with pytest.raises(PastaError, match=re.escape(error)):   # renderPage still refuses it
+        store.render_markdown(server.STORE.load_workspace(workspace.id), page.id)
 
 
 # --- Raw Markdown view (?markdown=true) ------------------------------------------

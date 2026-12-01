@@ -5,14 +5,14 @@ projection used by search. No I/O - takes model objects + page types in, returns
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from .archive_state import archive_state
 from .model import JSONValue, Page, Workspace
 from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR, ElementFSMSpec
-from .pagetypes.core.fields import FieldSpec, block_element_fields
+from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields
 from .pagetypes.core.pagetype import PageType
 from .pagetypes._registry import get_page_type
 
@@ -227,6 +227,42 @@ def render_blocks(blocks: list[dict[str, Any]], ref_context: RefContext | None =
     return "\n\n".join(out) if out else None
 
 
+# The block kinds `render_blocks` spells out: a stored list made only of them is rich content
+# rather than a list of elements.
+_RENDERED_BLOCK_KINDS = frozenset(
+    {"heading", "paragraph", "code", "list", "quote", "table", "divider", "decision"})
+
+
+def _is_block(element: dict[str, JSONValue]) -> bool:
+    kind = element.get("kind")
+    return isinstance(kind, str) and kind in _RENDERED_BLOCK_KINDS
+
+
+def _stored_field_spec(key: str, value: JSONValue) -> FieldSpec:
+    """A field's declaration read off its stored value alone."""
+    if isinstance(value, list):
+        elements = [item for item in value if isinstance(item, dict)]
+        if len(elements) == len(value):
+            if elements and all(_is_block(element) for element in elements):
+                return FieldSpec(key=key, kind=BLOCKS)
+            element_fields = dict.fromkeys(field for element in elements for field in element
+                                           if field not in ("id", "status"))
+            return FieldSpec(key=key, kind=LIST, element_fields=tuple(element_fields))
+    if isinstance(value, str) and "\n" in value.strip():
+        return FieldSpec(key=key, kind=PROSE)
+    return FieldSpec(key=key, kind=SCALAR)
+
+
+def stored_section_specs(page: Page) -> tuple[SectionSpec, ...]:
+    """The sections a page stored, declared from their values alone, for a page whose type is not
+    registered to declare them. Sections and fields keep their stored order and are named by their
+    keys: a list of block kinds is a blocks field, any other list of elements a list field naming
+    every key its elements carry, a string of several lines prose, and anything else a scalar."""
+    return tuple(SectionSpec(section_key, section_key,
+                             tuple(_stored_field_spec(key, value) for key, value in fields.items()))
+                 for section_key, fields in page.sections.items())
+
+
 # Shown for an empty field (and a childless page) so a page's shape - its sections and fields -
 # is visible before it is filled. Rendered italic in the final Markdown.
 _NONE = "*None.*"
@@ -340,6 +376,18 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
     style them without parsing the text - author content that merely looks like them stays text.
     Where the text parts split is not a contract.
     """
+    return _page_parts(page, page_type.sections, page_type.tag == "toc", level, ref_context)
+
+
+def render_stored_page_parts(page: Page, ref_context: RefContext | None = None) -> list[MarkdownPart]:
+    """A page whose type is not registered as Markdown parts, in the shape `render_page_parts`
+    gives a page, with its sections declared from its stored values. Only the web view renders
+    such a page; the MCP refuses it."""
+    return _page_parts(page, stored_section_specs(page), False, 1, ref_context)
+
+
+def _page_parts(page: Page, sections: Iterable[SectionSpec], toc: bool, level: int,
+                ref_context: RefContext | None) -> list[MarkdownPart]:
     meta = f"*{page.type}* · `{page.status}`"
     if page.status_revision_token is not None:
         meta += f" · rev `{page.status_revision_token}`"
@@ -347,7 +395,7 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
         ("page-title", f"{'#' * level} {_plain(page.title, ref_context)}"),
         ("text", f"\n\n{meta}\n\n")]
     section_heading = "#" * (level + 1)
-    for section in page_type.sections:
+    for section in sections:
         shown = [field_spec for field_spec in section.fields if not field_spec.web_only]
         if not shown:
             continue
@@ -358,7 +406,7 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
             parts += _field_parts(field_spec, page.sections.get(section.key, {}).get(field_spec.key),
                                   ref_context)
         parts.append(("text", "\n\n"))
-    if page_type.tag == "toc":
+    if toc:
         # A toc's References list is always empty (no addLink) and its whole purpose is the child list,
         # so emit only that list - unheadered - as the table of contents.
         parts.append(("text", f"{_render_child_pages(page, ref_context, toc_listing=True)}\n\n"))

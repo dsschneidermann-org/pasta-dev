@@ -45,7 +45,7 @@ from .pagetypes._registry import (
     validate_registry,
     workspace_guidance_fields,
 )
-from .render import build_ref_context, render_page_parts
+from .render import build_ref_context, render_page_parts, render_stored_page_parts
 from .render_html import render_markdown_source_html, render_page_html, render_unregistered_page_html
 from .render_listing import render_archive_banner_html, render_board_html, render_nav_html, render_rows_html
 from .render_overview import render_overview_html
@@ -370,10 +370,15 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, markdo
         # ?markdown=true shows the page's Markdown exactly as renderPage returns it, as source text.
         markdown_view = markdown == "true"
         if page_type is None:
-            # The web view alone shows a page the MCP refuses: the error, then its stored fields.
-            body = render_unregistered_page_html(
-                page, f"Page '{pageId}' has unregistered type '{page.type}'.",
-                build_ref_context(workspace, escape_plain_text=True))
+            # The web view alone shows a page the MCP refuses: the error, then its stored fields,
+            # as the page or as its Markdown source.
+            error = f"Page '{pageId}' has unregistered type '{page.type}'."
+            if markdown_view:
+                body = render_markdown_source_html(
+                    render_stored_page_parts(page, ref_context=build_ref_context(workspace)), error)
+            else:
+                body = render_unregistered_page_html(
+                    page, error, build_ref_context(workspace, escape_plain_text=True))
         elif markdown_view:
             body = render_markdown_source_html(
                 render_page_parts(page, page_type, ref_context=build_ref_context(workspace)))
