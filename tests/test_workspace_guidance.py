@@ -41,7 +41,7 @@ def _wg_type(tag, states, *specs):
         tag=tag, name=tag, description="x",
         sections=(SectionSpec("s", "S", ()),),
         commands=(),
-        fsm=FSMSpec(name=tag, initial=states[0], states=tuple(states)),
+        fsm=FSMSpec(name=tag, initial=states[0], states=tuple(states), terminal_states=tuple(states)),
         workspace_guidance=specs,
     )
 

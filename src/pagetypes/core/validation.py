@@ -485,10 +485,11 @@ def _in_declared_names(spec: FSMSpec | ElementFSMSpec, message: str) -> str:
 
 
 def validate_fsm_spec(fsm: FSMSpec) -> list[str]:
-    """Every status_guidance pair names a declared status, and no status twice.
+    """Every status_guidance pair and every terminal_states entry names a declared status, and no
+    status twice; and every status with no way out is declared terminal.
 
-    Not folded into the machine build: python-statemachine has no notion of guidance, and accepts
-    a spec whose guidance names a status the type never declared.
+    Not folded into the machine build: python-statemachine has no notion of guidance or of the
+    terminal declaration, and accepts a spec whose guidance names a status the type never declared.
     """
     errors: list[str] = []
     seen: set[str] = set()
@@ -498,6 +499,18 @@ def validate_fsm_spec(fsm: FSMSpec) -> list[str]:
         elif status in seen:
             errors.append(f"{fsm.name}: status_guidance names '{status}' twice.")
         seen.add(status)
+    terminal_seen: set[str] = set()
+    for status in fsm.terminal_states:
+        if status not in fsm.states:
+            errors.append(f"{fsm.name}: terminal_states names unknown status '{status}'.")
+        elif status in terminal_seen:
+            errors.append(f"{fsm.name}: terminal_states names '{status}' twice.")
+        terminal_seen.add(status)
+    # A self-loop is no way out. A finished status that keeps a reopen edge is beyond this check.
+    exits = {source for _event, source, dest, _agency in fsm.transitions if source != dest}
+    for status in fsm.states:
+        if status not in exits and status not in fsm.terminal_states:
+            errors.append(f"{fsm.name}: status '{status}' has no way out but is not in terminal_states.")
     return errors
 
 

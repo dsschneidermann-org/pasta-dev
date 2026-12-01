@@ -624,6 +624,37 @@ def test_status_guidance_rejects_duplicate_status():
     assert any("twice" in error for error in validate_fsm_spec(fsm))
 
 
+def test_terminal_states_rejects_unknown_status():
+    fsm = FSMSpec(name="G", initial="a", states=("a",), terminal_states=("a", "nope"))
+    assert "G: terminal_states names unknown status 'nope'." in validate_fsm_spec(fsm)
+
+
+def test_terminal_states_rejects_duplicate_status():
+    fsm = FSMSpec(name="G", initial="a", states=("a",), terminal_states=("a", "a"))
+    assert "G: terminal_states names 'a' twice." in validate_fsm_spec(fsm)
+
+
+def test_a_status_with_no_way_out_must_be_declared_terminal():
+    fsm = FSMSpec(name="G", initial="a", states=("a", "b"), transitions=(("go", "a", "b", "agent"),))
+    assert validate_fsm_spec(fsm) == ["G: status 'b' has no way out but is not in terminal_states."]
+    declared = FSMSpec(name="G", initial="a", states=("a", "b"), transitions=(("go", "a", "b", "agent"),),
+                       terminal_states=("b",))
+    assert validate_fsm_spec(declared) == []
+
+
+def test_a_self_loop_is_no_way_out():
+    fsm = FSMSpec(name="G", initial="a", states=("a", "b"),
+                  transitions=(("go", "a", "b", "agent"), ("stay", "b", "b", "agent")))
+    assert validate_fsm_spec(fsm) == ["G: status 'b' has no way out but is not in terminal_states."]
+
+
+def test_a_terminal_status_may_keep_a_way_out():
+    # A finished status that can be reopened is declared terminal by hand; the check accepts it.
+    fsm = FSMSpec(name="G", initial="a", states=("a", "b"), terminal_states=("b",),
+                  transitions=(("close", "a", "b", "agent"), ("reopen", "b", "a", "agent")))
+    assert validate_fsm_spec(fsm) == []
+
+
 def test_every_production_guidance_text_comes_from_the_stage_guidance_module():
     # A page-type module declaring its own inline text is the thing this rules out: the
     # constants are normalized here the same way FSMSpec normalizes what it is handed.
