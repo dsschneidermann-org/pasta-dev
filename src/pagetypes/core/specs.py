@@ -77,7 +77,7 @@ class FSMSpec:
     command kind. (Element lifecycles are a separate concept - see `ElementFSMSpec`.)
 
     `terminal_states` names statuses in which the work is finished. While a page sits in one, `legal_commands`
-    locks every authoring command (describeMutations reports them unavailable; mutatePageBatch rejects
+    locks every authoring command (describeMutations does not list them; mutatePageBatch rejects
     them) - but any remaining status transitions stay legal, so a terminal status can still offer, e.g., a
     `reopen` edge. This is an explicit declaration, NOT inferred from a status merely lacking outgoing
     transitions: only statuses listed here are authoring-locked. An authoring command can opt out by naming

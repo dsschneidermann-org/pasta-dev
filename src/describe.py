@@ -1,8 +1,9 @@
 """Pure introspection: shape a PageType / a page's legal mutations for the tools.
 
 `describe_page_type` powers the `describePageType` tool (type schema without an
-instance); `describe_mutations` powers `describeMutations` (per-command arg schema
-plus current legality for a specific page).
+instance); `describe_mutations` powers `describeMutations` (the commands a page can
+run from its current status, each with its arg schema). Both leave out a key whose
+value is None, False or an empty list.
 """
 
 from __future__ import annotations
