@@ -407,7 +407,7 @@ _SOLUTION_INVESTIGATION = PageType(
                                     _text("where")),
                    ref_check=RefCheck(arg="outcomeId", scope="parent", section="framing", field="outcomes")),
         set_scalar_cmd("conclusion", "viability", choices=_VIABILITY),
-        *list_cmds("questions", add_args=(_text(), _text("changes"))),
+        *list_cmds("questions", add_args=(_text(), _text("changes")), legal_in=("investigating",)),
         set_prose_cmd("digest"),
         transition_cmd("begin", "waiting -> investigating", holds=(_SPIKE_RESEARCHING_HOLD,)),
         transition_cmd("report", "investigating -> reported", requires=(

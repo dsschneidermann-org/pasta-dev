@@ -305,7 +305,8 @@ _SPECKIT_SPEC = PageType(
         set_prose_cmd("quality", field="result", name="setQualityResult", label="spec quality result",
                       legal_in=_IN_SPEC),
         *list_cmds("questions", add_name="askQuestion", label="question", remove=False,
-                   add_args=(_text(), _text("why"), _text("options"), _boolean("needsHuman", required=False))),
+                   add_args=(_text(), _text("why"), _text("options"), _boolean("needsHuman", required=False)),
+                   legal_in=("specify", "clarify", "plan", "checklist", "tasks", "analyze", "implement", "converge")),
         *element_cmds("questions", marks=(
             ("answerQuestion", "answer", "answer a question in the user's words (open -> answered)",
              (_text("answer"),)),
@@ -354,9 +355,10 @@ _SPECKIT_SPEC = PageType(
         *list_cmds("analysis", field="reports", add=False, remove=False, legal_in=("analyze",)),
         *list_cmds("convergence", field="summaries", singular="convergenceSummary",
                    label="convergence summary", remove=False, legal_in=_IN_CONVERGE, add_args=(_text(),)),
-        # Open in every status: a pull request can be opened early and outlive the page's last status.
+        # Open from implement, where the merge process runs, and through the terminal statuses, so a
+        # pull request can outlive the page's last status.
         set_scalar_cmd("pull_request", "url", name="setPullRequestUrl", label="pull request url",
-                       legal_in=_ALL_STATUSES),
+                       legal_in=("implement", "converge", "shipped", "abandoned")),
         transition_cmd("proceed", "prepare -> specify"),
         transition_cmd("submitSpec", "specify -> clarify",
                        requires=(("input", "description"), ("stories", "items"), ("edges", "items"),

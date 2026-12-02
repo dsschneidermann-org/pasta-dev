@@ -13,7 +13,7 @@ from textwrap import dedent
 
 import pytest
 
-from src.commands import create_page, is_field_setter, legal_commands
+from src.commands import create_page, first_allowed_status, is_field_setter, legal_commands
 from src.errors import ValidationError
 from src.pagetypes.core.specs import (
     ADD_BLOCK,
@@ -1452,3 +1452,19 @@ def test_the_guards_that_keep_a_stage_closed_are_holds():
         ("speckit-tasks", "reopenTasks"), ("solution-investigation", "reopen")}
     for page_type in PRODUCTION_TYPES.values():
         assert validate_pagetype_holds(page_type) == []
+
+
+def test_optional_setters_are_first_offered_in_the_stage_their_field_belongs_to():
+    def first(page_type, name):
+        return first_allowed_status(page_type, get_pagetype_command(page_type, name))
+    assert first(_FEATURE_BRIEF, "setPullRequestUrl") == "done"
+    assert first(_BUG_REPORT, "setPullRequestUrl") == "done"
+    assert first(_SIMPLE_CHANGE, "setPullRequestUrl") == "done"
+    assert first(_SPECKIT_SPEC, "setPullRequestUrl") == "implement"
+    assert first(_EPIC, "addContract") == "decomposition"
+    assert first(_EPIC, "setScheduling") == "decomposition"
+    assert first(_SPECKIT_SPEC, "askQuestion") == "specify"
+    assert first(_SPECKIT_BUG, "askQuestion") == "assess"
+    assert first(_SOLUTION_INVESTIGATION, "addQuestion") == "investigating"
+    # Answering keeps its own legality, so a question can still be answered in any status.
+    assert get_pagetype_command(_SPECKIT_SPEC, "answerQuestion").legal_in is None

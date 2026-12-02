@@ -221,7 +221,7 @@ _FEATURE_BRIEF = PageType(
                                    description="how the finding was applied to the plan")),
                    legal_in=("planReview",)),
         set_scalar_cmd("pull_request", "url", name="setPullRequestUrl", label="pull request url",
-                       legal_in=("review", "done")),
+                       legal_in=("done",)),
         *list_cmds("commits", add_name="recordCommit", label="recorded commit", remove=False,
                    add_args=(_text("sha"), _text("message")),
                    legal_in=_COMMIT_LOG_STATES),
