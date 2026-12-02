@@ -307,7 +307,7 @@ def validate_pagetype_holds(page_type: PageType) -> list[str]:
             others = sorted({event for event, src, _dest, _agency in page_type.fsm.transitions
                              if src == source and event != command.event})
             if others:
-                errors.append(f"'{command.name}' holds its page in '{source}', so it must be the "
+                errors.append(f"'{command.name}' holds its page in '{source}', so it must be the " +
                               f"only transition out of it (also: {', '.join(others)})")
     return errors
 
