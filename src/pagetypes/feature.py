@@ -32,7 +32,7 @@ from .core.specs import (
     ChildStateGuard,
     ElementFSMSpec,
     FSMSpec,
-    ParentStateGuard,
+    ParentHold,
     RefCheck,
     WorkspaceGuidanceSpec,
 )
@@ -310,15 +310,15 @@ _FEATURE_BRIEF = PageType(
 )
 
 
-# The two guards that stage the pinned children, both enforced in the store: the spec is unlocked
-# a stage before the plans are.
-_FEATURE_IN_SPEC_OR_LATER = ParentStateGuard(
+# The two holds that keep the pinned children waiting, both enforced in the store: the spec is
+# released a stage before the plans are.
+_FEATURE_IN_SPEC_OR_LATER = ParentHold(
     parent_type="feature-brief",
     required_statuses=("spec", "planning", "planReview", "building", "review", "done", "shipped"),
     message="the feature-brief must be in spec or later",
 )
 
-_FEATURE_IN_PLANNING_OR_LATER = ParentStateGuard(
+_FEATURE_IN_PLANNING_OR_LATER = ParentHold(
     parent_type="feature-brief",
     required_statuses=("planning", "planReview", "building", "review", "done", "shipped"),
     message="the feature-brief must be in planning or later",
@@ -390,7 +390,7 @@ _FEATURE_SPEC = PageType(
             reorder_desc="move a decision to an anchored position (precedingId guards a stale read)"),
         transition_cmd("markSealed", "draft -> sealed (locks authoring)",
                        requires=(("overview", "body"), ("design", "body"), ("decisions", "body")),
-                       parent_guards=(_FEATURE_IN_SPEC_OR_LATER,)),
+                       holds=(_FEATURE_IN_SPEC_OR_LATER,)),
         transition_cmd("reopen", "sealed -> draft (unlocks authoring)"),
         add_link_cmd(),
         set_title_cmd(),
@@ -459,7 +459,7 @@ _IMPLEMENTATION_PLAN = PageType(
             reorder_desc="move a data-model block to an anchored position (precedingId guards a stale read)",
             legal_in=("draft",)),
         transition_cmd("markReady", "draft -> ready", requires=(("steps", "items"),),
-                       parent_guards=(_FEATURE_IN_PLANNING_OR_LATER,)),
+                       holds=(_FEATURE_IN_PLANNING_OR_LATER,)),
         transition_cmd("reopen", "ready -> draft (unlocks structural edits)"),
         add_link_cmd(),
         set_title_cmd(),
@@ -502,7 +502,7 @@ _TESTING_PLAN = PageType(
                              ("markCaseFailed", "fail", "mark a case failed"),
                              ("markCaseSkipped", "skip", "mark a case skipped"))),
         transition_cmd("markReady", "draft -> ready", requires=(("cases", "items"),),
-                       parent_guards=(_FEATURE_IN_PLANNING_OR_LATER,)),
+                       holds=(_FEATURE_IN_PLANNING_OR_LATER,)),
         transition_cmd("reopen", "ready -> draft (unlocks structural edits)"),
         add_link_cmd(),
         set_title_cmd(),

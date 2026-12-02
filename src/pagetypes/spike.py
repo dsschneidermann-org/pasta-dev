@@ -28,6 +28,7 @@ from .core.specs import (
     ElementFSMSpec,
     FSMSpec,
     LinkGuard,
+    ParentHold,
     ParentStateGuard,
     RefCheck,
     WorkspaceGuidanceSpec,
@@ -243,9 +244,16 @@ _SPIKE = PageType(
 )
 
 
-# The investigation pages are created under the spike, one per direction, and are kept waiting
-# until it researches. Enforced in the store.
+# A reported or ruled-out investigation reopens only while its spike researches. Enforced in the store.
 _SPIKE_RESEARCHING = ParentStateGuard(
+    parent_type="spike",
+    required_statuses=("researching",),
+    message="the spike must be researching",
+)
+
+# The investigation pages are created under the spike, one per direction, and are held until it
+# researches. Enforced in the store.
+_SPIKE_RESEARCHING_HOLD = ParentHold(
     parent_type="spike",
     required_statuses=("researching",),
     message="the spike must be researching",
@@ -401,7 +409,7 @@ _SOLUTION_INVESTIGATION = PageType(
         set_scalar_cmd("conclusion", "viability", choices=_VIABILITY),
         *list_cmds("questions", add_args=(_text(), _text("changes"))),
         set_prose_cmd("digest"),
-        transition_cmd("begin", "waiting -> investigating", parent_guards=(_SPIKE_RESEARCHING,)),
+        transition_cmd("begin", "waiting -> investigating", holds=(_SPIKE_RESEARCHING_HOLD,)),
         transition_cmd("report", "investigating -> reported", requires=(
             ("direction", "items"),
             ("sketch", "body"),

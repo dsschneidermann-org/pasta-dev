@@ -1436,3 +1436,19 @@ def test_a_held_transition_beside_another_transition_fails_validation():
 def test_validate_page_type_runs_the_hold_check():
     errors = validate_page_type(_held_type(transition_cmd("skip", "draft -> ready")))
     assert any("holds its page in 'draft'" in error for error in errors)
+
+
+def test_the_guards_that_keep_a_stage_closed_are_holds():
+    def declaring(attribute):
+        return {(tag, command.name) for tag, page_type in PRODUCTION_TYPES.items()
+                for command in page_type.commands
+                if isinstance(command, StatusTransitionCommand) and getattr(command, attribute)}
+    assert declaring("holds") == {
+        ("feature-spec", "markSealed"), ("implementation-plan", "markReady"),
+        ("testing-plan", "markReady"), ("agent-plan", "markReady"),
+        ("solution-investigation", "begin"), ("speckit-tasks", "openTasks")}
+    assert declaring("parent_guards") == {
+        ("speckit-tasks", "reviseTasks"), ("speckit-tasks", "closeTasks"),
+        ("speckit-tasks", "reopenTasks"), ("solution-investigation", "reopen")}
+    for page_type in PRODUCTION_TYPES.values():
+        assert validate_pagetype_holds(page_type) == []

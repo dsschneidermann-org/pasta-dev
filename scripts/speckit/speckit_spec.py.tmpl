@@ -57,6 +57,7 @@ from .core.specs import (
     ChildStateGuard,
     ElementFSMSpec,
     FSMSpec,
+    ParentHold,
     ParentStateGuard,
     RefCheck,
     WorkspaceGuidanceSpec,
@@ -427,7 +428,13 @@ _SPECKIT_SPEC = PageType(
 )
 
 
-# The child waits until its spec is in tasks, and goes back to drafting only while it is there again.
+# The child waits until its spec is in tasks.
+_SPEC_IN_TASKS_HOLD = ParentHold(
+    parent_type="speckit-spec",
+    required_statuses=("tasks",),
+    message="the Spec Kit spec must be in tasks",
+)
+# It goes back to drafting only while its spec is in tasks again.
 _SPEC_IN_TASKS = ParentStateGuard(
     parent_type="speckit-spec",
     required_statuses=("tasks",),
@@ -494,7 +501,7 @@ _SPECKIT_TASKS = PageType(
         *element_cmds("findings", legal_in=("ready",), marks=(
             ("resolveFinding", "resolve", "resolve a finding that was fixed (open -> resolved)"),
             ("acceptFinding", "accept", "accept a finding the user leaves as it is (open -> accepted)"))),
-        transition_cmd("openTasks", "waiting -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
+        transition_cmd("openTasks", "waiting -> drafting", holds=(_SPEC_IN_TASKS_HOLD,)),
         transition_cmd("markReady", "drafting -> ready", requires=(("tasks", "items"), ("tasks", "execution"))),
         transition_cmd("reviseTasks", "ready -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
         transition_cmd("closeTasks", "ready -> closed", parent_guards=(_SPEC_FINISHED,)),
