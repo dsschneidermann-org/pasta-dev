@@ -16,6 +16,7 @@ from .commands import (
     FieldCommand,
     SetProseCommand,
     SetScalarCommand,
+    StatusTransitionCommand,
     is_field_setter,
 )
 from .fields import ElementBlocksSpec, FieldSpec, get_element_blocks
@@ -292,6 +293,25 @@ def validate_pagetype_field_setters(page_type: PageType) -> list[str]:
     return errors
 
 
+def validate_pagetype_holds(page_type: PageType) -> list[str]:
+    """A held transition is the only transition out of every status it leaves.
+
+    A hold keeps the page waiting in that status until its parent arrives, so a second transition
+    out of it would be a way to leave a status that is on hold.
+    """
+    errors: list[str] = []
+    for command in page_type.commands:
+        if not isinstance(command, StatusTransitionCommand) or not command.holds:
+            continue
+        for source in command.legal_in or ():
+            others = sorted({event for event, src, _dest, _agency in page_type.fsm.transitions
+                             if src == source and event != command.event})
+            if others:
+                errors.append(f"'{command.name}' holds its page in '{source}', so it must be the "
+                              f"only transition out of it (also: {', '.join(others)})")
+    return errors
+
+
 def validate_pagetype_fixed_fields(page_type: PageType) -> list[str]:
     """No command writes a fixed field.
 
@@ -395,6 +415,7 @@ def validate_page_type(page_type: PageType) -> list[str]:
     errors.extend(validate_fsm_spec(page_type.fsm))
     errors.extend(validate_page_machine(page_type))
     errors.extend(validate_pagetype_field_setters(page_type))
+    errors.extend(validate_pagetype_holds(page_type))
     errors.extend(validate_pagetype_setter_descriptions(page_type))
     errors.extend(validate_pagetype_fixed_fields(page_type))
     errors.extend(validate_pagetype_block_args(page_type))
