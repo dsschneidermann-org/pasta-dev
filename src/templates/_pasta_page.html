@@ -1,6 +1,6 @@
-{#- One page's article for the page view: the parts render_page_html collected, or on the raw view
-    the page's Markdown source. A page whose type is not registered carries the error the MCP
-    refuses it with, inside the article on both views. -#}
+{#- One page's article for the page view: its collected parts, or on the raw view its Markdown
+    source. A page whose type is not registered carries the error the MCP refuses it with, inside
+    the article on both views. -#}
 <article class="pasta-page{% if source is defined %} raw-markdown{% endif %}">
 {% if source is not defined %}
     <header class="page-head">
