@@ -9,7 +9,7 @@ from src.pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR, FSMSpec
 from src.pagetypes.core.fields import FieldSpec, SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
-from src.render import WEB_ONLY_NOTE, RefContext, stored_section_specs
+from src.render import WEB_ONLY_NOTE, RefContext, section_specs_from_stored_shape
 from src.render_html import (UNREGISTERED_TYPE_NOTE, _children_html, _field_html, _list_html,
                              _references_html, _text_html, element_view, render_markdown_source_html,
                              render_page_html, render_unregistered_page_html, type_status_html)
@@ -643,7 +643,7 @@ STORED = {
 
 
 def test_stored_sections_read_each_field_kind_off_its_value():
-    sections = stored_section_specs(_page(type="gone", sections=STORED))
+    sections = section_specs_from_stored_shape(_page(type="gone", sections=STORED))
     assert [(section.key, section.name) for section in sections] == [
         ("understanding", "understanding"), ("review", "review"), ("refs", "refs")]
     kinds = {(section.key, spec.key): (spec.kind, spec.element_fields)
@@ -669,7 +669,7 @@ def _in_order(text, *marks):
 def test_an_unregistered_page_shows_the_error_then_its_stored_fields():
     page = _page(type="gone", title="R & D", status="reported", parent_id="a:1",
                  child_ids=["b:2"], links=[{"to": "a:1", "role": "relates-to"}], sections=STORED)
-    out = render_unregistered_page_html(page, "Page 'p:1' has <unregistered> type 'gone'.", _context())
+    out = render_unregistered_page_html(page, _context(), "Page 'p:1' has <unregistered> type 'gone'.")
     assert out.startswith('<article class="pasta-page"><header class="page-head">')
     assert '<h1 class="page-title">R &amp; D</h1>' in out
     assert '<span class="tag-status" data-category="progress">reported</span>' in out

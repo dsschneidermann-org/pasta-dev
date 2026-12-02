@@ -238,29 +238,30 @@ def _is_block(element: dict[str, JSONValue]) -> bool:
     return isinstance(kind, str) and kind in _RENDERED_BLOCK_KINDS
 
 
-def _stored_field_spec(key: str, value: JSONValue) -> FieldSpec:
-    """A field's declaration read off its stored value alone."""
-    if isinstance(value, list):
-        elements = [item for item in value if isinstance(item, dict)]
-        if len(elements) == len(value):
-            if elements and all(_is_block(element) for element in elements):
-                return FieldSpec(key=key, kind=BLOCKS)
-            element_fields = dict.fromkeys(field for element in elements for field in element
-                                           if field not in ("id", "status"))
-            return FieldSpec(key=key, kind=LIST, element_fields=tuple(element_fields))
-    if isinstance(value, str) and "\n" in value.strip():
-        return FieldSpec(key=key, kind=PROSE)
-    return FieldSpec(key=key, kind=SCALAR)
-
-
-def stored_section_specs(page: Page) -> tuple[SectionSpec, ...]:
+def section_specs_from_stored_shape(page: Page) -> tuple[SectionSpec, ...]:
     """The sections a page stored, declared from their values alone, for a page whose type is not
     registered to declare them. Sections and fields keep their stored order and are named by their
     keys: a list of block kinds is a blocks field, any other list of elements a list field naming
     every key its elements carry, a string of several lines prose, and anything else a scalar."""
-    return tuple(SectionSpec(section_key, section_key,
-                             tuple(_stored_field_spec(key, value) for key, value in fields.items()))
-                 for section_key, fields in page.sections.items())
+    sections: list[SectionSpec] = []
+    value: JSONValue
+    for section_key, fields in page.sections.items():
+        field_specs: list[FieldSpec] = []
+        for key, value in fields.items():
+            if isinstance(value, list) and all(isinstance(item, dict) for item in value):
+                elements = [item for item in value if isinstance(item, dict)]
+                if elements and all(_is_block(element) for element in elements):
+                    field_specs.append(FieldSpec(key=key, kind=BLOCKS))
+                else:
+                    element_fields = dict.fromkeys(field for element in elements for field in element
+                                                   if field not in ("id", "status"))
+                    field_specs.append(FieldSpec(key=key, kind=LIST, element_fields=tuple(element_fields)))
+            elif isinstance(value, str) and "\n" in value.strip():
+                field_specs.append(FieldSpec(key=key, kind=PROSE))
+            else:
+                field_specs.append(FieldSpec(key=key, kind=SCALAR))
+        sections.append(SectionSpec(section_key, section_key, tuple(field_specs)))
+    return tuple(sections)
 
 
 # Shown for an empty field (and a childless page) so a page's shape - its sections and fields -
@@ -379,11 +380,11 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
     return _page_parts(page, page_type.sections, page_type.tag == "toc", level, ref_context)
 
 
-def render_stored_page_parts(page: Page, ref_context: RefContext | None = None) -> list[MarkdownPart]:
+def render_unregistered_page_parts(page: Page, ref_context: RefContext | None = None) -> list[MarkdownPart]:
     """A page whose type is not registered as Markdown parts, in the shape `render_page_parts`
     gives a page, with its sections declared from its stored values. Only the web view renders
     such a page; the MCP refuses it."""
-    return _page_parts(page, stored_section_specs(page), False, 1, ref_context)
+    return _page_parts(page, section_specs_from_stored_shape(page), False, 1, ref_context)
 
 
 def _page_parts(page: Page, sections: Iterable[SectionSpec], toc: bool, level: int,

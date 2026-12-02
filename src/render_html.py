@@ -23,7 +23,7 @@ from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields,
 from .pagetypes.core.pagetype import PageType
 from .pagetypes._registry import get_page_type, is_auto_child_type
 from .render import (WEB_ONLY_NOTE, MarkdownPart, RefContext, checkbox_state, render_blocks,
-                     stored_section_specs)
+                     section_specs_from_stored_shape)
 from .status_category import category_of
 
 # The one Markdown-to-HTML engine, defined here because this is where HTML is produced.
@@ -366,13 +366,12 @@ def render_page_html(page: Page, page_type: PageType,
     A toc carries no subject matter and can hold no outgoing link, so it renders as its header and
     its child list alone: that list IS the table of contents.
     """
-    head = _page_head_html(page, page_type)
     if page_type.tag == "toc":
-        return (f'<article class="pasta-page">{head}'
+        return (f'<article class="pasta-page">{_page_head_html(page, page_type)}'
                 f"{_children_html(page, ref_context, toc_listing=True)}</article>")
     sections = "".join(_section_html(section, page, ref_context)
                        for section in page_type.sections)
-    return (f'<article class="pasta-page">{head}'
+    return (f'<article class="pasta-page">{_page_head_html(page, page_type)}'
             f"{_contents_html(page_type, page_type.sections, page, ref_context)}{sections}"
             f"{_tail_html(page, ref_context)}</article>")
 
@@ -391,15 +390,14 @@ def _type_error_html(error: str) -> str:
             f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
 
 
-def render_unregistered_page_html(page: Page, error: str,
-                                  ref_context: RefContext | None = None) -> str:
+def render_unregistered_page_html(page: Page, ref_context: RefContext | None, error: str) -> str:
     """A page whose type is not registered, as only the web view shows it: its header, then the
     error that keeps it from the MCP with what that means, then every section it stored, declared
     from the stored values, and `References` and `Child pages`."""
-    sections = stored_section_specs(page)
-    body = "".join(_section_html(section, page, ref_context) for section in sections)
+    sections = section_specs_from_stored_shape(page)
+    contents_html = "".join(_section_html(section, page, ref_context) for section in sections)
     return (f'<article class="pasta-page">{_page_head_html(page, None)}{_type_error_html(error)}'
-            f"{_contents_html(None, sections, page, ref_context)}{body}"
+            f"{_contents_html(None, sections, page, ref_context)}{contents_html}"
             f"{_tail_html(page, ref_context)}</article>")
 
 

@@ -13,7 +13,7 @@ from src.pagetypes.core.fields import SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
 from src.render import (WEB_ONLY_NOTE, RefContext, build_ref_context, checkbox_state, escape_markdown,
-                        page_text, render_page, render_page_parts, render_stored_page_parts, render_tree)
+                        page_text, render_page, render_page_parts, render_tree, render_unregistered_page_parts)
 
 # Hand-authored capability fixtures (src.testtypes): test-fields for scalar/prose/list content,
 # test-blocks for the inline-run block surface, test-child for element-FSM checkboxes, test-lifecycle
@@ -58,7 +58,7 @@ def test_a_page_of_an_unregistered_type_renders_its_stored_sections_as_markdown(
     page = Page(id="p:1", type="gone", title="T", status="reported", child_ids=["c:1"],
                 sections={"notes": {"body": "One.\n\nTwo.", "verdict": "ok"},
                           "items": {"list": [{"id": "e1", "text": "x"}]}})
-    parts = render_stored_page_parts(page)
+    parts = render_unregistered_page_parts(page)
     assert parts[:4] == [("page-title", "# T"), ("text", "\n\n*gone* · `reported`\n\n"),
                          ("section-title", "## notes"), ("text", "\n\n")]
     assert ("field-name", "**verdict:**") in parts and ("section-title", "## items") in parts
