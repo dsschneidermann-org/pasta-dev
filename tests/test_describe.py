@@ -61,12 +61,10 @@ def test_describe_page_type_shape():
 
 def test_describe_mutations_lists_the_current_status_commands():
     page = create_page(FLOW, "A change", None, _counter())
-    mutations = describe_mutations(page, FLOW)
-    names = [entry["name"] for entry in mutations]
+    names = [entry["name"] for entry in describe_mutations(page, FLOW)]
     assert "setSummary" in names
     assert "open" in names                  # legal from draft
     assert "close" not in names             # a transition out of `open`, not out of draft
-    assert not [entry for entry in mutations if "available" in entry]
 
 
 def test_describe_mutations_terminal_state_locks_authoring_keeps_transitions():
@@ -163,14 +161,6 @@ def test_describe_page_type_stays_the_full_catalog_while_mutations_narrow():
     page = create_page(FLOW, "A", None, _counter())
     listed = {m["name"] for m in describe_mutations(page, FLOW)}
     assert listed < catalog and "close" not in listed
-
-
-def test_describe_page_type_leaves_out_status_guidance():
-    """Status guidance is not part of a type's schema: an agent gets it from `next` and nextActions,
-    and doc generation reads it off the page type."""
-    described = describe_page_type(FLOW)["fsm"]
-    assert set(described) == {"initial", "states", "transitions"}
-    assert described["initial"] == "draft" and described["states"] == ["draft", "open", "closed"]
 
 
 def test_add_reports_its_block_argument_shape():

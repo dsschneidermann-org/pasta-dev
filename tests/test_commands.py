@@ -490,7 +490,7 @@ def test_current_status_commands_keep_declaration_order():
 
 def test_current_status_commands_ignoring_requirements_is_legal_commands():
     """With requirements ignored every transition out of a status is legal, so the listing is
-    exactly the legal set - which is what keeps the generated state pages unchanged."""
+    exactly the legal set."""
     for page_type in registered_pagetypes().values():
         for state in page_type.fsm.states:
             page = create_page(page_type, "A", None, make_counter())

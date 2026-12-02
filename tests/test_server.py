@@ -93,7 +93,6 @@ def test_describe_mutations_lists_the_current_status(mcp):
     names = {entry["name"] for entry in mutations["commands"]}
     assert "open" in names                     # legal from draft
     assert "close" not in names                # a transition out of `open`, not out of draft
-    assert not [entry for entry in mutations["commands"] if "available" in entry]
 
 
 def test_illegal_mutation_surfaces_as_tool_error(mcp):

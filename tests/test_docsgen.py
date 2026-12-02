@@ -297,8 +297,7 @@ def test_field_line_renders_a_list_field_from_its_element_fields():
 
 
 def test_field_line_renders_a_field_with_only_its_required_keys():
-    # describePageType leaves out a key whose value is a default, so a plain field arrives bare.
-    field = {"key": "body", "kind": "prose", "description": "a prose body"}
+    field ={"key": "body", "kind": "prose", "description": "a prose body"}
     assert _field_line(field) == "  - `body` *(prose)* - a prose body"
 
 
