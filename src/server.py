@@ -396,8 +396,9 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, markdo
                 # page's type, with the current one preselected.
                 "statuses": page_type.fsm.states if page_type is not None else [],
                 "status": page.status,
-                # The Model overlay loads the docsite page for the page's type AND current status.
-                "page_type_doc": f"{page.type}-{page.status}",
+                # The Model overlay loads the docsite page for the page's type AND current status;
+                # a page whose type is not registered has none.
+                "page_type_doc": f"{page.type}-{page.status}" if page_type is not None else None,
                 # The last day of activity of this page and every page beneath it, drawn above the body.
                 "activity": activity,
                 "activity_scope": page.id,

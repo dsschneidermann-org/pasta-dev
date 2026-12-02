@@ -1104,6 +1104,19 @@ def test_the_markdown_view_of_an_unregistered_page_is_its_stored_fields_under_th
         store.render_markdown(server.STORE.load_workspace(workspace.id), page.id)
 
 
+def test_the_model_toggle_is_disabled_on_a_page_whose_type_is_not_registered(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Research notes").page
+    _retype(workspace.id, page.id, "solution-research", {"understanding": {"body": "x"}})
+    text = client.get(_page_path(workspace, page)).text
+    assert re.search(r'<button[^>]*id="show-model"[^>]*\bdisabled\b', text)
+    assert 'data-src="/sphinx/' not in text
+    fine = server.STORE.create_page(workspace.id, "test-fields", "Fine").page
+    fine_text = client.get(_page_path(workspace, fine)).text
+    assert not re.search(r'<button[^>]*id="show-model"[^>]*\bdisabled\b', fine_text)
+    assert 'data-src="/sphinx/page-types/test-fields-active.html"' in fine_text
+
+
 # --- Raw Markdown view (?markdown=true) ------------------------------------------
 # The agent Markdown, exactly as renderPage returns it, shown as escaped source text.
 
