@@ -64,7 +64,7 @@ def _escape_plain(value: object) -> Markup:
 # lands on the next render without the module being imported again.
 _TEMPLATES = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                          autoescape=True, finalize=_escape_plain, trim_blocks=True, lstrip_blocks=True)
-_TEMPLATES.globals["unregistered_type_note"] = UNREGISTERED_TYPE_NOTE
+_TEMPLATES.globals["unregistered_type_note"] = UNREGISTERED_TYPE_NOTE  # pyright: ignore[reportArgumentType]
 _PAGE_TEMPLATE = "_pasta_page.html"
 
 
