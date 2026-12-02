@@ -12,7 +12,7 @@ from typing import Any, Literal
 from .archive_state import archive_state
 from .model import JSONValue, Page, Workspace
 from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR, ElementFSMSpec
-from .pagetypes.core.fields import FieldSpec, block_element_fields
+from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields
 from .pagetypes.core.pagetype import PageType
 from .pagetypes._registry import get_page_type
 
@@ -227,12 +227,46 @@ def render_blocks(blocks: list[dict[str, Any]], ref_context: RefContext | None =
     return "\n\n".join(out) if out else None
 
 
+# The block kinds `render_blocks` spells out: a stored list made only of them is rich content
+# rather than a list of elements.
+_RENDERED_BLOCK_KINDS = frozenset(
+    {"heading", "paragraph", "code", "list", "quote", "table", "divider", "decision"})
+
+
+def _is_block(element: dict[str, JSONValue]) -> bool:
+    kind = element.get("kind")
+    return isinstance(kind, str) and kind in _RENDERED_BLOCK_KINDS
+
+
+def section_specs_from_stored_shape(page: Page) -> tuple[SectionSpec, ...]:
+    """The sections a page stored, declared from their values alone, for a page whose type is not
+    registered to declare them. Sections and fields keep their stored order and are named by their
+    keys: a list of block kinds is a blocks field, any other list of elements a list field naming
+    every key its elements carry, a string of several lines prose, and anything else a scalar."""
+    sections: list[SectionSpec] = []
+    value: JSONValue
+    for section_key, fields in page.sections.items():
+        field_specs: list[FieldSpec] = []
+        for key, value in fields.items():
+            if isinstance(value, list) and all(isinstance(item, dict) for item in value):
+                elements = [item for item in value if isinstance(item, dict)]
+                if elements and all(_is_block(element) for element in elements):
+                    field_specs.append(FieldSpec(key=key, kind=BLOCKS))
+                else:
+                    element_fields = dict.fromkeys(field for element in elements for field in element
+                                                   if field not in ("id", "status"))
+                    field_specs.append(FieldSpec(key=key, kind=LIST, element_fields=tuple(element_fields)))
+            elif isinstance(value, str) and "\n" in value.strip():
+                field_specs.append(FieldSpec(key=key, kind=PROSE))
+            else:
+                field_specs.append(FieldSpec(key=key, kind=SCALAR))
+        sections.append(SectionSpec(section_key, section_key, tuple(field_specs)))
+    return tuple(sections)
+
+
 # Shown for an empty field (and a childless page) so a page's shape - its sections and fields -
 # is visible before it is filled. Rendered italic in the final Markdown.
 _NONE = "*None.*"
-
-# Shown above web-only fixed text in the web UI, so a reader knows agents never see it.
-WEB_ONLY_NOTE = "Not visible to agents: this text is shown in the web UI only."
 
 # One emitted piece of a page's Markdown, tagged with what it is. Only the title line, section
 # headings and scalar field names carry a role of their own; everything else is "text".
@@ -319,7 +353,7 @@ def _render_references(page: Page, ref_context: RefContext | None = None) -> str
     return "\n".join(lines) if lines else _NONE
 
 
-def render_page_parts(page: Page, page_type: PageType, level: int = 1,
+def render_page_parts(page: Page, page_type: PageType | None, level: int = 1,
                       ref_context: RefContext | None = None) -> list[MarkdownPart]:
     """A page as Markdown: a title heading, then EVERY declared section and field, then
     `References` and `Child pages` lists. An empty field (and an empty list) renders the italic
@@ -339,6 +373,9 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
     `#` marks included, and a field-name part exactly a scalar's `**key:**` label, so a consumer can
     style them without parsing the text - author content that merely looks like them stays text.
     Where the text parts split is not a contract.
+
+    A page whose type is not registered has no `page_type`, and its sections are declared from what
+    it stored. Only the web view renders such a page; the MCP refuses it.
     """
     meta = f"*{page.type}* · `{page.status}`"
     if page.status_revision_token is not None:
@@ -347,7 +384,8 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
         ("page-title", f"{'#' * level} {_plain(page.title, ref_context)}"),
         ("text", f"\n\n{meta}\n\n")]
     section_heading = "#" * (level + 1)
-    for section in page_type.sections:
+    sections = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
+    for section in sections:
         shown = [field_spec for field_spec in section.fields if not field_spec.web_only]
         if not shown:
             continue
@@ -358,7 +396,7 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
             parts += _field_parts(field_spec, page.sections.get(section.key, {}).get(field_spec.key),
                                   ref_context)
         parts.append(("text", "\n\n"))
-    if page_type.tag == "toc":
+    if page_type is not None and page_type.tag == "toc":
         # A toc's References list is always empty (no addLink) and its whole purpose is the child list,
         # so emit only that list - unheadered - as the table of contents.
         parts.append(("text", f"{_render_child_pages(page, ref_context, toc_listing=True)}\n\n"))

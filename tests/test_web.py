@@ -21,10 +21,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import src.server as server
-from src.errors import ValidationError
+from src.errors import PastaError, ValidationError
 from src.event_log import to_jsonl
 from src.live_digest import items_digest
-from src.render import WEB_ONLY_NOTE
+from src.render_html import WEB_ONLY_NOTE
 from src.serialize import workspace_to_dict
 from src.source_link import SourceLink, read_remote_url, to_source_link
 from src.store import Store
@@ -1053,6 +1053,70 @@ def test_page_view_renders_the_structured_body(client):
     assert 'id="sidebar"' in response.text              # the nav sidebar layout
 
 
+def _retype(workspace_id, page_id, type_tag, sections):
+    """Leave a page stored under a page type the registry does not know, holding `sections`."""
+    loaded = server.STORE.load_workspace(workspace_id)
+    loaded.pages[page_id].type, loaded.pages[page_id].sections = type_tag, sections
+    server.STORE._write_file(server.STORE._path_for(workspace_id), loaded)
+
+
+def test_a_page_of_an_unregistered_type_shows_its_stored_fields_under_the_error(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Research notes").page
+    _retype(workspace.id, page.id, "solution-research", {
+        "understanding": {"body": "What we learned.\n\nAnd what it means."},
+        "review": {"verdict": "approve", "findings": [{"id": "f1", "text": "One finding"}]},
+    })
+    error = f"Page '{page.id}' has unregistered type 'solution-research'."
+    for query in ("", "?archived=true"):
+        response = client.get(f"{_page_path(workspace, page)}{query}")
+        assert response.status_code == 200, query
+        text = response.text
+        assert _in_order(text, "Research notes", html.escape(error), "What we learned.",
+                         "<dt>verdict</dt><dd>approve</dd>", "<dt>text</dt><dd><p>One finding</p></dd>"), query
+        assert "MCP" in text[text.index(html.escape(error)):text.index("What we learned.")], query
+        assert 'id="sidebar"' in text and 'id="archive-form"' in text, query
+        assert 'id="status-form"' not in text, query          # no FSM to pick a state from
+    for refused in (store.render_markdown, store.outline):    # the MCP keeps refusing the page
+        with pytest.raises(PastaError, match=re.escape(error)):
+            refused(server.STORE.load_workspace(workspace.id), page.id)
+
+
+def test_the_markdown_view_of_an_unregistered_page_is_its_stored_fields_under_the_error(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Research notes").page
+    _retype(workspace.id, page.id, "solution-research", {
+        "understanding": {"body": "What we learned.\n\nAnd what it means."},
+        "review": {"verdict": "approve", "findings": [{"id": "f1", "text": "One finding"}]},
+    })
+    error = f"Page '{page.id}' has unregistered type 'solution-research'."
+    response = client.get(f"{_page_path(workspace, page)}?markdown=true")
+    assert response.status_code == 200
+    source = _source_text(response.text)
+    assert source.startswith("# Research notes\n\n*solution-research* · `")
+    assert "## understanding\n\nWhat we learned.\n\nAnd what it means.\n\n## review\n\n" in source
+    assert "- **verdict:** approve" in source and "One finding" in source
+    assert source.endswith("## Child pages\n\n*None.*\n")
+    assert error not in source                                # a copy of the source is the Markdown alone
+    assert _in_order(response.text, '<article class="pasta-page raw-markdown">', html.escape(error),
+                     '<pre class="markdown-source">')         # the error is inside the raw view's article
+    with pytest.raises(PastaError, match=re.escape(error)):   # renderPage still refuses it
+        store.render_markdown(server.STORE.load_workspace(workspace.id), page.id)
+
+
+def test_the_model_toggle_is_disabled_on_a_page_whose_type_is_not_registered(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-fields", "Research notes").page
+    _retype(workspace.id, page.id, "solution-research", {"understanding": {"body": "x"}})
+    text = client.get(_page_path(workspace, page)).text
+    assert re.search(r'<button[^>]*id="show-model"[^>]*\bdisabled\b', text)
+    assert 'data-src="/sphinx/' not in text
+    fine = server.STORE.create_page(workspace.id, "test-fields", "Fine").page
+    fine_text = client.get(_page_path(workspace, fine)).text
+    assert not re.search(r'<button[^>]*id="show-model"[^>]*\bdisabled\b', fine_text)
+    assert 'data-src="/sphinx/page-types/test-fields-active.html"' in fine_text
+
+
 # --- Raw Markdown view (?markdown=true) ------------------------------------------
 # The agent Markdown, exactly as renderPage returns it, shown as escaped source text.
 
@@ -1230,6 +1294,13 @@ def test_the_raw_markdown_styles_are_scoped_and_take_colours_from_both_themes(cl
     for theme in ("light", "dark"):
         sheet = client.get(f"/static/water.css/{theme}.min.css").text
         assert all(f"{name}:" in sheet for name in names)
+
+
+def test_the_type_error_styles_are_scoped_to_the_pasta_page():
+    css = _styles()
+    for selector in (".type-error {", ".type-error p {", ".type-error-message {", ".type-error-message + p {"):
+        assert f".pasta-page {selector}" in css, selector
+        assert f"\n{selector}" not in css, selector
 
 
 def test_page_view_links_pinned_children_and_the_parent_from_the_top(client):

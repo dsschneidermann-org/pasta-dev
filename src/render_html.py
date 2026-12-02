@@ -1,5 +1,5 @@
-"""Structured HTML rendering of one page for the web view. Pure: model objects and page types
-in, an HTML string out.
+"""Structured HTML rendering of one page for the web view. Pure apart from reading the page
+template, which ships with the code: model objects and page types in, an HTML string out.
 
 A second render path, deliberately: the Markdown renderer is a returned contract and stays as it
 is. This one exists because a list element carrying several fields reads badly as one flattened
@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from jinja2 import Environment, FileSystemLoader
 from wenmode import Wenmode
 from wenmode.presets import github
 
@@ -22,7 +22,8 @@ from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR
 from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields, title_element_field
 from .pagetypes.core.pagetype import PageType
 from .pagetypes._registry import get_page_type, is_auto_child_type
-from .render import WEB_ONLY_NOTE, MarkdownPart, RefContext, checkbox_state, render_blocks
+from .render import (RefContext, checkbox_state, render_blocks, render_page_parts,
+                     section_specs_from_stored_shape)
 from .status_category import category_of
 
 # The one Markdown-to-HTML engine, defined here because this is where HTML is produced.
@@ -36,12 +37,30 @@ _NONE_HTML = '<p class="empty">None.</p>'
 # anchors that only scroll this one.
 _PAGE_LINK_MARK = "&nbsp;\N{LINK SYMBOL}"
 
+# Shown above web-only fixed text in the web UI, so a reader knows agents never see it.
+WEB_ONLY_NOTE = "Not visible to agents: this text is shown in the web UI only."
+
+# Shown under the error on a page whose type is not registered.
+UNREGISTERED_TYPE_NOTE = (
+    "The missing type stops the MCP from returning this page: renderPage, outline, "
+    "describeMutations and mutatePageBatch refuse it, though getPage still returns its stored "
+    "fields as it does for every page. The web wiki only shows the fields as a best effort below.")
+
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 
 
 def _escape(value: Any) -> str:
     """An author-provided leaf, safe to place directly into the emitted HTML."""
     return html.escape(str(value), quote=True)
+
+
+# The page template's environment. Values reach the template already escaped, like every part of
+# the page, so it prints them as given. The template is fetched on every render, so an edited
+# template lands on the next render without the module being imported again.
+_templates = Environment(loader=FileSystemLoader("src/templates"),
+                         autoescape=False, trim_blocks=True, lstrip_blocks=True)
+_templates.globals["unregistered_type_note"] = _escape(UNREGISTERED_TYPE_NOTE)  # pyright: ignore[reportArgumentType]
+_PAGE_TEMPLATE = "_pasta_page.html"
 
 
 def _text_html(text: str) -> str:
@@ -217,7 +236,7 @@ def _field_html(field_spec: FieldSpec, value: Any, ref_context: RefContext | Non
 
 def _web_only_html(field_spec: FieldSpec) -> str:
     """A web-only fixed field: the not-visible-to-agents note, then its declared text."""
-    return (f'<p class="web-only-note">{WEB_ONLY_NOTE}</p>'
+    return (f'<p class="web-only-note">{_escape(WEB_ONLY_NOTE)}</p>'
             f"{_text_html(field_spec.fixed or '')}")
 
 
@@ -296,7 +315,7 @@ def _pinned_child_ids(page_type: PageType, page: Page, ref_context: RefContext) 
             and is_auto_child_type(page_type, ref_context.types[child_id])]
 
 
-def _contents_html(page_type: PageType, page: Page, ref_context: RefContext | None) -> str:
+def _contents_html(page_type: PageType | None, page: Page, ref_context: RefContext | None) -> str:
     """A strip of links to every section, each carrying its element count when it has one, so a
     page of long lists can be navigated without scrolling it. The strip opens with the page's
     parent, ends its in-page anchors with one to the bottom of the page, and closes with its pinned
@@ -304,7 +323,8 @@ def _contents_html(page_type: PageType, page: Page, ref_context: RefContext | No
     links: list[str] = []
     if ref_context is not None and page.parent_id is not None and page.parent_id in ref_context.titles:
         links.append(f'<a href="{_page_href(page.parent_id, ref_context)}">Parent{_PAGE_LINK_MARK}</a>')
-    for section in page_type.sections:
+    sections = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
+    for section in sections:
         count = _section_count(section, page)
         badge = f'<span class="count">{count}</span>' if count else ""
         links.append(f'<a href="#section-{_escape(section.key)}">' +
@@ -312,7 +332,7 @@ def _contents_html(page_type: PageType, page: Page, ref_context: RefContext | No
     links.append('<a href="#section-references">References</a>')
     links.append('<a href="#section-children">Child pages</a>')
     links.append('<a href="#footer">Bottom</a>')
-    if ref_context is not None:
+    if ref_context is not None and page_type is not None:
         links += [f'<a href="{_page_href(child_id, ref_context)}">' +
                   f"{_escape(ref_context.titles[child_id])}{_PAGE_LINK_MARK}</a>"
                   for child_id in _pinned_child_ids(page_type, page, ref_context)]
@@ -334,35 +354,33 @@ def _section_html(section: SectionSpec, page: Page, ref_context: RefContext | No
             f'<h2 class="section-title">{_escape(section.name)}{badge}</h2>{fields}</section>')
 
 
-def render_page_html(page: Page, page_type: PageType,
+def render_page_html(page: Page, page_type: PageType | None,
                      ref_context: RefContext | None = None) -> str:
     """One page as structured HTML: a header, a contents strip, every declared section and field,
     then `References` and `Child pages` - so a page's shape is visible before it is filled.
 
     A toc carries no subject matter and can hold no outgoing link, so it renders as its header and
     its child list alone: that list IS the table of contents.
+
+    A page whose type is not registered has no `page_type`: under its header it shows the error
+    that keeps it from the MCP, and its sections are declared from what it stored.
+
+    The parts are collected here and laid out by the page template.
     """
-    revision = ""
-    if page.status_revision_token is not None:
-        revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
-                    f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
-    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
-    chip = status_chip_html(page.status, category_of(page_type, page.status))
-    head = (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
-            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
-    if page_type.tag == "toc":
-        return (f'<article class="pasta-page">{head}'
-                f"{_children_html(page, ref_context, toc_listing=True)}</article>")
-    sections = "".join(_section_html(section, page, ref_context)
-                       for section in page_type.sections)
-    tail = ('<section class="page-section" id="section-references">'
-            '<h2 class="section-title">References</h2>'
-            f"{_references_html(page, ref_context)}</section>"
-            '<section class="page-section" id="section-children">'
-            '<h2 class="section-title">Child pages</h2>'
-            f"{_children_html(page, ref_context)}</section>")
-    return (f'<article class="pasta-page">{head}'
-            f"{_contents_html(page_type, page, ref_context)}{sections}{tail}</article>")
+    toc = page_type is not None and page_type.tag == "toc"
+    section_specs = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
+    return _templates.get_template(_PAGE_TEMPLATE).render(
+        title=_escape(page.title),
+        type_tag=type_tag_html(page.type),
+        chip=status_chip_html(page.status, category_of(page_type, page.status)),
+        revision=_escape(page.status_revision_token) if page.status_revision_token is not None else None,
+        type_error=_escape(f"Page '{page.id}' has unregistered type '{page.type}'.") if page_type is None else None,
+        toc=toc,
+        contents=_contents_html(page_type, page, ref_context),
+        sections="".join(_section_html(section, page, ref_context) for section in section_specs),
+        references=_references_html(page, ref_context),
+        children=_children_html(page, ref_context, toc_listing=toc),
+    )
 
 
 # The Markdown part roles the raw view styles, and the tags each is wrapped in.
@@ -371,15 +389,23 @@ _SOURCE_TAGS = {"page-title": ('<span class="page-title">', "</span>"),
                 "field-name": ('<strong class="field-name">', "</strong>")}
 
 
-def render_markdown_source_html(parts: Iterable[MarkdownPart]) -> str:
-    """A page's agent Markdown as source text for the web's ?markdown=true view: every part
-    HTML-escaped into one pre, with only the title line, section headings and scalar field names
-    wrapped for styling. Nothing else is added, so the pre's text is the Markdown exactly and a
-    copy of it pastes as real Markdown. The text starts with '# ', so the parser's drop of a
-    newline right after <pre> never removes a character. A heading is an inline span, not an h2:
-    an h2 is not allowed in a pre, and a block there would add line breaks to a copy.
+def render_markdown_source_html(page: Page, page_type: PageType | None,
+                                ref_context: RefContext | None = None) -> str:
+    """A page's agent Markdown - for a registered page exactly what renderPage returns - as source
+    text for the web's ?markdown=true view: every part HTML-escaped into one pre, with only the
+    title line, section headings and scalar field names wrapped for styling. Nothing else is
+    added, so the pre's text is the Markdown exactly and a copy of it pastes as real Markdown. The
+    text starts with '# ', so the parser's drop of a newline right after <pre> never removes a
+    character. A heading is an inline span, not an h2: an h2 is not allowed in a pre, and a block
+    there would add line breaks to a copy.
+
+    The source sits in the page template's pasta page, under the error that keeps a page of an
+    unregistered type from the MCP, which stays outside the text a copy takes.
     """
-    body = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
-                   if role in _SOURCE_TAGS else _escape(text)
-                   for role, text in parts)
-    return f'<article class="pasta-page raw-markdown"><pre class="markdown-source">{body}</pre></article>'
+    source = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
+                     if role in _SOURCE_TAGS else _escape(text)
+                     for role, text in render_page_parts(page, page_type, ref_context=ref_context))
+    return _templates.get_template(_PAGE_TEMPLATE).render(
+        source=source,
+        type_error=_escape(f"Page '{page.id}' has unregistered type '{page.type}'.") if page_type is None else None,
+    )

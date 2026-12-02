@@ -12,8 +12,9 @@ from src.pagetypes.core.commands import set_prose_cmd
 from src.pagetypes.core.fields import SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
-from src.render import (WEB_ONLY_NOTE, RefContext, build_ref_context, checkbox_state, escape_markdown,
+from src.render import (RefContext, build_ref_context, checkbox_state, escape_markdown,
                         page_text, render_page, render_page_parts, render_tree)
+from src.render_html import WEB_ONLY_NOTE
 
 # Hand-authored capability fixtures (src.testtypes): test-fields for scalar/prose/list content,
 # test-blocks for the inline-run block surface, test-child for element-FSM checkboxes, test-lifecycle
@@ -52,6 +53,20 @@ def test_meta_line_shows_the_revision_only_when_present():
     # Once it carries one, the meta line surfaces it beside the status.
     page.status_revision_token = "042917"
     assert "· rev `042917`" in render_page(page, FIELDS)
+
+
+def test_a_page_of_an_unregistered_type_renders_its_stored_sections_as_markdown():
+    page = Page(id="p:1", type="gone", title="T", status="reported", child_ids=["c:1"],
+                sections={"notes": {"body": "One.\n\nTwo.", "verdict": "ok"},
+                          "items": {"list": [{"id": "e1", "text": "x"}]}})
+    parts = render_page_parts(page, None)
+    assert parts[:4] == [("page-title", "# T"), ("text", "\n\n*gone* · `reported`\n\n"),
+                         ("section-title", "## notes"), ("text", "\n\n")]
+    assert ("field-name", "**verdict:**") in parts and ("section-title", "## items") in parts
+    text = "".join(part for _, part in parts)
+    assert "## notes\n\nOne.\n\nTwo.\n\n- **verdict:** ok\n\n## items\n\n" in text
+    assert "x" in text[text.index("## items"):text.index("## References")]
+    assert text.endswith("## References\n\n*None.*\n\n## Child pages\n\n- c:1\n")
 
 
 def test_render_blocks_heading_and_code():

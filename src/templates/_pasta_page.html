@@ -1,0 +1,34 @@
+{#- One page's article for the page view: its collected parts, or on the raw view its Markdown
+    source. A page whose type is not registered carries the error the MCP refuses it with, inside
+    the article on both views. -#}
+<article class="pasta-page{% if source is defined %} raw-markdown{% endif %}">
+{% if source is not defined %}
+    <header class="page-head">
+        <h1 class="page-title">{{ title }}</h1>
+        {# Two non-breaking spaces balance the separator before the revision on the chip's other side. #}
+        <p class="page-meta">{{ type_tag }}&nbsp;&nbsp;{{ chip }}{% if revision is not none %}<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span><span class="page-revision">{{ revision }}</span>{% endif %}</p>
+    </header>
+{% endif %}
+{% if type_error is not none %}
+    <div class="type-error" role="alert">
+        <p class="type-error-message">{{ type_error }}</p>
+        <p>{{ unregistered_type_note }}</p>
+    </div>
+{% endif %}
+{% if source is defined %}
+    <pre class="markdown-source">{{ source }}</pre>
+{% elif toc %}
+    {{ children }}
+{% else %}
+    {{ contents }}
+    {{ sections }}
+    <section class="page-section" id="section-references">
+        <h2 class="section-title">References</h2>
+        {{ references }}
+    </section>
+    <section class="page-section" id="section-children">
+        <h2 class="section-title">Child pages</h2>
+        {{ children }}
+    </section>
+{% endif %}
+</article>
