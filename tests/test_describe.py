@@ -59,34 +59,35 @@ def test_describe_page_type_shape():
     assert {"setKind", "setBody", "addItem", "flagItem"} <= command_names
 
 
-def test_describe_mutations_marks_availability():
+def test_describe_mutations_lists_the_current_status_commands():
     page = create_page(FLOW, "A change", None, _counter())
-    described = {entry["name"]: entry["available"] for entry in describe_mutations(page, FLOW)}
-    assert described["setSummary"] is True
-    assert described["open"] is True        # legal from draft
-    assert described["close"] is False      # not legal until open
+    mutations = describe_mutations(page, FLOW)
+    names = [entry["name"] for entry in mutations]
+    assert "setSummary" in names
+    assert "open" in names                  # legal from draft
+    assert "close" not in names             # a transition out of `open`, not out of draft
+    assert not [entry for entry in mutations if "available" in entry]
 
 
 def test_describe_mutations_terminal_state_locks_authoring_keeps_transitions():
     # test-flow's `closed` is a declared-terminal state that still offers a `reopen` edge. The
-    # describeMutations surface must mark authoring unavailable while keeping the transition available.
+    # describeMutations surface leaves locked authoring out while keeping the transition.
     page = create_page(FLOW, "A change", None, _counter())
     page.status = "closed"
-    available = {entry["name"]: entry["available"] for entry in describe_mutations(page, FLOW)}
-    assert available["setSummary"] is False       # authoring locked in a terminal state
-    assert available["addLink"] is False          # authoring locked
-    assert available["reopen"] is True            # transition still surfaced as available
+    names = [entry["name"] for entry in describe_mutations(page, FLOW)]
+    assert "setSummary" not in names        # authoring locked in a terminal state
+    assert "addLink" not in names           # authoring locked
+    assert "reopen" in names                # transition still listed
 
 
-def test_describe_mutations_ignore_requirements_surfaces_gated_transition():
+def test_describe_mutations_lists_a_transition_waiting_on_content():
     lifecycle = get_page_type("test-lifecycle")
     page = create_page(lifecycle, "New feature", None, _counter())   # empty draft
-    default = {entry["name"]: entry["available"] for entry in describe_mutations(page, lifecycle)}
-    skipped = {entry["name"]: entry["available"]
-               for entry in describe_mutations(page, lifecycle, ignore_requirements=True)}
-    # beginPlanning requires summary.body: hidden by default, surfaced when requirements are skipped.
-    assert default["beginPlanning"] is False
-    assert skipped["beginPlanning"] is True
+    default = {entry["name"]: entry for entry in describe_mutations(page, lifecycle)}
+    skipped = [entry["name"] for entry in describe_mutations(page, lifecycle, ignore_requirements=True)]
+    # beginPlanning requires summary.body: listed with what it requires, legal yet or not.
+    assert {"section": "summary", "field": "body"} in default["beginPlanning"]["requires"]
+    assert skipped == list(default)
 
 
 def _is_default(value) -> bool:
@@ -154,13 +155,14 @@ def test_describe_page_type_keeps_the_instruction_on_the_field_not_the_setter():
     assert flow["open"]["description"] == "draft → open"            # a transition is unaffected
 
 
-def test_describe_mutations_is_full_catalog():
-    """describeMutations stays the FULL command catalog with unchanged legality."""
-    page = create_page(FIELDS, "A", None, _counter())
-    mutations = describe_mutations(page, FIELDS)
-    assert {m["name"] for m in mutations} == {c.name for c in FIELDS.commands}   # full catalog
-    by_name = {m["name"]: m for m in mutations}
-    assert by_name["setBody"]["available"] is True
+def test_describe_page_type_stays_the_full_catalog_while_mutations_narrow():
+    """describePageType is the type's whole command catalog; describeMutations only what the page
+    can do from its current status."""
+    catalog = {c["name"] for c in describe_page_type(FLOW)["commands"]}
+    assert catalog == {c.name for c in FLOW.commands}
+    page = create_page(FLOW, "A", None, _counter())
+    listed = {m["name"] for m in describe_mutations(page, FLOW)}
+    assert listed < catalog and "close" not in listed
 
 
 def test_describe_page_type_leaves_out_status_guidance():

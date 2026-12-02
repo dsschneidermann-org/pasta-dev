@@ -233,9 +233,8 @@ def _render_state_doc(page_type: PageType, state: str, events: list[str],
                       described: dict[str, Any], mutations: list[dict[str, Any]],
                       states: list[str], qualname: str) -> str:
     tag = page_type.tag
-    available = [command for command in mutations if command["available"]]
-    transitions = [command for command in available if command["kind"] in _PAGE_TRANSITION_KINDS]
-    authoring = [command for command in available if command["kind"] not in _PAGE_TRANSITION_KINDS]
+    transitions = [command for command in mutations if command["kind"] in _PAGE_TRANSITION_KINDS]
+    authoring = [command for command in mutations if command["kind"] not in _PAGE_TRANSITION_KINDS]
     event_dest = {edge["event"]: edge["dest"]
                   for edge in described["fsm"]["transitions"] if edge["source"] == state}
 
