@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
-from markupsafe import Markup
 from wenmode import Wenmode
 from wenmode.presets import github
 
@@ -54,17 +53,12 @@ def _escape(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
-def _escape_plain(value: object) -> Markup:
-    """What the page template prints for a value: finished HTML as it is, anything else escaped
-    the way every value on the page is."""
-    return value if isinstance(value, Markup) else Markup(_escape(value))
-
-
-# The page template's environment. The template is fetched on every render, so an edited template
-# lands on the next render without the module being imported again.
+# The page template's environment. Values reach the template already escaped, like every part of
+# the page, so it prints them as given. The template is fetched on every render, so an edited
+# template lands on the next render without the module being imported again.
 _TEMPLATES = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
-                         autoescape=True, finalize=_escape_plain, trim_blocks=True, lstrip_blocks=True)
-_TEMPLATES.globals["unregistered_type_note"] = UNREGISTERED_TYPE_NOTE  # pyright: ignore[reportArgumentType]
+                         autoescape=False, trim_blocks=True, lstrip_blocks=True)
+_TEMPLATES.globals["unregistered_type_note"] = _escape(UNREGISTERED_TYPE_NOTE)  # pyright: ignore[reportArgumentType]
 _PAGE_TEMPLATE = "_pasta_page.html"
 
 
@@ -375,16 +369,16 @@ def render_page_html(page: Page, page_type: PageType | None,
     toc = page_type is not None and page_type.tag == "toc"
     section_specs = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
     return _TEMPLATES.get_template(_PAGE_TEMPLATE).render(
-        title=page.title,
-        type_tag=Markup(type_tag_html(page.type)),
-        chip=Markup(status_chip_html(page.status, category_of(page_type, page.status))),
-        revision=page.status_revision_token,
-        type_error=f"Page '{page.id}' has unregistered type '{page.type}'." if page_type is None else None,
+        title=_escape(page.title),
+        type_tag=type_tag_html(page.type),
+        chip=status_chip_html(page.status, category_of(page_type, page.status)),
+        revision=_escape(page.status_revision_token) if page.status_revision_token is not None else None,
+        type_error=_escape(f"Page '{page.id}' has unregistered type '{page.type}'.") if page_type is None else None,
         toc=toc,
-        contents=Markup(_contents_html(page_type, page, ref_context)),
-        sections=Markup("".join(_section_html(section, page, ref_context) for section in section_specs)),
-        references=Markup(_references_html(page, ref_context)),
-        children=Markup(_children_html(page, ref_context, toc_listing=toc)),
+        contents=_contents_html(page_type, page, ref_context),
+        sections="".join(_section_html(section, page, ref_context) for section in section_specs),
+        references=_references_html(page, ref_context),
+        children=_children_html(page, ref_context, toc_listing=toc),
     )
 
 
@@ -410,6 +404,6 @@ def render_markdown_source_html(page: Page, page_type: PageType | None,
                      if role in _SOURCE_TAGS else _escape(text)
                      for role, text in parts)
     return _TEMPLATES.get_template(_PAGE_TEMPLATE).render(
-        source=Markup(source),
-        type_error=f"Page '{page.id}' has unregistered type '{page.type}'." if page_type is None else None,
+        source=source,
+        type_error=_escape(f"Page '{page.id}' has unregistered type '{page.type}'.") if page_type is None else None,
     )
