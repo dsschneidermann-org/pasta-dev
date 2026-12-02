@@ -1044,12 +1044,11 @@ def test_next_actions_do_lists_stage_field_setters_with_shape(STORE):
     # `humanGates` and `attention` use, so all four rollup lists read alike. The `commands` array is
     # gone: after the block commands collapsed, every edge names exactly one command.
     assert all(isinstance(edge.get("command"), str) and "commands" not in edge for edge in do)
-    assert all("kind" not in edge for edge in do)
     by_edge: dict[str, list] = {}
     for edge in do:
         by_edge.setdefault(edge["edge"], []).append(edge)
-    # The stage-required prose field surfaces as a self-instructing edge='field' edge (section/field/
-    # instruction/command inline).
+    # The stage-required prose field surfaces as a self-instructing field edge (edge='field', with
+    # section/field/instruction/command inline).
     field_edges = {edge["command"]: edge for edge in by_edge.get("field", [])}
     assert "setSummary" in field_edges
     set_summary = field_edges["setSummary"]

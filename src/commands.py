@@ -187,8 +187,8 @@ def _is_legal(page: Page, page_type: PageType, command: CommandSpec,
 
 
 def command_arg_names(command: CommandSpec) -> tuple[list[str], list[str]]:
-    """The (required, optional) argument names of `command` in declaration order - the ArgSpecs
-    describeMutations' schema is built from, without the statusRevisionToken every command takes."""
+    """The (required, optional) argument names of `command` in declaration order, without the
+    statusRevisionToken every command takes."""
     return ([arg.name for arg in command.args if arg.required],
             [arg.name for arg in command.args if not arg.required])
 

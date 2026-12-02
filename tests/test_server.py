@@ -75,8 +75,7 @@ def test_end_to_end_authoring_flow(mcp):
     result = _mutate(mcp,
                   {"workspaceId": workspace_id, "pageId": page_id, "commands": [{"command": "open"}]})
     assert result["status"] == "open"
-    # The sole `do` edge from `open` is the `close` transition, now shaped edge='transition'
-    # commands=[event] (the singular `command` field is gone from `do`).
+    # The sole `do` edge from `open` is the `close` transition, shaped edge='transition'.
     close_edge = result["next"]["do"][0]
     assert close_edge["edge"] == "transition" and close_edge["command"] == "close"
 
