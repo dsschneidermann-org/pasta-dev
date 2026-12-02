@@ -170,6 +170,18 @@ def legal_commands(page: Page, page_type: PageType, ignore_requirements: bool = 
             for command in page_type.commands}
 
 
+def current_status_commands(page: Page, page_type: PageType,
+                            ignore_requirements: bool = False) -> list[CommandSpec]:
+    """The commands `page` can run from its current status, in declaration order: every command legal
+    right now, plus every page status transition out of that status whether its required content is
+    present yet or not - an agent can author that content and fire the transition in one batch."""
+    legal = legal_commands(page, page_type, ignore_requirements=ignore_requirements)
+    allowed = fsm.allowed_events(page_type.fsm, page.status)
+    return [command for command in page_type.commands
+            if legal[command.name]
+            or (_is_status_transition(command) and command.event in allowed)]
+
+
 def _is_legal(page: Page, page_type: PageType, command: CommandSpec,
               ignore_requirements: bool = False) -> bool:
     """Whether `command` is legal for `page` right now - the rule `legal_commands` documents."""
