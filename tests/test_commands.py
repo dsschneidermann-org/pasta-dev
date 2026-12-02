@@ -12,6 +12,7 @@ from src.commands import (
     is_field_setter,
     legal_commands,
     legal_field_setters,
+    requires_reason,
     resolve_anchored_slot,
 )
 from src.errors import ConflictError, IllegalCommandError, NotFoundError, ValidationError
@@ -825,6 +826,15 @@ def test_legal_field_setters_map_each_field_to_its_legal_setter():
         ("overview", "body"): "setOverview", ("design", "body"): "addDesign"}
     sealed = _field_setter_page(seal, "sealed")
     assert legal_field_setters(seal, legal_commands(sealed, seal)) == {}
+
+
+def test_requires_reason_names_the_setter_beside_each_field():
+    seal = _field_setter_page_type()
+    draft = _field_setter_page(seal, "draft")
+    setters = legal_field_setters(seal, legal_commands(draft, seal))
+    assert requires_reason([("overview", "body"), ("design", "body")], setters) == \
+        "requires: overview.body (setOverview), design.body (addDesign)"
+    assert requires_reason([("overview", "body")], {}) == "requires: overview.body"
 
 
 def test_field_setter_edges_use_the_instruction_key_not_description():

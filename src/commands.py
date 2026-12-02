@@ -109,6 +109,15 @@ def unmet_requirements(page: Page, command: CommandSpec) -> list[tuple[str, str]
     return unmet
 
 
+def requires_reason(unmet: list[tuple[str, str]],
+                    setters: dict[tuple[str, str], CommandSpec]) -> str:
+    """'requires: ' and each unmet section.field, followed by ' (<setter>)' when it has one."""
+    return "requires: " + ", ".join(
+        f"{section}.{field} ({setters[(section, field)].name})" if (section, field) in setters
+        else f"{section}.{field}"
+        for section, field in unmet)
+
+
 def _is_status_transition(command: CommandSpec) -> TypeIs[TransitionCommand | CompoundCommand]:
     """Whether `command` fires a PAGE status transition (a transition or a compound).
 
