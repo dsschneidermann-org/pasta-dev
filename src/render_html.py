@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,7 +22,7 @@ from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR
 from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields, title_element_field
 from .pagetypes.core.pagetype import PageType
 from .pagetypes._registry import get_page_type, is_auto_child_type
-from .render import (MarkdownPart, RefContext, checkbox_state, render_blocks,
+from .render import (RefContext, checkbox_state, render_blocks, render_page_parts,
                      section_specs_from_stored_shape)
 from .status_category import category_of
 
@@ -391,8 +390,9 @@ _SOURCE_TAGS = {"page-title": ('<span class="page-title">', "</span>"),
 
 
 def render_markdown_source_html(page: Page, page_type: PageType | None,
-                                parts: Iterable[MarkdownPart]) -> str:
-    """A page's agent Markdown as source text for the web's ?markdown=true view: every part
+                                ref_context: RefContext | None = None) -> str:
+    """A page's agent Markdown - for a registered page exactly what renderPage returns - as source
+    text for the web's ?markdown=true view: every part
     HTML-escaped into one pre, with only the title line, section headings and scalar field names
     wrapped for styling. Nothing else is added, so the pre's text is the Markdown exactly and a
     copy of it pastes as real Markdown. The text starts with '# ', so the parser's drop of a
@@ -404,7 +404,7 @@ def render_markdown_source_html(page: Page, page_type: PageType | None,
     """
     source = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
                      if role in _SOURCE_TAGS else _escape(text)
-                     for role, text in parts)
+                     for role, text in render_page_parts(page, page_type, ref_context=ref_context))
     return _templates.get_template(_PAGE_TEMPLATE).render(
         source=source,
         type_error=_escape(f"Page '{page.id}' has unregistered type '{page.type}'.") if page_type is None else None,
