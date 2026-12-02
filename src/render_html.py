@@ -12,7 +12,6 @@ import html
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
@@ -24,7 +23,7 @@ from .pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR
 from .pagetypes.core.fields import FieldSpec, SectionSpec, block_element_fields, title_element_field
 from .pagetypes.core.pagetype import PageType
 from .pagetypes._registry import get_page_type, is_auto_child_type
-from .render import (WEB_ONLY_NOTE, MarkdownPart, RefContext, checkbox_state, render_blocks,
+from .render import (MarkdownPart, RefContext, checkbox_state, render_blocks,
                      section_specs_from_stored_shape)
 from .status_category import category_of
 
@@ -38,6 +37,9 @@ _NONE_HTML = '<p class="empty">None.</p>'
 # Follows the label of a strip entry that opens another page, setting it apart from the
 # anchors that only scroll this one.
 _PAGE_LINK_MARK = "&nbsp;\N{LINK SYMBOL}"
+
+# Shown above web-only fixed text in the web UI, so a reader knows agents never see it.
+WEB_ONLY_NOTE = "Not visible to agents: this text is shown in the web UI only."
 
 # Shown under the error on a page whose type is not registered.
 UNREGISTERED_TYPE_NOTE = (
@@ -56,9 +58,9 @@ def _escape(value: Any) -> str:
 # The page template's environment. Values reach the template already escaped, like every part of
 # the page, so it prints them as given. The template is fetched on every render, so an edited
 # template lands on the next render without the module being imported again.
-_TEMPLATES = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
+_templates = Environment(loader=FileSystemLoader("src/templates"),
                          autoescape=False, trim_blocks=True, lstrip_blocks=True)
-_TEMPLATES.globals["unregistered_type_note"] = _escape(UNREGISTERED_TYPE_NOTE)  # pyright: ignore[reportArgumentType]
+_templates.globals["unregistered_type_note"] = _escape(UNREGISTERED_TYPE_NOTE)  # pyright: ignore[reportArgumentType]
 _PAGE_TEMPLATE = "_pasta_page.html"
 
 
@@ -368,7 +370,7 @@ def render_page_html(page: Page, page_type: PageType | None,
     """
     toc = page_type is not None and page_type.tag == "toc"
     section_specs = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
-    return _TEMPLATES.get_template(_PAGE_TEMPLATE).render(
+    return _templates.get_template(_PAGE_TEMPLATE).render(
         title=_escape(page.title),
         type_tag=type_tag_html(page.type),
         chip=status_chip_html(page.status, category_of(page_type, page.status)),
@@ -403,7 +405,7 @@ def render_markdown_source_html(page: Page, page_type: PageType | None,
     source = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
                      if role in _SOURCE_TAGS else _escape(text)
                      for role, text in parts)
-    return _TEMPLATES.get_template(_PAGE_TEMPLATE).render(
+    return _templates.get_template(_PAGE_TEMPLATE).render(
         source=source,
         type_error=_escape(f"Page '{page.id}' has unregistered type '{page.type}'.") if page_type is None else None,
     )

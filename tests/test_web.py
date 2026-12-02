@@ -24,7 +24,7 @@ import src.server as server
 from src.errors import PastaError, ValidationError
 from src.event_log import to_jsonl
 from src.live_digest import items_digest
-from src.render import WEB_ONLY_NOTE
+from src.render_html import WEB_ONLY_NOTE
 from src.serialize import workspace_to_dict
 from src.source_link import SourceLink, read_remote_url, to_source_link
 from src.store import Store

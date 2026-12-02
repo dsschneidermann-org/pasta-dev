@@ -268,9 +268,6 @@ def section_specs_from_stored_shape(page: Page) -> tuple[SectionSpec, ...]:
 # is visible before it is filled. Rendered italic in the final Markdown.
 _NONE = "*None.*"
 
-# Shown above web-only fixed text in the web UI, so a reader knows agents never see it.
-WEB_ONLY_NOTE = "Not visible to agents: this text is shown in the web UI only."
-
 # One emitted piece of a page's Markdown, tagged with what it is. Only the title line, section
 # headings and scalar field names carry a role of their own; everything else is "text".
 type MarkdownRole = Literal["text", "page-title", "section-title", "field-name"]

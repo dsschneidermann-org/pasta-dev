@@ -12,8 +12,9 @@ from src.pagetypes.core.commands import set_prose_cmd
 from src.pagetypes.core.fields import SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
-from src.render import (WEB_ONLY_NOTE, RefContext, build_ref_context, checkbox_state, escape_markdown,
+from src.render import (RefContext, build_ref_context, checkbox_state, escape_markdown,
                         page_text, render_page, render_page_parts, render_tree)
+from src.render_html import WEB_ONLY_NOTE
 
 # Hand-authored capability fixtures (src.testtypes): test-fields for scalar/prose/list content,
 # test-blocks for the inline-run block surface, test-child for element-FSM checkboxes, test-lifecycle

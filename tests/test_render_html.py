@@ -9,8 +9,8 @@ from src.pagetypes.core.specs import BLOCKS, LIST, PROSE, SCALAR, FSMSpec
 from src.pagetypes.core.fields import FieldSpec, SectionSpec, _prose
 from src.pagetypes.core.pagetype import PageType, get_pagetype_field
 from src.pagetypes._registry import get_page_type
-from src.render import WEB_ONLY_NOTE, RefContext, section_specs_from_stored_shape
-from src.render_html import (UNREGISTERED_TYPE_NOTE, _children_html, _field_html, _list_html,
+from src.render import RefContext, section_specs_from_stored_shape
+from src.render_html import (UNREGISTERED_TYPE_NOTE, WEB_ONLY_NOTE, _children_html, _field_html, _list_html,
                              _references_html, _text_html, element_view, render_markdown_source_html,
                              render_page_html, type_status_html)
 
@@ -720,7 +720,7 @@ def test_an_edited_page_template_lands_on_the_next_render(tmp_path, monkeypatch)
     import src.render_html as render_html
     template = tmp_path / "_pasta_page.html"
     template.write_text("<article>first</article>", encoding="utf-8")
-    monkeypatch.setattr(render_html._TEMPLATES, "loader", FileSystemLoader(tmp_path))
+    monkeypatch.setattr(render_html._templates, "loader", FileSystemLoader(tmp_path))
     page = create_page(FIELDS, "P", None, _counter())
     assert render_page_html(page, FIELDS) == "<article>first</article>"
     template.write_text("<article>second</article>", encoding="utf-8")
