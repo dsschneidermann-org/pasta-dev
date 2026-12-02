@@ -1421,6 +1421,10 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
     with section/field/instruction inline - the field setters whose field must be authored to
     advance this stage; see `commands.field_setter_edges`).
 
+    `optional` holds the setters for fields no transition requires, each offered in the first status
+    it is legal in (see `commands.optional_field_setter_edges`), and nothing while the page is on
+    hold.
+
     A field is one edge naming one command, because a field's whole authoring content is
     reachable in a single command: a blocks field takes an array of kinded blocks, and a list
     add carries the blocks its element is created holding.
@@ -1429,6 +1433,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
     holds content on that edge's page. `omit_stage_guidance` leaves out the focused page's
     guidance keys, for a caller that has not just entered the status."""
     do: list[dict[str, Any]] = []
+    optional: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
     human_gates: list[dict[str, Any]] = []
     attention: list[dict[str, Any]] = []
@@ -1484,9 +1489,14 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
         do.extend(commands.field_setter_edges(
             page, page_type, held,
             omit_populated_instructions=omit_populated_instructions))
+        # Setters for fields no transition requires, offered in the stage they belong to - unless
+        # the page is on hold, when nothing in its status is offered.
+        if not held:
+            optional.extend(commands.optional_field_setter_edges(
+                page, page_type, omit_populated_instructions=omit_populated_instructions))
         attention.extend(Store._page_attention(page, page_type))
 
-    result: dict[str, Any] = {"do": do, "blocked": blocked,
+    result: dict[str, Any] = {"do": do, "optional": optional, "blocked": blocked,
                               "humanGates": human_gates, "attention": attention}
     # Guidance for the focused page: its stage guidance for the current status, and any
     # configured guidance texts for that status. A whole-workspace roll-up has no focused page.
