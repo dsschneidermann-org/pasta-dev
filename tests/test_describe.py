@@ -163,16 +163,12 @@ def test_describe_mutations_is_full_catalog():
     assert by_name["setBody"]["available"] is True
 
 
-def test_describe_fsm_projects_status_guidance():
-    """The guidance rides on the FSM projection, which is how doc generation reads it."""
+def test_describe_page_type_leaves_out_status_guidance():
+    """Status guidance is not part of a type's schema: an agent gets it from `next` and nextActions,
+    and doc generation reads it off the page type."""
     described = describe_page_type(FLOW)["fsm"]
-    assert described["statusGuidance"] == {
-        "open": "open - the work is under way.\nRecord a commit with close when it is finished."
-    }
-    # Pre-existing keys untouched, so describePageType stays backward compatible.
+    assert set(described) == {"initial", "states", "transitions"}
     assert described["initial"] == "draft" and described["states"] == ["draft", "open", "closed"]
-    # A type declaring none projects an empty mapping rather than omitting the key.
-    assert describe_page_type(get_page_type("test-blocks"))["fsm"]["statusGuidance"] == {}
 
 
 def test_add_reports_its_block_argument_shape():
