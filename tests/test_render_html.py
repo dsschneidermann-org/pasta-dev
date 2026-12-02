@@ -12,7 +12,7 @@ from src.pagetypes._registry import get_page_type
 from src.render import WEB_ONLY_NOTE, RefContext, section_specs_from_stored_shape
 from src.render_html import (UNREGISTERED_TYPE_NOTE, _children_html, _field_html, _list_html,
                              _references_html, _text_html, element_view, render_markdown_source_html,
-                             render_page_html, render_unregistered_page_html, type_status_html)
+                             render_page_html, type_status_html)
 
 CHILD = get_page_type("test-child")
 FIELDS = get_page_type("test-fields")
@@ -669,12 +669,12 @@ def _in_order(text, *marks):
 def test_an_unregistered_page_shows_the_error_then_its_stored_fields():
     page = _page(type="gone", title="R & D", status="reported", parent_id="a:1",
                  child_ids=["b:2"], links=[{"to": "a:1", "role": "relates-to"}], sections=STORED)
-    out = render_unregistered_page_html(page, _context(), "Page 'p:1' has <unregistered> type 'gone'.")
+    out = render_page_html(page, None, _context())
     assert out.startswith('<article class="pasta-page"><header class="page-head">')
     assert '<h1 class="page-title">R &amp; D</h1>' in out
     assert '<span class="tag-status" data-category="progress">reported</span>' in out
     assert ('<div class="type-error" role="alert"><p class="type-error-message">'
-            "Page &#x27;p:1&#x27; has &lt;unregistered&gt; type &#x27;gone&#x27;.</p>"
+            "Page &#x27;p:1&#x27; has unregistered type &#x27;gone&#x27;.</p>"
             f"<p>{html.escape(UNREGISTERED_TYPE_NOTE)}</p></div>") in out
     assert _in_order(out, "</header>", 'class="type-error"', '<nav class="page-contents"',
                      'id="section-understanding"', 'id="section-review"', 'id="section-refs"',

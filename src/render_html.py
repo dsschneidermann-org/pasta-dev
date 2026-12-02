@@ -37,6 +37,12 @@ _NONE_HTML = '<p class="empty">None.</p>'
 # anchors that only scroll this one.
 _PAGE_LINK_MARK = "&nbsp;\N{LINK SYMBOL}"
 
+# Shown under the error on a page whose type is not registered.
+UNREGISTERED_TYPE_NOTE = (
+    "This error stops the MCP from returning this page: renderPage, outline, describeMutations "
+    "and mutatePageBatch refuse it, and getPage hands back only its raw stored state. The web "
+    "wiki alone shows its stored fields, below.")
+
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 
 
@@ -297,15 +303,15 @@ def _pinned_child_ids(page_type: PageType, page: Page, ref_context: RefContext) 
             and is_auto_child_type(page_type, ref_context.types[child_id])]
 
 
-def _contents_html(page_type: PageType | None, sections: Iterable[SectionSpec], page: Page,
-                   ref_context: RefContext | None) -> str:
+def _contents_html(page_type: PageType | None, page: Page, ref_context: RefContext | None) -> str:
     """A strip of links to every section, each carrying its element count when it has one, so a
     page of long lists can be navigated without scrolling it. The strip opens with the page's
-    parent, ends its in-page anchors with one to the bottom of the page, and closes with the
-    children its type pins, linked by title."""
+    parent, ends its in-page anchors with one to the bottom of the page, and closes with its pinned
+    children, linked by title."""
     links: list[str] = []
     if ref_context is not None and page.parent_id is not None and page.parent_id in ref_context.titles:
         links.append(f'<a href="{_page_href(page.parent_id, ref_context)}">Parent{_PAGE_LINK_MARK}</a>')
+    sections = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
     for section in sections:
         count = _section_count(section, page)
         badge = f'<span class="count">{count}</span>' if count else ""
@@ -336,69 +342,44 @@ def _section_html(section: SectionSpec, page: Page, ref_context: RefContext | No
             f'<h2 class="section-title">{_escape(section.name)}{badge}</h2>{fields}</section>')
 
 
-def _page_head_html(page: Page, page_type: PageType | None) -> str:
-    """The page's title over its type, status chip and revision."""
-    revision = ""
-    if page.status_revision_token is not None:
-        revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
-                    f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
-    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
-    chip = status_chip_html(page.status, category_of(page_type, page.status))
-    return (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
-            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
-
-
-def _tail_html(page: Page, ref_context: RefContext | None) -> str:
-    """The `References` and `Child pages` sections that close a page."""
-    return ('<section class="page-section" id="section-references">'
-            '<h2 class="section-title">References</h2>'
-            f"{_references_html(page, ref_context)}</section>"
-            '<section class="page-section" id="section-children">'
-            '<h2 class="section-title">Child pages</h2>'
-            f"{_children_html(page, ref_context)}</section>")
-
-
-def render_page_html(page: Page, page_type: PageType,
+def render_page_html(page: Page, page_type: PageType | None,
                      ref_context: RefContext | None = None) -> str:
     """One page as structured HTML: a header, a contents strip, every declared section and field,
     then `References` and `Child pages` - so a page's shape is visible before it is filled.
 
     A toc carries no subject matter and can hold no outgoing link, so it renders as its header and
     its child list alone: that list IS the table of contents.
+
+    A page whose type is not registered has no `page_type`: under its header it shows the error
+    that keeps it from the MCP, and its sections are declared from what it stored.
     """
-    if page_type.tag == "toc":
-        return (f'<article class="pasta-page">{_page_head_html(page, page_type)}'
+    revision = ""
+    if page.status_revision_token is not None:
+        revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
+                    f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
+    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
+    chip = status_chip_html(page.status, category_of(page_type, page.status))
+    head = (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
+            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
+    if page_type is not None and page_type.tag == "toc":
+        return (f'<article class="pasta-page">{head}'
                 f"{_children_html(page, ref_context, toc_listing=True)}</article>")
+    if page_type is None:
+        message = f"Page '{page.id}' has unregistered type '{page.type}'."
+        head += ('<div class="type-error" role="alert">'
+                 f'<p class="type-error-message">{_escape(message)}</p>'
+                 f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
+    section_specs = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
     sections = "".join(_section_html(section, page, ref_context)
-                       for section in page_type.sections)
-    return (f'<article class="pasta-page">{_page_head_html(page, page_type)}'
-            f"{_contents_html(page_type, page_type.sections, page, ref_context)}{sections}"
-            f"{_tail_html(page, ref_context)}</article>")
-
-
-# Shown under the error on a page whose type is not registered.
-UNREGISTERED_TYPE_NOTE = (
-    "This error stops the MCP from returning this page: renderPage, outline, describeMutations "
-    "and mutatePageBatch refuse it, and getPage hands back only its raw stored state. The web "
-    "wiki alone shows its stored fields, below.")
-
-
-def _type_error_html(error: str) -> str:
-    """The error that keeps a page of an unregistered type from the MCP, and what that means."""
-    return ('<div class="type-error" role="alert">'
-            f'<p class="type-error-message">{_escape(error)}</p>'
-            f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
-
-
-def render_unregistered_page_html(page: Page, ref_context: RefContext | None, error: str) -> str:
-    """A page whose type is not registered, as only the web view shows it: its header, then the
-    error that keeps it from the MCP with what that means, then every section it stored, declared
-    from the stored values, and `References` and `Child pages`."""
-    sections = section_specs_from_stored_shape(page)
-    contents_html = "".join(_section_html(section, page, ref_context) for section in sections)
-    return (f'<article class="pasta-page">{_page_head_html(page, None)}{_type_error_html(error)}'
-            f"{_contents_html(None, sections, page, ref_context)}{contents_html}"
-            f"{_tail_html(page, ref_context)}</article>")
+                       for section in section_specs)
+    tail = ('<section class="page-section" id="section-references">'
+            '<h2 class="section-title">References</h2>'
+            f"{_references_html(page, ref_context)}</section>"
+            '<section class="page-section" id="section-children">'
+            '<h2 class="section-title">Child pages</h2>'
+            f"{_children_html(page, ref_context)}</section>")
+    return (f'<article class="pasta-page">{head}'
+            f"{_contents_html(page_type, page, ref_context)}{sections}{tail}</article>")
 
 
 # The Markdown part roles the raw view styles, and the tags each is wrapped in.
@@ -421,6 +402,10 @@ def render_markdown_source_html(parts: Iterable[MarkdownPart], error: str | None
     body = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
                    if role in _SOURCE_TAGS else _escape(text)
                    for role, text in parts)
-    alert = _type_error_html(error) if error is not None else ""
+    alert = ""
+    if error is not None:
+        alert = ('<div class="type-error" role="alert">'
+                 f'<p class="type-error-message">{_escape(error)}</p>'
+                 f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
     return (f'<article class="pasta-page raw-markdown">{alert}'
             f'<pre class="markdown-source">{body}</pre></article>')

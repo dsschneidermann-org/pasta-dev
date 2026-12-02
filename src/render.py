@@ -5,7 +5,7 @@ projection used by search. No I/O - takes model objects + page types in, returns
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -356,7 +356,7 @@ def _render_references(page: Page, ref_context: RefContext | None = None) -> str
     return "\n".join(lines) if lines else _NONE
 
 
-def render_page_parts(page: Page, page_type: PageType, level: int = 1,
+def render_page_parts(page: Page, page_type: PageType | None, level: int = 1,
                       ref_context: RefContext | None = None) -> list[MarkdownPart]:
     """A page as Markdown: a title heading, then EVERY declared section and field, then
     `References` and `Child pages` lists. An empty field (and an empty list) renders the italic
@@ -376,19 +376,10 @@ def render_page_parts(page: Page, page_type: PageType, level: int = 1,
     `#` marks included, and a field-name part exactly a scalar's `**key:**` label, so a consumer can
     style them without parsing the text - author content that merely looks like them stays text.
     Where the text parts split is not a contract.
+
+    A page whose type is not registered has no `page_type`, and its sections are declared from what
+    it stored. Only the web view renders such a page; the MCP refuses it.
     """
-    return _page_parts(page, page_type.sections, page_type.tag == "toc", level, ref_context)
-
-
-def render_unregistered_page_parts(page: Page, ref_context: RefContext | None = None) -> list[MarkdownPart]:
-    """A page whose type is not registered as Markdown parts, in the shape `render_page_parts`
-    gives a page, with its sections declared from its stored values. Only the web view renders
-    such a page; the MCP refuses it."""
-    return _page_parts(page, section_specs_from_stored_shape(page), False, 1, ref_context)
-
-
-def _page_parts(page: Page, sections: Iterable[SectionSpec], toc: bool, level: int,
-                ref_context: RefContext | None) -> list[MarkdownPart]:
     meta = f"*{page.type}* · `{page.status}`"
     if page.status_revision_token is not None:
         meta += f" · rev `{page.status_revision_token}`"
@@ -396,6 +387,7 @@ def _page_parts(page: Page, sections: Iterable[SectionSpec], toc: bool, level: i
         ("page-title", f"{'#' * level} {_plain(page.title, ref_context)}"),
         ("text", f"\n\n{meta}\n\n")]
     section_heading = "#" * (level + 1)
+    sections = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
     for section in sections:
         shown = [field_spec for field_spec in section.fields if not field_spec.web_only]
         if not shown:
@@ -407,7 +399,7 @@ def _page_parts(page: Page, sections: Iterable[SectionSpec], toc: bool, level: i
             parts += _field_parts(field_spec, page.sections.get(section.key, {}).get(field_spec.key),
                                   ref_context)
         parts.append(("text", "\n\n"))
-    if toc:
+    if page_type is not None and page_type.tag == "toc":
         # A toc's References list is always empty (no addLink) and its whole purpose is the child list,
         # so emit only that list - unheadered - as the table of contents.
         parts.append(("text", f"{_render_child_pages(page, ref_context, toc_listing=True)}\n\n"))
