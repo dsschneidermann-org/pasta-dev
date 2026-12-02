@@ -666,10 +666,15 @@ def _in_order(text, *marks):
     return positions == sorted(positions)
 
 
+def _tight(out):
+    """The page HTML with the template's whitespace between tags removed, for exact-string checks."""
+    return re.sub(r">\s+<", "><", out).strip()
+
+
 def test_an_unregistered_page_shows_the_error_then_its_stored_fields():
     page = _page(type="gone", title="R & D", status="reported", parent_id="a:1",
                  child_ids=["b:2"], links=[{"to": "a:1", "role": "relates-to"}], sections=STORED)
-    out = render_page_html(page, None, _context())
+    out = _tight(render_page_html(page, None, _context()))
     assert out.startswith('<article class="pasta-page"><header class="page-head">')
     assert '<h1 class="page-title">R &amp; D</h1>' in out
     assert '<span class="tag-status" data-category="progress">reported</span>' in out
@@ -687,3 +692,38 @@ def test_an_unregistered_page_shows_the_error_then_its_stored_fields():
     assert '<code class="language-python">x = 1' in out
     assert "<dt>kind</dt><dd><p>function</p></dd>" in out
     assert "Alpha</a>" in out and "relates-to" in out and "Beta</a>" in out
+
+
+def test_render_page_html_lays_out_the_article_from_the_page_template():
+    page = create_page(FIELDS, "Page title", None, _counter())
+    out = render_page_html(page, FIELDS, _context())
+    assert "\n" in out                                          # laid out by the template
+    tight = _tight(out)
+    assert tight.startswith('<article class="pasta-page"><header class="page-head">'
+                            '<h1 class="page-title">Page title</h1>')
+    assert tight.endswith('</section></article>')
+    assert _in_order(tight, "</header>", '<nav class="page-contents"', 'id="section-basics"',
+                     'id="section-references"', 'id="section-children"')
+    assert 'class="type-error"' not in tight
+
+
+def test_render_page_html_escapes_quotes_in_the_title_like_every_value():
+    page = create_page(FIELDS, "It's \"x\" <y>", None, _counter())
+    out = render_page_html(page, FIELDS)
+    assert '<h1 class="page-title">It&#x27;s &quot;x&quot; &lt;y&gt;</h1>' in out
+    assert "&#39;" not in out and "&#34;" not in out
+
+
+def test_an_edited_page_template_lands_on_the_next_render(tmp_path, monkeypatch):
+    import os
+    from jinja2 import FileSystemLoader
+    import src.render_html as render_html
+    template = tmp_path / "_pasta_page.html"
+    template.write_text("<article>first</article>", encoding="utf-8")
+    monkeypatch.setattr(render_html._TEMPLATES, "loader", FileSystemLoader(tmp_path))
+    page = create_page(FIELDS, "P", None, _counter())
+    assert render_page_html(page, FIELDS) == "<article>first</article>"
+    template.write_text("<article>second</article>", encoding="utf-8")
+    stamp = template.stat().st_mtime + 5
+    os.utime(template, (stamp, stamp))
+    assert render_page_html(page, FIELDS) == "<article>second</article>"

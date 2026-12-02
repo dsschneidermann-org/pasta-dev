@@ -1,5 +1,5 @@
-"""Structured HTML rendering of one page for the web view. Pure: model objects and page types
-in, an HTML string out.
+"""Structured HTML rendering of one page for the web view. Pure apart from reading the page
+template, which ships with the code: model objects and page types in, an HTML string out.
 
 A second render path, deliberately: the Markdown renderer is a returned contract and stays as it
 is. This one exists because a list element carrying several fields reads badly as one flattened
@@ -12,8 +12,11 @@ import html
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from jinja2 import Environment, FileSystemLoader
+from markupsafe import Markup
 from wenmode import Wenmode
 from wenmode.presets import github
 
@@ -49,6 +52,20 @@ _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 def _escape(value: Any) -> str:
     """An author-provided leaf, safe to place directly into the emitted HTML."""
     return html.escape(str(value), quote=True)
+
+
+def _escape_plain(value: object) -> Markup:
+    """What the page template prints for a value: finished HTML as it is, anything else escaped
+    the way every value on the page is."""
+    return value if isinstance(value, Markup) else Markup(_escape(value))
+
+
+# The page template's environment. The template is fetched on every render, so an edited template
+# lands on the next render without the module being imported again.
+_TEMPLATES = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
+                         autoescape=True, finalize=_escape_plain, trim_blocks=True, lstrip_blocks=True)
+_TEMPLATES.globals["unregistered_type_note"] = UNREGISTERED_TYPE_NOTE
+_PAGE_TEMPLATE = "_pasta_page.html"
 
 
 def _text_html(text: str) -> str:
@@ -359,31 +376,23 @@ def render_page_html(page: Page, page_type: PageType | None,
 
     A page whose type is not registered has no `page_type`: under its header it shows the error
     that keeps it from the MCP, and its sections are declared from what it stored.
+
+    The parts are collected here and laid out by the page template.
     """
-    revision = ""
-    if page.status_revision_token is not None:
-        revision = (f'<span class="page-meta-sep">&nbsp;·&nbsp;rev&nbsp;</span>'
-                    f'<span class="page-revision">{_escape(page.status_revision_token)}</span>')
-    # Two non-breaking spaces balance the separator before the revision on the chip's other side.
-    chip = status_chip_html(page.status, category_of(page_type, page.status))
-    head = (f'<header class="page-head"><h1 class="page-title">{_escape(page.title)}</h1>'
-            f'<p class="page-meta">{type_tag_html(page.type)}&nbsp;&nbsp;{chip}{revision}</p></header>')
-    if page_type is not None and page_type.tag == "toc":
-        return (f'<article class="pasta-page">{head}'
-                f"{_children_html(page, ref_context, toc_listing=True)}</article>")
-    if page_type is None:
-        head += type_error_html(f"Page '{page.id}' has unregistered type '{page.type}'.")
+    toc = page_type is not None and page_type.tag == "toc"
     section_specs = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
-    sections = "".join(_section_html(section, page, ref_context)
-                       for section in section_specs)
-    tail = ('<section class="page-section" id="section-references">'
-            '<h2 class="section-title">References</h2>'
-            f"{_references_html(page, ref_context)}</section>"
-            '<section class="page-section" id="section-children">'
-            '<h2 class="section-title">Child pages</h2>'
-            f"{_children_html(page, ref_context)}</section>")
-    return (f'<article class="pasta-page">{head}'
-            f"{_contents_html(page_type, page, ref_context)}{sections}{tail}</article>")
+    return _TEMPLATES.get_template(_PAGE_TEMPLATE).render(
+        title=page.title,
+        type_tag=Markup(type_tag_html(page.type)),
+        chip=Markup(status_chip_html(page.status, category_of(page_type, page.status))),
+        revision=page.status_revision_token,
+        type_error=f"Page '{page.id}' has unregistered type '{page.type}'." if page_type is None else None,
+        toc=toc,
+        contents=Markup(_contents_html(page_type, page, ref_context)),
+        sections=Markup("".join(_section_html(section, page, ref_context) for section in section_specs)),
+        references=Markup(_references_html(page, ref_context)),
+        children=Markup(_children_html(page, ref_context, toc_listing=toc)),
+    )
 
 
 # The Markdown part roles the raw view styles, and the tags each is wrapped in.
