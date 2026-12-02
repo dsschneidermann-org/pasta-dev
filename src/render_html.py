@@ -86,6 +86,13 @@ def type_status_html(page_type: str, status: str, category: str) -> str:
     return f"{type_tag_html(page_type)} {status_chip_html(status, category)}"
 
 
+def type_error_html(message: str) -> str:
+    """The error that keeps a page of an unregistered type from the MCP, over what that means."""
+    return ('<div class="type-error" role="alert">'
+            f'<p class="type-error-message">{_escape(message)}</p>'
+            f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
+
+
 @dataclass(frozen=True)
 class ElementView:
     """One list element decomposed for display, before any HTML exists.
@@ -224,7 +231,7 @@ def _field_html(field_spec: FieldSpec, value: Any, ref_context: RefContext | Non
 
 def _web_only_html(field_spec: FieldSpec) -> str:
     """A web-only fixed field: the not-visible-to-agents note, then its declared text."""
-    return (f'<p class="web-only-note">{WEB_ONLY_NOTE}</p>'
+    return (f'<p class="web-only-note">{_escape(WEB_ONLY_NOTE)}</p>'
             f"{_text_html(field_spec.fixed or '')}")
 
 
@@ -365,10 +372,7 @@ def render_page_html(page: Page, page_type: PageType | None,
         return (f'<article class="pasta-page">{head}'
                 f"{_children_html(page, ref_context, toc_listing=True)}</article>")
     if page_type is None:
-        message = f"Page '{page.id}' has unregistered type '{page.type}'."
-        head += ('<div class="type-error" role="alert">'
-                 f'<p class="type-error-message">{_escape(message)}</p>'
-                 f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
+        head += type_error_html(f"Page '{page.id}' has unregistered type '{page.type}'.")
     section_specs = page_type.sections if page_type is not None else section_specs_from_stored_shape(page)
     sections = "".join(_section_html(section, page, ref_context)
                        for section in section_specs)
@@ -388,24 +392,15 @@ _SOURCE_TAGS = {"page-title": ('<span class="page-title">', "</span>"),
                 "field-name": ('<strong class="field-name">', "</strong>")}
 
 
-def render_markdown_source_html(parts: Iterable[MarkdownPart], error: str | None = None) -> str:
+def render_markdown_source_html(parts: Iterable[MarkdownPart]) -> str:
     """A page's agent Markdown as source text for the web's ?markdown=true view: every part
     HTML-escaped into one pre, with only the title line, section headings and scalar field names
     wrapped for styling. Nothing else is added, so the pre's text is the Markdown exactly and a
     copy of it pastes as real Markdown. The text starts with '# ', so the parser's drop of a
     newline right after <pre> never removes a character. A heading is an inline span, not an h2:
     an h2 is not allowed in a pre, and a block there would add line breaks to a copy.
-
-    The `error` that keeps a page of an unregistered type from the MCP goes above the pre, outside
-    the text a copy takes.
     """
     body = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
                    if role in _SOURCE_TAGS else _escape(text)
                    for role, text in parts)
-    alert = ""
-    if error is not None:
-        alert = ('<div class="type-error" role="alert">'
-                 f'<p class="type-error-message">{_escape(error)}</p>'
-                 f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
-    return (f'<article class="pasta-page raw-markdown">{alert}'
-            f'<pre class="markdown-source">{body}</pre></article>')
+    return f'<article class="pasta-page raw-markdown"><pre class="markdown-source">{body}</pre></article>'
