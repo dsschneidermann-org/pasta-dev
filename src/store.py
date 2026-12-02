@@ -1423,6 +1423,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
             continue
         allowed = fsm.allowed_events(page_type.fsm, page.status)
         legal = commands.legal_commands(page, page_type)
+        setters = commands.legal_field_setters(page_type, legal)
         # Events barred by this page's PARENT not having reached the required stage. Nothing
         # authored here can clear one, so the content they require is not this page's work yet
         # and its setters are withheld from `do` (see the field_setter_edges call below).
@@ -1456,7 +1457,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
                     # from `do` - so naming the fields would point at work that is not due yet.
                     reason = parent_reason
                 elif unmet:
-                    reason = "requires: " + ", ".join(f"{s}.{f}" for s, f in unmet)
+                    reason = commands.requires_reason(unmet, setters)
                 else:
                     reason = guard_reason or "blocked"
                 blocked.append({"pageId": page.id, "pageType": page.type,

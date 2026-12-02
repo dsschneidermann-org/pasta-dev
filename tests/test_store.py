@@ -514,7 +514,15 @@ def test_next_actions_ranks_unmet_content_ahead_of_a_link_guard(STORE):
     page = STORE.create_page(workspace.id, "test-element-blocks", "Plan").page
     blocked = {edge["command"]: edge["reason"]
                for edge in store.next_actions(STORE.load_workspace(workspace.id), page.id)["blocked"]}
-    assert blocked["markReady"] == "requires: items.items"
+    assert blocked["markReady"] == "requires: items.items (addItem)"
+
+
+def test_next_actions_blocked_reason_names_each_fields_setter(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    blocked = {edge["command"]: edge["reason"]
+               for edge in store.next_actions(STORE.load_workspace(workspace.id), page.id)["blocked"]}
+    assert blocked["beginPlanning"] == "requires: summary.body (setSummary)"
 
 
 def test_reopen_unskips_a_step(STORE):
