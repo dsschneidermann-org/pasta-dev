@@ -42,9 +42,9 @@ WEB_ONLY_NOTE = "Not visible to agents: this text is shown in the web UI only."
 
 # Shown under the error on a page whose type is not registered.
 UNREGISTERED_TYPE_NOTE = (
-    "This error stops the MCP from returning this page: renderPage, outline, describeMutations "
-    "and mutatePageBatch refuse it, and getPage hands back only its raw stored state. The web "
-    "wiki alone shows its stored fields, below.")
+    "The missing type stops the MCP from returning this page: renderPage, outline, "
+    "describeMutations and mutatePageBatch refuse it, though getPage still returns its stored "
+    "fields as it does for every page. The web wiki only shows the fields as a best effort below.")
 
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 
@@ -392,12 +392,12 @@ _SOURCE_TAGS = {"page-title": ('<span class="page-title">', "</span>"),
 def render_markdown_source_html(page: Page, page_type: PageType | None,
                                 ref_context: RefContext | None = None) -> str:
     """A page's agent Markdown - for a registered page exactly what renderPage returns - as source
-    text for the web's ?markdown=true view: every part
-    HTML-escaped into one pre, with only the title line, section headings and scalar field names
-    wrapped for styling. Nothing else is added, so the pre's text is the Markdown exactly and a
-    copy of it pastes as real Markdown. The text starts with '# ', so the parser's drop of a
-    newline right after <pre> never removes a character. A heading is an inline span, not an h2:
-    an h2 is not allowed in a pre, and a block there would add line breaks to a copy.
+    text for the web's ?markdown=true view: every part HTML-escaped into one pre, with only the
+    title line, section headings and scalar field names wrapped for styling. Nothing else is
+    added, so the pre's text is the Markdown exactly and a copy of it pastes as real Markdown. The
+    text starts with '# ', so the parser's drop of a newline right after <pre> never removes a
+    character. A heading is an inline span, not an h2: an h2 is not allowed in a pre, and a block
+    there would add line breaks to a copy.
 
     The source sits in the page template's pasta page, under the error that keeps a page of an
     unregistered type from the MCP, which stays outside the text a copy takes.
