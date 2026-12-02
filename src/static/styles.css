@@ -87,11 +87,11 @@ body.dark {
 
 /* The error that keeps a page of an unregistered type from the MCP, above its stored fields or
    its Markdown source. */
-.type-error { margin: 0 0 1rem; padding: 0.5rem 0.75rem;
+.pasta-page .type-error { margin: 0 0 1rem; padding: 0.5rem 0.75rem;
     border-left: 3px solid var(--text-error); background: var(--background-alt); }
-.type-error p { margin: 0; }
-.type-error-message { color: var(--text-error); font-family: monospace; }
-.type-error-message + p { margin-top: 0.25rem; color: var(--text-muted); font-size: 0.9rem; }
+.pasta-page .type-error p { margin: 0; }
+.pasta-page .type-error-message { color: var(--text-error); font-family: monospace; }
+.pasta-page .type-error-message + p { margin-top: 0.25rem; color: var(--text-muted); font-size: 0.9rem; }
 
 .pasta-page .field-rows { display: grid; gap: 0.25rem 1rem; margin: 0;
     grid-template-columns: minmax(5rem, max-content) 1fr; }

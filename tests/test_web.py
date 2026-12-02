@@ -1283,6 +1283,13 @@ def test_the_raw_markdown_styles_are_scoped_and_take_colours_from_both_themes(cl
         assert all(f"{name}:" in sheet for name in names)
 
 
+def test_the_type_error_styles_are_scoped_to_the_pasta_page():
+    css = _styles()
+    for selector in (".type-error {", ".type-error p {", ".type-error-message {", ".type-error-message + p {"):
+        assert f".pasta-page {selector}" in css, selector
+        assert f"\n{selector}" not in css, selector
+
+
 def test_page_view_links_pinned_children_and_the_parent_from_the_top(client):
     workspace = server.STORE.create_workspace("demo")
     created = server.STORE.create_page(workspace.id, "test-lifecycle", "Brief")
