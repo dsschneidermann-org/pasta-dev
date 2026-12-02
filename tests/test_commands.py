@@ -11,6 +11,7 @@ from src.commands import (
     field_setter_edges,
     is_field_setter,
     legal_commands,
+    legal_field_setters,
     resolve_anchored_slot,
 )
 from src.errors import ConflictError, IllegalCommandError, NotFoundError, ValidationError
@@ -814,6 +815,16 @@ def test_field_setter_edges_keep_their_arguments_when_the_instruction_is_omitted
     edges = {e["command"]: e for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
     assert "instruction" not in edges["setOverview"]
     assert (edges["setOverview"]["requiredArgs"], edges["setOverview"]["optionalArgs"]) == (["text"], [])
+
+
+def test_legal_field_setters_map_each_field_to_its_legal_setter():
+    seal = _field_setter_page_type()
+    draft = _field_setter_page(seal, "draft")
+    setters = legal_field_setters(seal, legal_commands(draft, seal))
+    assert {target: command.name for target, command in setters.items()} == {
+        ("overview", "body"): "setOverview", ("design", "body"): "addDesign"}
+    sealed = _field_setter_page(seal, "sealed")
+    assert legal_field_setters(seal, legal_commands(sealed, seal)) == {}
 
 
 def test_field_setter_edges_use_the_instruction_key_not_description():

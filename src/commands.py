@@ -205,6 +205,18 @@ def _field_setter_edge(page: Page, page_type: PageType, section: str, field: str
     return edge
 
 
+def legal_field_setters(page_type: PageType,
+                        legal: dict[str, bool]) -> dict[tuple[str, str], CommandSpec]:
+    """(section, field) -> the field setter legal for it now, given `legal` from legal_commands.
+    A page type declares at most one do-eligible setter per field (checked at registry load),
+    so each key has one command."""
+    setters: dict[tuple[str, str], CommandSpec] = {}
+    for command in page_type.commands:
+        if isinstance(command, FieldCommand) and is_field_setter(command) and legal.get(command.name):
+            _ = setters.setdefault((command.section, command.field), command)
+    return setters
+
+
 def field_setter_edges(page: Page, page_type: PageType,
                        blocked_events: Collection[str] = (), *,
                        omit_populated_instructions: bool = False) -> list[dict[str, Any]]:
@@ -247,17 +259,8 @@ def field_setter_edges(page: Page, page_type: PageType,
     if not required:
         return []
     legal = legal_commands(page, page_type)
-    # PageType's post-init rejects a type declaring two setters for one field, so the first
-    # legal one found is the only one there is.
-    setters: dict[tuple[str, str], CommandSpec] = {}
-    for command in page_type.commands:
-        if not isinstance(command, FieldCommand):   # transitions / addLink / setTitle target no field
-            continue
-        target = (command.section, command.field)
-        if target not in required or not legal.get(command.name):
-            continue
-        if is_field_setter(command):
-            _ = setters.setdefault(target, command)
+    setters = {target: command for target, command in legal_field_setters(page_type, legal).items()
+               if target in required}
     return [_field_setter_edge(
                 page, page_type, section, field, command,
                 with_instruction=not (omit_populated_instructions and _is_populated(
