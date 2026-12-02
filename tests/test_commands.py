@@ -803,6 +803,17 @@ def test_field_setter_edges_group_blocks_and_carry_instructions():
     assert design["command"] == "addDesign"
     # The set, remove and reorder are never surfaced here; describeMutations reports them.
     assert not design["command"].startswith(("set", "remove", "reorder"))
+    assert (overview["requiredArgs"], overview["optionalArgs"]) == (["text"], [])
+    assert (design["requiredArgs"], design["optionalArgs"]) == (["blocks"], ["index", "precedingId"])
+
+
+def test_field_setter_edges_keep_their_arguments_when_the_instruction_is_omitted():
+    seal = _field_setter_page_type()
+    page = _field_setter_page(seal, "draft")
+    page.sections["overview"]["body"] = "written"
+    edges = {e["command"]: e for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
+    assert "instruction" not in edges["setOverview"]
+    assert (edges["setOverview"]["requiredArgs"], edges["setOverview"]["optionalArgs"]) == (["text"], [])
 
 
 def test_field_setter_edges_use_the_instruction_key_not_description():
@@ -871,7 +882,8 @@ def test_field_setter_edges_omit_the_instruction_of_a_populated_field_when_asked
     by_field = {(e["section"], e["field"]): e
                 for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
     assert list(by_field[("overview", "body")]) == [
-        "pageId", "pageType", "edge", "section", "field", "command", "statusRevisionToken"]
+        "pageId", "pageType", "edge", "section", "field", "command", "requiredArgs", "optionalArgs",
+        "statusRevisionToken"]
     assert by_field[("overview", "body")]["command"] == "setOverview"
     assert by_field[("design", "body")]["instruction"] == "the design instruction"
 

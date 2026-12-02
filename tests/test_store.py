@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from src.serialize import workspace_from_dict, workspace_to_dict
+from src.describe import describe_mutations
 from src.model import Page, Workspace
+from src.pagetypes._registry import get_page_type
 from src.errors import (
     ConflictError,
     PastaError,
@@ -1054,6 +1056,25 @@ def test_next_actions_do_lists_stage_field_setters_with_shape(STORE):
         "removePart", "reorderPart", "escalateQuestion", "answerQuestion",
         "addLink", "setTitle", "addPart", "askQuestion",
     })
+
+
+def test_field_edge_arguments_agree_with_describe_mutations(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    _mutate(STORE, workspace.id, parent.id, [
+        {"command": "setSummary", "args": {"text": "S"}}, {"command": "beginPlanning"}])
+    loaded = STORE.load_workspace(workspace.id)
+    field_edges = [e for e in store.next_actions(loaded, parent.id)["do"] if e["edge"] == "field"]
+    assert {e["command"] for e in field_edges} >= {"addPart", "addStep"}
+    for edge in field_edges:
+        page = store.get_page(loaded, edge["pageId"])
+        schema = next(c["args"] for c in describe_mutations(page, get_page_type(page.type))
+                      if c["name"] == edge["command"])
+        required = [name for name in schema["required"] if name != "statusRevisionToken"]
+        every = [name for name in schema["properties"] if name != "statusRevisionToken"]
+        assert edge["requiredArgs"] == required
+        assert edge["requiredArgs"] + edge["optionalArgs"] == [n for n in every if n in required] + \
+            [n for n in every if n not in required]
 
 
 def test_next_actions_omits_populated_instructions_against_each_edges_own_page(STORE):
