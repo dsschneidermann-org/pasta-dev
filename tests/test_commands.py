@@ -6,6 +6,7 @@ from src.commands import (
     apply_command,
     batch_args,
     BatchContext,
+    command_arg_names,
     create_page,
     field_setter_edges,
     is_field_setter,
@@ -825,6 +826,16 @@ def test_field_setter_edges_are_stage_and_legal_in_scoped():
     draft_cmds = {e["command"] for e in field_setter_edges(_field_setter_page(seal, "draft"), seal)}
     assert "setOverview" in draft_cmds
     assert field_setter_edges(_field_setter_page(seal, "sealed"), seal) == []
+
+
+def test_command_arg_names_split_required_and_optional_in_declaration_order():
+    life = get_page_type("test-lifecycle")
+    assert command_arg_names(get_pagetype_command(life, "setSummary")) == (["text"], [])
+    assert command_arg_names(get_pagetype_command(life, "askQuestion")) == (
+        ["text"], ["needsHuman", "index", "precedingId"])
+    seal = _field_setter_page_type()
+    assert command_arg_names(get_pagetype_command(seal, "addDesign")) == (
+        ["blocks"], ["index", "precedingId"])
 
 
 def test_field_setter_edges_drop_legal_in_none_noise():
