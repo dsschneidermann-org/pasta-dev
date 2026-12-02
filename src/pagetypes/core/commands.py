@@ -32,6 +32,7 @@ from .specs import (
     TRANSITION,
     ChildStateGuard,
     LinkGuard,
+    ParentHold,
     ParentStateGuard,
     RefCheck,
 )
@@ -148,6 +149,9 @@ class StatusTransitionCommand(BaseCommand):
     guards: tuple[ChildStateGuard, ...] = ()
     # cross-page guard over the PARENT's status (evaluated in the store) - see ParentStateGuard
     parent_guards: tuple[ParentStateGuard, ...] = ()
+    # keeps the page waiting in this transition's source status until its parent reaches a stage
+    # (evaluated in the store) - see ParentHold
+    holds: tuple[ParentHold, ...] = ()
     # cross-page guard over the pages this page links to (evaluated in the store) - see LinkGuard
     link_guards: tuple[LinkGuard, ...] = ()
 
@@ -456,6 +460,7 @@ def transition_cmd(name: str, description: str, *, legal_in: tuple[str, ...] | N
                    requires: tuple[tuple[str, str], ...] = (),
                    guards: tuple[ChildStateGuard, ...] = (),
                    parent_guards: tuple[ParentStateGuard, ...] = (),
+                   holds: tuple[ParentHold, ...] = (),
                    link_guards: tuple[LinkGuard, ...] = ()) -> CommandSpec:
     """A page-status TRANSITION command whose `description` carries the edge as 'from -> to'. A written
     '->' is substituted once to the arrow glyph '→', which the edge is then split on. The dest is the
@@ -471,7 +476,7 @@ def transition_cmd(name: str, description: str, *, legal_in: tuple[str, ...] | N
     sources = tuple(legal_in) if legal_in is not None else (before.strip(),)
     return TransitionCommand(name=name, description=description, event=event or name, dest=words[0],
                              legal_in=sources, agency=agency, requires=requires, guards=guards,
-                             parent_guards=parent_guards, link_guards=link_guards)
+                             parent_guards=parent_guards, holds=holds, link_guards=link_guards)
 
 
 def transition_on_add_cmd(name: str, t_description: str, *, legal_in: tuple[str, ...] | None = None, section: str,
@@ -479,6 +484,7 @@ def transition_on_add_cmd(name: str, t_description: str, *, legal_in: tuple[str,
                  agency: str = "agent", requires: tuple[tuple[str, str], ...] = (),
                  guards: tuple[ChildStateGuard, ...] = (),
                  parent_guards: tuple[ParentStateGuard, ...] = (),
+                 holds: tuple[ParentHold, ...] = (),
                  link_guards: tuple[LinkGuard, ...] = ()) -> CommandSpec:
     """A COMPOUND that atomically adds an element to a list field AND fires a page transition.
     `t_description` carries the edge as 'from -> to'. The outer command owns
@@ -493,7 +499,7 @@ def transition_on_add_cmd(name: str, t_description: str, *, legal_in: tuple[str,
     return CompoundCommand(
         name=name, description=f"{description} ({t_description})", event=event or name, dest=words[0],
         legal_in=sources, agency=agency, args=add_args, requires=requires, guards=guards,
-        parent_guards=parent_guards, link_guards=link_guards,
+        parent_guards=parent_guards, holds=holds, link_guards=link_guards,
         steps=(AddElementCommand(name=f"_{name}Add", section=section, field=field, args=add_args,
                                  element_map=_same_named(add_args)),),
     )

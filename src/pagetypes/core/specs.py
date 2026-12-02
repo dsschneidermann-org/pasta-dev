@@ -189,9 +189,25 @@ class ParentStateGuard:
 
     The parent page's own status must be one of `required_statuses`, otherwise the transition is
     rejected with `message`. The mirror image of `ChildStateGuard` (which looks down at children):
-    this looks up at the parent - e.g. to gate a pinned child's finalize transition on its parent
-    having reached a given stage. Only enforced when the page actually has a parent of `parent_type`;
-    a page with no parent, or a parent of another type, is unconstrained.
+    this looks up at the parent - it holds this one transition and hides nothing; a page that must
+    wait for its parent before its stage starts uses a ParentHold. Only enforced when the page
+    actually has a parent of `parent_type`; a page with no parent, or a parent of another type, is
+    unconstrained.
+    """
+    parent_type: str
+    required_statuses: tuple[str, ...]
+    message: str
+
+
+@dataclass(frozen=True)
+class ParentHold:
+    """A transition guard that keeps a page waiting for its parent, evaluated in the store.
+
+    While the page's parent is not in one of `required_statuses`, the page is on hold in the status
+    this transition leaves: the transition is refused with `message`, and none of that status's
+    fields are offered, in `do` or `optional`. A held transition must be the only transition out of
+    its status (validate_pagetype_holds). Like ParentStateGuard it only constrains a page under a
+    parent of `parent_type`; a page with no parent, or a parent of another type, is not held.
     """
     parent_type: str
     required_statuses: tuple[str, ...]

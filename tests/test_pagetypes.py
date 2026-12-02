@@ -41,6 +41,7 @@ from src.pagetypes.core.specs import (
     PROSE,
     ElementFSMSpec,
     FSMSpec,
+    ParentHold,
     RefCheck,
     status_guidance,
 )
@@ -1400,3 +1401,13 @@ def test_a_command_writing_a_fixed_field_is_reported():
         "notice.body is fixed - command 'setNotice' may not write it."]
     assert "xtest-fixed-written: notice.body is fixed - command 'setNotice' may not write it." in (
         validate_page_type(page_type))
+
+
+def test_a_transition_declares_holds_beside_its_parent_guards():
+    hold = ParentHold("test-lifecycle", ("planning",), "the parent must be planning")
+    command = transition_cmd("markReady", "draft -> ready", holds=(hold,))
+    assert command.holds == (hold,) and command.parent_guards == ()
+    assert transition_cmd("reopen", "ready -> draft").holds == ()
+    compound = transition_on_add_cmd("close", "open -> closed", section="s", field="f",
+                                     add_args=(), holds=(hold,))
+    assert compound.holds == (hold,)
