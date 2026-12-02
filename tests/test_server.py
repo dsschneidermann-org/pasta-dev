@@ -75,10 +75,9 @@ def test_end_to_end_authoring_flow(mcp):
     result = _mutate(mcp,
                   {"workspaceId": workspace_id, "pageId": page_id, "commands": [{"command": "open"}]})
     assert result["status"] == "open"
-    # The sole `do` edge from `open` is the `close` transition, now shaped kind='transition'
-    # commands=[event] (the singular `command` field is gone from `do`).
+    # The sole `do` edge from `open` is the `close` transition, shaped edge='transition'.
     close_edge = result["next"]["do"][0]
-    assert close_edge["kind"] == "transition" and close_edge["command"] == "close"
+    assert close_edge["edge"] == "transition" and close_edge["command"] == "close"
 
     # tree and listWorkspaces reflect reality.
     tree = call(mcp, "tree", {"workspaceId": workspace_id})
@@ -185,7 +184,7 @@ def test_mutate_echo_omits_populated_instructions_but_next_actions_keeps_them(mc
     result = _mutate(mcp, {"workspaceId": wid, "pageId": created["id"], "commands": [
         {"command": "setSummary", "args": {"text": "S"}}]})
     echoed = next(e for e in result["next"]["do"] if e["command"] == "setSummary")
-    assert echoed["kind"] == "field" and "instruction" not in echoed
+    assert echoed["edge"] == "field" and "instruction" not in echoed
     actions = call(mcp, "nextActions", {"workspaceId": wid, "pageId": created["id"]})
     assert next(e for e in actions["do"] if e["command"] == "setSummary")["instruction"]
 

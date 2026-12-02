@@ -16,7 +16,7 @@ _PROSE = """A **structured wiki** as the main project documentation with a FSM d
 ## Page types
 
 - **Always use a page type to initiate workflows before grounding in code:** this drives the self-directing FSM, create an appropriate page unless the user explicitly asks to skip using the pasta MCP.
-- **The authoring responses decide the next page edit - you don't.** After every write, read the echoed `next`; call `nextActions` when unsure for `do` / `blocked` / `humanGates` / `attention`. Drive `do` edges as needed, following instructions; for each `blocked` edge author exactly the content its `reason` names, then check the `next` result. Never hardcode a command sequence - if a `reason` changes, follow the new one.
+- **The authoring responses decide the next page edit - you don't.** After every write, read the echoed `next`; call `nextActions` when unsure for `do` / `blocked` / `humanGates` / `attention`. Drive `do` edges as needed, following instructions; for each `blocked` edge author exactly the content its `reason` names - each `section.field` with the command that authors it beside it - then check the `next` result. Never hardcode a command sequence - if a `reason` changes, follow the new one.
 - **Stop at human gates.** `humanGates` and `attention` items are not yours to cross. Drive up to them, then stop and hand back with a summary.
 - **Gates must reflect reality.** `markStepDone` only after the step's code is written; `markCasePassed` only when a test genuinely passed; Default to *not* advancing when unsure.
 
@@ -54,7 +54,7 @@ If calling `tree` reveals an empty workspace, no project overview doc or the `to
 `describePageType` returns:
 
 - **Page-type commands** - the intended authoring surface. They carry a real args schema, a description, a target section/field, and for transitions the FSM event they fire. **These are what you should call.**
-- **A command's `description` is a short label**, not guidance. The authoring instruction for a field lives on that field in the `sections` listing, and is echoed as `instruction` on a `next` field edge - read it there before authoring.
+- **A command's `description` is a short label**, not guidance. The authoring instruction for a field lives on that field in the `sections` listing, and is echoed as `instruction` on a `next` field edge - read it there before authoring. That edge also carries its `command` with the command's `requiredArgs` and `optionalArgs`: pass exactly those argument names. For a command no `do` edge names, and for the shape of any argument, read the page's commands with `describeMutations` once before the first such write.
 
 `mutatePageBatch` returns:
 

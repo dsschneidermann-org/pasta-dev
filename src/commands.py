@@ -109,6 +109,15 @@ def unmet_requirements(page: Page, command: CommandSpec) -> list[tuple[str, str]
     return unmet
 
 
+def requires_reason(unmet: list[tuple[str, str]],
+                    setters: dict[tuple[str, str], CommandSpec]) -> str:
+    """'requires: ' and each unmet section.field, followed by ' (<setter>)' when it has one."""
+    return "requires: " + ", ".join(
+        f"{section}.{field} ({setters[(section, field)].name})" if (section, field) in setters
+        else f"{section}.{field}"
+        for section, field in unmet)
+
+
 def _is_status_transition(command: CommandSpec) -> TypeIs[TransitionCommand | CompoundCommand]:
     """Whether `command` fires a PAGE status transition (a transition or a compound).
 
@@ -177,22 +186,44 @@ def _is_legal(page: Page, page_type: PageType, command: CommandSpec,
     )
 
 
+def command_arg_names(command: CommandSpec) -> tuple[list[str], list[str]]:
+    """The (required, optional) argument names of `command` in declaration order, without the
+    statusRevisionToken every command takes."""
+    return ([arg.name for arg in command.args if arg.required],
+            [arg.name for arg in command.args if not arg.required])
+
+
 def _field_setter_edge(page: Page, page_type: PageType, section: str, field: str,
-                       command_name: str, with_instruction: bool = True) -> dict[str, Any]:
-    """One self-instructing `do` field edge: kind='field' with the (section, field), the field's
-    instruction (its FieldSpec.description) and the single `command` that writes it, all inline -
-    so a `next` consumer needs no describePageType round-trip to know what to author.
-    `with_instruction=False` leaves the instruction out, for a field that is already written."""
+                       command: CommandSpec, with_instruction: bool = True) -> dict[str, Any]:
+    """One self-instructing `do` field edge: edge='field' with the (section, field), the field's
+    instruction (its FieldSpec.description), the single `command` that writes it, and that command's
+    `requiredArgs` and `optionalArgs` - the argument names to call that command with. An
+    argument's shape - its type, allowed values or array items - is not on the edge.
+    `with_instruction=False` leaves the instruction out, for a field that is already written; the
+    argument lists stay, since every write needs them."""
     edge: dict[str, Any] = {
-        "pageId": page.id, "pageType": page.type, "kind": "field",
+        "pageId": page.id, "pageType": page.type, "edge": "field",
         "section": section, "field": field,
     }
     if with_instruction:
         field_spec = get_pagetype_field(page_type, section, field)
         edge["instruction"] = field_spec.description.strip() if field_spec is not None else ""
-    edge["command"] = command_name
+    edge["command"] = command.name
+    edge["requiredArgs"], edge["optionalArgs"] = command_arg_names(command)
     edge["statusRevisionToken"] = page.status_revision_token
     return edge
+
+
+def legal_field_setters(page_type: PageType,
+                        legal: dict[str, bool]) -> dict[tuple[str, str], CommandSpec]:
+    """(section, field) -> the field setter legal for it now, given `legal` from legal_commands.
+    A page type declares at most one do-eligible setter per field (checked at registry load),
+    so each key has one command."""
+    setters: dict[tuple[str, str], CommandSpec] = {}
+    for command in page_type.commands:
+        if isinstance(command, FieldCommand) and is_field_setter(command) and legal.get(command.name):
+            _ = setters.setdefault((command.section, command.field), command)
+    return setters
 
 
 def field_setter_edges(page: Page, page_type: PageType,
@@ -216,12 +247,13 @@ def field_setter_edges(page: Page, page_type: PageType,
     NOT passed - 'my children are unfinished' does not make my own authoring premature (a brief in
     `planning` must still surface askQuestion while its plan children are unready).
 
-    Every entry has one shape: `kind='field'` with the (section, field), the instruction, and the
-    single `command` that authors it (see `_field_setter_edge`). A field is one edge naming one
-    command, because a field's whole authoring content is reachable in a single command - a blocks
-    field takes its blocks as an array, and a list field's add carries the blocks its element is
-    created holding. remove, reorder and the element-scoped block adds are never surfaced here;
-    describeMutations reports them.
+    Every entry has one shape: `edge='field'` with the (section, field), the instruction, the
+    single `command` that authors it, and that command's `requiredArgs` and `optionalArgs` (see
+    `_field_setter_edge`). A field is one edge naming one command, because a field's whole
+    authoring content is reachable in a single command - a blocks field takes its blocks as an
+    array, and a list field's add carries the blocks its element is created holding. remove,
+    reorder and the element-scoped block adds are never surfaced here; describeMutations reports
+    them.
 
     `omit_populated_instructions` drops the instruction from the edge of a field that already holds
     content, so a caller that has just written it is not handed the same guidance again.
@@ -236,22 +268,13 @@ def field_setter_edges(page: Page, page_type: PageType,
     if not required:
         return []
     legal = legal_commands(page, page_type)
-    # PageType's post-init rejects a type declaring two setters for one field, so the first
-    # legal one found is the only one there is.
-    setters: dict[tuple[str, str], str] = {}
-    for command in page_type.commands:
-        if not isinstance(command, FieldCommand):   # transitions / addLink / setTitle target no field
-            continue
-        target = (command.section, command.field)
-        if target not in required or not legal.get(command.name):
-            continue
-        if is_field_setter(command):
-            _ = setters.setdefault(target, command.name)
+    setters = {target: command for target, command in legal_field_setters(page_type, legal).items()
+               if target in required}
     return [_field_setter_edge(
-                page, page_type, section, field, command_name,
+                page, page_type, section, field, command,
                 with_instruction=not (omit_populated_instructions and _is_populated(
                     page.sections.get(section, {}).get(field))))
-            for (section, field), command_name in setters.items()]
+            for (section, field), command in setters.items()]
 
 
 def batch_args(entry: dict[str, Any]) -> dict[str, Any]:

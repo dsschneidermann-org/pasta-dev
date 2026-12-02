@@ -6,10 +6,13 @@ from src.commands import (
     apply_command,
     batch_args,
     BatchContext,
+    command_arg_names,
     create_page,
     field_setter_edges,
     is_field_setter,
     legal_commands,
+    legal_field_setters,
+    requires_reason,
     resolve_anchored_slot,
 )
 from src.errors import ConflictError, IllegalCommandError, NotFoundError, ValidationError
@@ -793,15 +796,45 @@ def test_field_setter_edges_group_blocks_and_carry_instructions():
     by_field = {(e["section"], e["field"]): e for e in edges}
 
     overview = by_field[("overview", "body")]
-    assert overview["kind"] == "field" and overview["command"] == "setOverview"
+    assert overview["edge"] == "field" and overview["command"] == "setOverview"
     assert overview["instruction"] == "the overview instruction"
 
     design = by_field[("design", "body")]
-    assert design["kind"] == "field" and design["instruction"] == "the design instruction"
+    assert design["edge"] == "field" and design["instruction"] == "the design instruction"
     # A blocks field is one edge naming one command - the whole field is authored through it.
     assert design["command"] == "addDesign"
     # The set, remove and reorder are never surfaced here; describeMutations reports them.
     assert not design["command"].startswith(("set", "remove", "reorder"))
+    assert (overview["requiredArgs"], overview["optionalArgs"]) == (["text"], [])
+    assert (design["requiredArgs"], design["optionalArgs"]) == (["blocks"], ["index", "precedingId"])
+
+
+def test_field_setter_edges_keep_their_arguments_when_the_instruction_is_omitted():
+    seal = _field_setter_page_type()
+    page = _field_setter_page(seal, "draft")
+    page.sections["overview"]["body"] = "written"
+    edges = {e["command"]: e for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
+    assert "instruction" not in edges["setOverview"]
+    assert (edges["setOverview"]["requiredArgs"], edges["setOverview"]["optionalArgs"]) == (["text"], [])
+
+
+def test_legal_field_setters_map_each_field_to_its_legal_setter():
+    seal = _field_setter_page_type()
+    draft = _field_setter_page(seal, "draft")
+    setters = legal_field_setters(seal, legal_commands(draft, seal))
+    assert {target: command.name for target, command in setters.items()} == {
+        ("overview", "body"): "setOverview", ("design", "body"): "addDesign"}
+    sealed = _field_setter_page(seal, "sealed")
+    assert legal_field_setters(seal, legal_commands(sealed, seal)) == {}
+
+
+def test_requires_reason_names_the_setter_beside_each_field():
+    seal = _field_setter_page_type()
+    draft = _field_setter_page(seal, "draft")
+    setters = legal_field_setters(seal, legal_commands(draft, seal))
+    assert requires_reason([("overview", "body"), ("design", "body")], setters) == \
+        "requires: overview.body (setOverview), design.body (addDesign)"
+    assert requires_reason([("overview", "body")], {}) == "requires: overview.body"
 
 
 def test_field_setter_edges_use_the_instruction_key_not_description():
@@ -825,6 +858,16 @@ def test_field_setter_edges_are_stage_and_legal_in_scoped():
     draft_cmds = {e["command"] for e in field_setter_edges(_field_setter_page(seal, "draft"), seal)}
     assert "setOverview" in draft_cmds
     assert field_setter_edges(_field_setter_page(seal, "sealed"), seal) == []
+
+
+def test_command_arg_names_split_required_and_optional_in_declaration_order():
+    life = get_page_type("test-lifecycle")
+    assert command_arg_names(get_pagetype_command(life, "setSummary")) == (["text"], [])
+    assert command_arg_names(get_pagetype_command(life, "askQuestion")) == (
+        ["text"], ["needsHuman", "index", "precedingId"])
+    seal = _field_setter_page_type()
+    assert command_arg_names(get_pagetype_command(seal, "addDesign")) == (
+        ["blocks"], ["index", "precedingId"])
 
 
 def test_field_setter_edges_drop_legal_in_none_noise():
@@ -860,7 +903,8 @@ def test_field_setter_edges_omit_the_instruction_of_a_populated_field_when_asked
     by_field = {(e["section"], e["field"]): e
                 for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
     assert list(by_field[("overview", "body")]) == [
-        "pageId", "pageType", "kind", "section", "field", "command", "statusRevisionToken"]
+        "pageId", "pageType", "edge", "section", "field", "command", "requiredArgs", "optionalArgs",
+        "statusRevisionToken"]
     assert by_field[("overview", "body")]["command"] == "setOverview"
     assert by_field[("design", "body")]["instruction"] == "the design instruction"
 

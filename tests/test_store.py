@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from src.serialize import workspace_from_dict, workspace_to_dict
+from src.describe import describe_mutations
 from src.model import Page, Workspace
+from src.pagetypes._registry import get_page_type
 from src.errors import (
     ConflictError,
     PastaError,
@@ -512,7 +514,15 @@ def test_next_actions_ranks_unmet_content_ahead_of_a_link_guard(STORE):
     page = STORE.create_page(workspace.id, "test-element-blocks", "Plan").page
     blocked = {edge["command"]: edge["reason"]
                for edge in store.next_actions(STORE.load_workspace(workspace.id), page.id)["blocked"]}
-    assert blocked["markReady"] == "requires: items.items"
+    assert blocked["markReady"] == "requires: items.items (addItem)"
+
+
+def test_next_actions_blocked_reason_names_each_fields_setter(STORE):
+    workspace = STORE.create_workspace("demo")
+    page = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    blocked = {edge["command"]: edge["reason"]
+               for edge in store.next_actions(STORE.load_workspace(workspace.id), page.id)["blocked"]}
+    assert blocked["beginPlanning"] == "requires: summary.body (setSummary)"
 
 
 def test_reopen_unskips_a_step(STORE):
@@ -1030,21 +1040,21 @@ def test_next_actions_do_lists_stage_field_setters_with_shape(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
     do = store.next_actions(STORE.load_workspace(workspace.id), parent.id)["do"]
-    # Every `do` edge carries a singular `command` string and a `kind` - the same shape `blocked`,
+    # Every `do` edge carries a singular `command` string and an `edge` - the same shape `blocked`,
     # `humanGates` and `attention` use, so all four rollup lists read alike. The `commands` array is
     # gone: after the block commands collapsed, every edge names exactly one command.
     assert all(isinstance(edge.get("command"), str) and "commands" not in edge for edge in do)
-    by_kind: dict[str, list] = {}
+    by_edge: dict[str, list] = {}
     for edge in do:
-        by_kind.setdefault(edge["kind"], []).append(edge)
-    # The stage-required prose field surfaces as a self-instructing kind='field' edge (section/field/
-    # instruction/command inline).
-    field_edges = {edge["command"]: edge for edge in by_kind.get("field", [])}
+        by_edge.setdefault(edge["edge"], []).append(edge)
+    # The stage-required prose field surfaces as a self-instructing field edge (edge='field', with
+    # section/field/instruction/command inline).
+    field_edges = {edge["command"]: edge for edge in by_edge.get("field", [])}
     assert "setSummary" in field_edges
     set_summary = field_edges["setSummary"]
     assert set_summary["section"] == "summary" and set_summary["field"] == "body" and set_summary["instruction"]
-    # A transition edge is kind='transition' command=<event> and carries no section/field.
-    transitions = {edge["command"]: edge for edge in by_kind.get("transition", [])}
+    # A transition edge is edge='transition' command=<event> and carries no section/field.
+    transitions = {edge["command"]: edge for edge in by_edge.get("transition", [])}
     assert "abandon" in transitions and "section" not in transitions["abandon"]
     # Excluded from `do`: remove/reorder, flag setters, element transitions, addLink/setTitle, and
     # setters whose field is not a requirement of a transition legal in `draft` (addPart, askQuestion).
@@ -1053,6 +1063,25 @@ def test_next_actions_do_lists_stage_field_setters_with_shape(STORE):
         "removePart", "reorderPart", "escalateQuestion", "answerQuestion",
         "addLink", "setTitle", "addPart", "askQuestion",
     })
+
+
+def test_field_edge_arguments_agree_with_describe_mutations(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    _mutate(STORE, workspace.id, parent.id, [
+        {"command": "setSummary", "args": {"text": "S"}}, {"command": "beginPlanning"}])
+    loaded = STORE.load_workspace(workspace.id)
+    field_edges = [e for e in store.next_actions(loaded, parent.id)["do"] if e["edge"] == "field"]
+    assert {e["command"] for e in field_edges} >= {"addPart", "addStep"}
+    for edge in field_edges:
+        page = store.get_page(loaded, edge["pageId"])
+        schema = next(c["args"] for c in describe_mutations(page, get_page_type(page.type))
+                      if c["name"] == edge["command"])
+        required = [name for name in schema["required"] if name != "statusRevisionToken"]
+        every = [name for name in schema["properties"] if name != "statusRevisionToken"]
+        assert edge["requiredArgs"] == required
+        assert edge["requiredArgs"] + edge["optionalArgs"] == [n for n in every if n in required] + \
+            [n for n in every if n not in required]
 
 
 def test_next_actions_omits_populated_instructions_against_each_edges_own_page(STORE):
@@ -1068,7 +1097,7 @@ def test_next_actions_omits_populated_instructions_against_each_edges_own_page(S
 
     def field_edges(**flags):
         do = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)["do"]
-        return {edge["command"]: edge for edge in do if edge["kind"] == "field"}
+        return {edge["command"]: edge for edge in do if edge["edge"] == "field"}
 
     trimmed = field_edges(omit_populated_instructions=True)
     assert "instruction" not in trimmed["addPart"]
@@ -1115,7 +1144,7 @@ def test_next_actions_withholds_child_field_setters_until_parent_unlocks(STORE):
     parent, child = result.page, _child(result, "test-child")
 
     actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
-    assert [e for e in actions["do"] if e["pageId"] == child.id and e["kind"] == "field"] == []
+    assert [e for e in actions["do"] if e["pageId"] == child.id and e["edge"] == "field"] == []
     reason = {e["command"]: e["reason"] for e in actions["blocked"] if e["pageId"] == child.id}["markReady"]
     assert "planning or later" in reason and "steps.items" not in reason
     # The PARENT's own stage setter is untouched - only the parent-gated child went quiet.
@@ -1164,7 +1193,7 @@ def test_next_actions_terminal_state_has_no_field_setters(STORE):
         {"command": "close", "args": {"sha": "abc", "message": "done"}},
     ])
     do = store.next_actions(STORE.load_workspace(workspace.id), page.id)["do"]
-    assert all(edge["kind"] != "field" for edge in do)                        # no field setters when terminal
+    assert all(edge["edge"] != "field" for edge in do)                        # no field setters when terminal
     assert "reopen" in {edge["command"] for edge in do}           # the transition still shows
 
 
