@@ -197,9 +197,9 @@ def _field_setter_edge(page: Page, page_type: PageType, section: str, field: str
                        command: CommandSpec, with_instruction: bool = True) -> dict[str, Any]:
     """One self-instructing `do` field edge: edge='field' with the (section, field), the field's
     instruction (its FieldSpec.description), the single `command` that writes it, and that command's
-    `requiredArgs` and `optionalArgs` - the argument names to call that command with. The shapes
-    inside an array argument, such as a blocks argument's block kinds, are not on the edge;
-    describeMutations reports them. `with_instruction=False` leaves the instruction out, for a
+    `requiredArgs` and `optionalArgs` - the argument names to call that command with. An
+    argument's shape - its type, allowed values or array items - is not on the edge;
+    describeMutations reports it. `with_instruction=False` leaves the instruction out, for a
     field that is already written; the argument lists stay, since every write needs them."""
     edge: dict[str, Any] = {
         "pageId": page.id, "pageType": page.type, "edge": "field",
