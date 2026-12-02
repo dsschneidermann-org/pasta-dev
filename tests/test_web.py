@@ -1098,7 +1098,8 @@ def test_the_markdown_view_of_an_unregistered_page_is_its_stored_fields_under_th
     assert "- **verdict:** approve" in source and "One finding" in source
     assert source.endswith("## Child pages\n\n*None.*\n")
     assert error not in source                                # a copy of the source is the Markdown alone
-    assert _in_order(response.text, html.escape(error), '<pre class="markdown-source">')
+    assert _in_order(response.text, '<article class="pasta-page raw-markdown">', html.escape(error),
+                     '<pre class="markdown-source">')         # the error is inside the raw view's article
     with pytest.raises(PastaError, match=re.escape(error)):   # renderPage still refuses it
         store.render_markdown(server.STORE.load_workspace(workspace.id), page.id)
 

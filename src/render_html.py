@@ -103,13 +103,6 @@ def type_status_html(page_type: str, status: str, category: str) -> str:
     return f"{type_tag_html(page_type)} {status_chip_html(status, category)}"
 
 
-def type_error_html(message: str) -> str:
-    """The error that keeps a page of an unregistered type from the MCP, over what that means."""
-    return ('<div class="type-error" role="alert">'
-            f'<p class="type-error-message">{_escape(message)}</p>'
-            f"<p>{_escape(UNREGISTERED_TYPE_NOTE)}</p></div>")
-
-
 @dataclass(frozen=True)
 class ElementView:
     """One list element decomposed for display, before any HTML exists.
@@ -401,15 +394,22 @@ _SOURCE_TAGS = {"page-title": ('<span class="page-title">', "</span>"),
                 "field-name": ('<strong class="field-name">', "</strong>")}
 
 
-def render_markdown_source_html(parts: Iterable[MarkdownPart]) -> str:
+def render_markdown_source_html(page: Page, page_type: PageType | None,
+                                parts: Iterable[MarkdownPart]) -> str:
     """A page's agent Markdown as source text for the web's ?markdown=true view: every part
     HTML-escaped into one pre, with only the title line, section headings and scalar field names
     wrapped for styling. Nothing else is added, so the pre's text is the Markdown exactly and a
     copy of it pastes as real Markdown. The text starts with '# ', so the parser's drop of a
     newline right after <pre> never removes a character. A heading is an inline span, not an h2:
     an h2 is not allowed in a pre, and a block there would add line breaks to a copy.
+
+    The source sits in the page template's pasta page, under the error that keeps a page of an
+    unregistered type from the MCP, which stays outside the text a copy takes.
     """
-    body = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
-                   if role in _SOURCE_TAGS else _escape(text)
-                   for role, text in parts)
-    return f'<article class="pasta-page raw-markdown"><pre class="markdown-source">{body}</pre></article>'
+    source = "".join(f"{_SOURCE_TAGS[role][0]}{_escape(text)}{_SOURCE_TAGS[role][1]}"
+                     if role in _SOURCE_TAGS else _escape(text)
+                     for role, text in parts)
+    return _TEMPLATES.get_template(_PAGE_TEMPLATE).render(
+        source=Markup(source),
+        type_error=f"Page '{page.id}' has unregistered type '{page.type}'." if page_type is None else None,
+    )

@@ -600,15 +600,15 @@ def test_html_escapes_web_only_text():
 def test_raw_markdown_wraps_only_section_titles_and_field_names():
     parts = [("text", "# T\n\n"), ("section-title", "## Basics"), ("text", "\n\n- "),
              ("field-name", "**label:**"), ("text", " *None.*\n")]
-    assert render_markdown_source_html(parts) == (
+    assert _tight(render_markdown_source_html(_page(), FIELDS, parts)) == (
         '<article class="pasta-page raw-markdown"><pre class="markdown-source"># T\n\n'
         '<span class="section-title">## Basics</span>\n\n- '
         '<strong class="field-name">**label:**</strong> *None.*\n</pre></article>')
 
 
 def test_raw_markdown_escapes_every_part_as_html():
-    out = render_markdown_source_html([("text", "# <b>T</b> & co\n\n"), ("section-title", "## A<i>"),
-                                       ("text", "\n\n- "), ("field-name", "**x&y:**")])
+    out = render_markdown_source_html(_page(), FIELDS, [("text", "# <b>T</b> & co\n\n"), ("section-title", "## A<i>"),
+                                                        ("text", "\n\n- "), ("field-name", "**x&y:**")])
     assert "<b>" not in out and "<i>" not in out
     assert "# &lt;b&gt;T&lt;/b&gt; &amp; co" in out
     assert '<span class="section-title">## A&lt;i&gt;</span>' in out
@@ -618,14 +618,14 @@ def test_raw_markdown_escapes_every_part_as_html():
 def test_raw_markdown_text_content_is_the_joined_markdown():
     parts = [("text", "# T\n\n```\n<x> & \"q\" 'a'\n```\n\n"), ("section-title", "## S"),
              ("text", "\n\n- "), ("field-name", "**k:**"), ("text", " v\n")]
-    out = render_markdown_source_html(parts)
+    out = render_markdown_source_html(_page(), FIELDS, parts)
     match = re.search(r'<pre class="markdown-source">(.*)</pre>', out, re.S)
     assert match is not None
     assert html.unescape(re.sub(r"<[^>]+>", "", match.group(1))) == "".join(text for _, text in parts)
 
 
 def test_raw_markdown_wraps_the_title_line_like_a_heading():
-    out = render_markdown_source_html([("page-title", "# A <b>"), ("text", "\n\n*t* · `s`\n")])
+    out = _tight(render_markdown_source_html(_page(), FIELDS, [("page-title", "# A <b>"), ("text", "\n\n*t* · `s`\n")]))
     assert out == ('<article class="pasta-page raw-markdown"><pre class="markdown-source">'
                    '<span class="page-title"># A &lt;b&gt;</span>\n\n*t* · `s`\n</pre></article>')
 
@@ -727,3 +727,15 @@ def test_an_edited_page_template_lands_on_the_next_render(tmp_path, monkeypatch)
     stamp = template.stat().st_mtime + 5
     os.utime(template, (stamp, stamp))
     assert render_page_html(page, FIELDS) == "<article>second</article>"
+
+
+def test_raw_markdown_of_an_unregistered_page_has_the_error_inside_its_article():
+    parts = [("page-title", "# R"), ("text", "\n\n*gone* · `reported`\n")]
+    out = render_markdown_source_html(_page(type="gone", status="reported"), None, parts)
+    assert _in_order(out, '<article class="pasta-page raw-markdown">', '<div class="type-error" role="alert">',
+                     "Page &#x27;p:1&#x27; has unregistered type &#x27;gone&#x27;.", html.escape(UNREGISTERED_TYPE_NOTE),
+                     '<pre class="markdown-source">', "</article>")
+    match = re.search(r'<pre class="markdown-source">(.*)</pre>', out, re.S)
+    assert match is not None
+    assert html.unescape(re.sub(r"<[^>]+>", "", match.group(1))) == "".join(text for _, text in parts)
+    assert 'class="type-error"' not in render_markdown_source_html(_page(), FIELDS, parts)

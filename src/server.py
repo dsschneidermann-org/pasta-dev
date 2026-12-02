@@ -46,7 +46,7 @@ from .pagetypes._registry import (
     workspace_guidance_fields,
 )
 from .render import build_ref_context, render_page_parts
-from .render_html import render_markdown_source_html, render_page_html, type_error_html
+from .render_html import render_markdown_source_html, render_page_html
 from .render_listing import render_archive_banner_html, render_board_html, render_nav_html, render_rows_html
 from .render_overview import render_overview_html
 from .serialize import page_to_dict
@@ -371,10 +371,7 @@ async def route_page(request: Request, workspaceIdPart: str, pageId: str, markdo
         markdown_view = markdown == "true"
         if markdown_view:
             body = render_markdown_source_html(
-                render_page_parts(page, page_type, ref_context=build_ref_context(workspace)))
-            if page_type is None:
-                # The error the MCP refuses the page with goes above its source, outside the copy.
-                body = type_error_html(f"Page '{pageId}' has unregistered type '{page.type}'.") + body
+                page, page_type, render_page_parts(page, page_type, ref_context=build_ref_context(workspace)))
         else:
             body = render_page_html(
                 page, page_type, build_ref_context(workspace, escape_plain_text=True))
