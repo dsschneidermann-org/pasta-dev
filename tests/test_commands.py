@@ -1,5 +1,7 @@
 """Unit tests for the pure write path (src.commands)."""
 
+from dataclasses import replace
+
 import pytest
 
 from src.commands import (
@@ -9,6 +11,7 @@ from src.commands import (
     command_arg_names,
     create_page,
     field_setter_edges,
+    first_allowed_status,
     is_field_setter,
     legal_commands,
     legal_field_setters,
@@ -868,6 +871,23 @@ def test_command_arg_names_split_required_and_optional_in_declaration_order():
     seal = _field_setter_page_type()
     assert command_arg_names(get_pagetype_command(seal, "addDesign")) == (
         ["blocks"], ["index", "precedingId"])
+
+
+def test_first_allowed_status_is_the_initial_status_when_legal_in_is_unset():
+    life = get_page_type("test-lifecycle")
+    assert first_allowed_status(life, get_pagetype_command(life, "askQuestion")) == "draft"
+
+
+def test_first_allowed_status_follows_fsm_order_not_legal_in_order():
+    life = get_page_type("test-lifecycle")
+    ask = get_pagetype_command(life, "askQuestion")
+    assert first_allowed_status(life, replace(ask, legal_in=("review", "planning"))) == "planning"
+
+
+def test_first_allowed_status_is_none_when_legal_in_names_no_declared_status():
+    life = get_page_type("test-lifecycle")
+    ask = get_pagetype_command(life, "askQuestion")
+    assert first_allowed_status(life, replace(ask, legal_in=("nowhere",))) is None
 
 
 def test_field_setter_edges_drop_legal_in_none_noise():

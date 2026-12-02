@@ -193,6 +193,14 @@ def command_arg_names(command: CommandSpec) -> tuple[list[str], list[str]]:
             [arg.name for arg in command.args if not arg.required])
 
 
+def first_allowed_status(page_type: PageType, command: CommandSpec) -> str | None:
+    """The earliest status in FSM order that `command.legal_in` names, or the FSM's initial status
+    when legal_in is unset; None when legal_in names no declared status."""
+    if command.legal_in is None:
+        return page_type.fsm.initial
+    return next((status for status in page_type.fsm.states if status in command.legal_in), None)
+
+
 def _field_setter_edge(page: Page, page_type: PageType, section: str, field: str,
                        command: CommandSpec, with_instruction: bool = True) -> dict[str, Any]:
     """One self-instructing `do` field edge: edge='field' with the (section, field), the field's
