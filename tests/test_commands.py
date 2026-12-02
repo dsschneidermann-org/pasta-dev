@@ -794,11 +794,11 @@ def test_field_setter_edges_group_blocks_and_carry_instructions():
     by_field = {(e["section"], e["field"]): e for e in edges}
 
     overview = by_field[("overview", "body")]
-    assert overview["kind"] == "field" and overview["command"] == "setOverview"
+    assert overview["edge"] == "field" and overview["command"] == "setOverview"
     assert overview["instruction"] == "the overview instruction"
 
     design = by_field[("design", "body")]
-    assert design["kind"] == "field" and design["instruction"] == "the design instruction"
+    assert design["edge"] == "field" and design["instruction"] == "the design instruction"
     # A blocks field is one edge naming one command - the whole field is authored through it.
     assert design["command"] == "addDesign"
     # The set, remove and reorder are never surfaced here; describeMutations reports them.
@@ -871,7 +871,7 @@ def test_field_setter_edges_omit_the_instruction_of_a_populated_field_when_asked
     by_field = {(e["section"], e["field"]): e
                 for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
     assert list(by_field[("overview", "body")]) == [
-        "pageId", "pageType", "kind", "section", "field", "command", "statusRevisionToken"]
+        "pageId", "pageType", "edge", "section", "field", "command", "statusRevisionToken"]
     assert by_field[("overview", "body")]["command"] == "setOverview"
     assert by_field[("design", "body")]["instruction"] == "the design instruction"
 

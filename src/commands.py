@@ -186,12 +186,12 @@ def command_arg_names(command: CommandSpec) -> tuple[list[str], list[str]]:
 
 def _field_setter_edge(page: Page, page_type: PageType, section: str, field: str,
                        command_name: str, with_instruction: bool = True) -> dict[str, Any]:
-    """One self-instructing `do` field edge: kind='field' with the (section, field), the field's
+    """One self-instructing `do` field edge: edge='field' with the (section, field), the field's
     instruction (its FieldSpec.description) and the single `command` that writes it, all inline -
     so a `next` consumer needs no describePageType round-trip to know what to author.
     `with_instruction=False` leaves the instruction out, for a field that is already written."""
     edge: dict[str, Any] = {
-        "pageId": page.id, "pageType": page.type, "kind": "field",
+        "pageId": page.id, "pageType": page.type, "edge": "field",
         "section": section, "field": field,
     }
     if with_instruction:
@@ -223,7 +223,7 @@ def field_setter_edges(page: Page, page_type: PageType,
     NOT passed - 'my children are unfinished' does not make my own authoring premature (a brief in
     `planning` must still surface askQuestion while its plan children are unready).
 
-    Every entry has one shape: `kind='field'` with the (section, field), the instruction, and the
+    Every entry has one shape: `edge='field'` with the (section, field), the instruction, and the
     single `command` that authors it (see `_field_setter_edge`). A field is one edge naming one
     command, because a field's whole authoring content is reachable in a single command - a blocks
     field takes its blocks as an array, and a list field's add carries the blocks its element is

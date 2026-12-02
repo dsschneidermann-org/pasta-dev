@@ -7,7 +7,7 @@ archives the page. After every step it prints the `do` / `blocked` /
 `humanGates` / `attention` rollup for the brief's whole subtree, so you can
 watch WHICH instructions the server hands an agent at WHICH stage.
 
-`do` edges are printed as SHAPES - kind, page type, commands, target field - with
+`do` edges are printed as SHAPES - edge, page type, commands, target field - with
 each field's instruction elided to `INSTRUCTION_WIDTH` characters. The point is
 to see the set of edges at a glance, not to re-read the descriptions; raise that
 constant (or pass --instructions) if you want more of each one.
@@ -179,7 +179,7 @@ def show(probe: Probe, step: str, brief_id: str, width: int) -> int:
     print(f"  do ({len(do)}):" if do else "  do: (none)")
     for edge in do:
         command = edge["command"]
-        if edge["kind"] == "field":
+        if edge["edge"] == "field":
             target = f"{edge['section']}.{edge['field']}"
             print(f"    {'field':<{_KIND_W}}{edge['pageType']:<{_TYPE_W}}{command:<{_CMDS_W}}"
                   f"{target:<{_TARGET_W}}{elide(edge.get('instruction'), width)}")

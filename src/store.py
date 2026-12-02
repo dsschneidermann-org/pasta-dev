@@ -1399,7 +1399,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
 
     `do` holds two edge shapes, each carrying a singular `command` - the same key `blocked`,
     `humanGates` and `attention` use, so all four lists read alike: a status TRANSITION
-    (`kind='transition'`, `command=<event>`) and a stage-relevant field setter (`kind='field'`
+    (`edge='transition'`, `command=<event>`) and a stage-relevant field setter (`edge='field'`
     with section/field/instruction inline - the field setters whose field must be authored to
     advance this stage; see `commands.field_setter_edges`).
 
@@ -1446,7 +1446,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
                 human_gates.append(edge)
             elif legal.get(command.name) and guard_reason is None:
                 do.append({"pageId": page.id, "pageType": page.type,
-                           "kind": "transition", "command": command.name,
+                           "edge": "transition", "command": command.name,
                            "statusRevisionToken": page.status_revision_token})
             else:
                 unmet = commands.unmet_requirements(page, command)
