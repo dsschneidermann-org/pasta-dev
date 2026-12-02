@@ -71,8 +71,15 @@ def command_arg_schema(command: CommandSpec) -> dict[str, Any]:
     }
 
 
+def _without_defaults(entry: dict[str, Any]) -> dict[str, Any]:
+    """`entry` without the keys whose value is a default - None, False or an empty list. Shallow: a
+    nested value such as a command's `args` schema is kept whole."""
+    return {key: value for key, value in entry.items()
+            if value is not None and value is not False and value != []}
+
+
 def _command_summary(command: CommandSpec) -> dict[str, Any]:
-    return {
+    return _without_defaults({
         "name": command.name,
         "kind": command.kind,
         # a short line on what the command does; a field setter's instruction is not here, it lives
@@ -93,7 +100,7 @@ def _command_summary(command: CommandSpec) -> dict[str, Any]:
         "requires": ([{"section": section, "field": field} for section, field in command.requires]
                      if isinstance(command, StatusTransitionCommand) else []),
         "args": command_arg_schema(command),
-    }
+    })
 
 
 def describe_fsm(page_type: PageType) -> dict[str, Any]:
@@ -120,7 +127,7 @@ def describe_page_type(page_type: PageType) -> dict[str, Any]:
                 "key": section.key,
                 "name": section.name,
                 "fields": [
-                    {
+                    _without_defaults({
                         "key": field_spec.key,
                         "kind": field_spec.kind,
                         "choices": list(field_spec.choices) if field_spec.choices else None,
@@ -138,7 +145,7 @@ def describe_page_type(page_type: PageType) -> dict[str, Any]:
                         "fixed": field_spec.fixed is not None,
                         "webOnly": field_spec.web_only,
                         "description": field_spec.description,
-                    }
+                    })
                     for field_spec in section.fields
                 ],
             }

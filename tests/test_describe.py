@@ -89,10 +89,42 @@ def test_describe_mutations_ignore_requirements_surfaces_gated_transition():
     assert skipped["beginPlanning"] is True
 
 
+def _is_default(value) -> bool:
+    return value is None or value is False or value == []
+
+
+def test_describe_page_type_leaves_out_default_keys():
+    """A key whose value is None, False or an empty list is left out of every field and command
+    entry - but never out of a command's args schema, which stays whole."""
+    for tag in ("test-fields", "test-flow", "test-lifecycle", "test-blocks", "test-element-blocks",
+                "test-child"):
+        described = describe_page_type(get_page_type(tag))
+        for section in described["sections"]:
+            for field in section["fields"]:
+                assert not [key for key, value in field.items() if _is_default(value)], (tag, field)
+        for command in described["commands"]:
+            assert not [key for key, value in command.items() if _is_default(value)], (tag, command)
+            assert command["args"]["additionalProperties"] is False
+
+
+def test_a_command_carries_only_the_keys_it_has():
+    set_summary = {c["name"]: c for c in describe_page_type(FLOW)["commands"]}["setSummary"]
+    assert set_summary["section"] == "summary" and set_summary["field"] == "body"
+    assert not {"event", "legalIn", "requires"} & set(set_summary)
+    # A status-locked content command keeps the statuses it is allowed in.
+    set_body = {c["name"]: c for c in describe_page_type(FIELDS)["commands"]}["setBody"]
+    assert set_body["legalIn"] == ["active"]
+    lifecycle = {c["name"]: c for c in describe_page_type(get_page_type("test-lifecycle"))["commands"]}
+    begin = lifecycle["beginPlanning"]
+    assert begin["event"] == "beginPlanning"
+    assert {"section": "summary", "field": "body"} in begin["requires"]
+    assert not {"section", "field", "legalIn"} & set(begin)
+
+
 def test_describe_page_type_reports_a_fixed_field():
     sections = {section["key"]: section for section in describe_page_type(FIELDS)["sections"]}
     assert sections["notice"]["fields"][0]["fixed"] is True
-    assert sections["basics"]["fields"][2]["fixed"] is False      # the ordinary prose body
+    assert "fixed" not in sections["basics"]["fields"][2]         # the ordinary prose body
 
 
 def test_describe_page_type_reports_a_web_only_field_but_not_its_text():
@@ -100,7 +132,7 @@ def test_describe_page_type_reports_a_web_only_field_but_not_its_text():
     sections = {section["key"]: section for section in described["sections"]}
     presentation = sections["presentation"]["fields"][0]
     assert presentation["fixed"] is True and presentation["webOnly"] is True
-    assert sections["notice"]["fields"][0]["webOnly"] is False
+    assert "webOnly" not in sections["notice"]["fields"][0]
     assert "Fixture presentation" not in str(described)
 
 
@@ -170,9 +202,9 @@ def test_describe_reports_block_bearing_element_fields():
     # The pre-existing keys are untouched beside it.
     assert field["elementFields"] == ["text", "snippet", "detail", "status"]
     assert field["elementStates"] == ["todo", "done", "skipped"]
-    # A list declaring none reports None rather than an empty list.
+    # A list declaring none leaves the key out.
     plain = describe_page_type(get_page_type("test-fields"))["sections"][1]["fields"][0]
-    assert plain["elementBlocks"] is None
+    assert "elementBlocks" not in plain
 
 
 def test_a_blocks_add_describes_its_whole_vocabulary():
@@ -238,7 +270,7 @@ def test_a_blocks_field_reports_its_kinds():
     element = _fields_of("test-element-blocks")
     # A non-blocks field reports none, and an element one still reports its kinds by name.
     items = element[("items", "items")]
-    assert items["blockKinds"] is None
+    assert "blockKinds" not in items
     assert items["elementBlocks"] == [
         {"field": "snippet", "kinds": ["code"]},
         {"field": "detail", "kinds": ["paragraph", "code", "list"]},
