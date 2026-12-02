@@ -1134,7 +1134,7 @@ def test_mutate_page_batch_does_not_count_an_element_status_change_as_a_transiti
 def test_next_actions_withholds_child_field_setters_until_parent_unlocks(STORE):
     """A pinned child stays silent in the subtree rollup until its parent unlocks its stage.
 
-    The child's markReady is gated on BOTH content (a step) and a ParentStateGuard. While the parent
+    The child's markReady is gated on BOTH content (a step) and a hold. While the parent
     is still `draft` no authoring on the child can fire it, so its addStep is withheld from `do` and
     the blocked reason names the parent rather than the unauthored field - the child does not
     advertise work that is not due yet.
@@ -1180,6 +1180,37 @@ def test_next_actions_child_guard_does_not_withhold_field_setters(STORE):
     assert store.get_page(STORE.load_workspace(workspace.id), child.id).status == "draft"   # the guard's unmet condition
     actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     assert "addPart" in {e["command"] for e in actions["do"] if e["pageId"] == parent.id}
+
+
+def test_a_held_transition_is_refused_with_the_holds_message(STORE):
+    workspace = STORE.create_workspace("demo")
+    child = _child(STORE.create_page(workspace.id, "test-lifecycle", "F"), "test-child")
+    _mutate(STORE, workspace.id, child.id, [{"command": "addStep", "args": {"text": "s"}}])
+    with pytest.raises(IllegalCommandError,
+                       match="the test-lifecycle parent must be in planning or later"):
+        _mutate(STORE, workspace.id, child.id, [{"command": "markReady"}])
+
+
+def test_a_parent_guard_holds_only_its_transition(STORE):
+    """A plain parent guard hides nothing: the fields its transition requires stay in do, and
+    missing content outranks it in the blocked reason - as for a child or link guard."""
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    page = STORE.create_page(workspace.id, "test-element-blocks", "E", parent.id).page
+    actions = store.next_actions(STORE.load_workspace(workspace.id), page.id)
+    assert "addItem" in {e["command"] for e in actions["do"] if e["edge"] == "field"}
+    reason = {e["command"]: e["reason"] for e in actions["blocked"]}["markReady"]
+    assert reason == "requires: items.items (addItem)"
+
+    flow = STORE.create_page(workspace.id, "test-flow", "Evidence").page
+    _mutate(STORE, workspace.id, page.id, [
+        {"command": "addItem", "args": {"text": "i"}},
+        {"command": "addLink", "args": {"toId": flow.id, "role": "evidence"}}])
+    actions = store.next_actions(STORE.load_workspace(workspace.id), page.id)
+    reason = {e["command"]: e["reason"] for e in actions["blocked"]}["markReady"]
+    assert reason.startswith("the test-lifecycle parent must be in building or later")
+    with pytest.raises(IllegalCommandError, match="building or later"):
+        _mutate(STORE, workspace.id, page.id, [{"command": "markReady"}])
 
 
 def test_next_actions_terminal_state_has_no_field_setters(STORE):

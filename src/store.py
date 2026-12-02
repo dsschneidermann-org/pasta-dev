@@ -1021,11 +1021,13 @@ class Store:
     def _first_guard_failure(workspace: Workspace, page: Page, command: CommandSpec) -> str | None:
         """The message of the first cross-page guard `command` fails on `page`, or None if all pass.
 
-        Checks the command's child-state guards (looking down at `page`'s children), then its link
-        guards (looking across at the pages `page` links to), then its parent-state guards (looking
-        up at `page`'s parent) - the three below, in that order.
+        Checks the command's hold (looking up at `page`'s parent), then its child-state guards
+        (looking down at `page`'s children), then its link guards (looking across at the pages
+        `page` links to), then its parent-state guards (looking up at `page`'s parent) - the four
+        below, in that order.
         """
-        return (Store._child_guard_failure(workspace, page, command)
+        return (Store._hold_failure(workspace, page, command)
+                or Store._child_guard_failure(workspace, page, command)
                 or Store._link_guard_failure(workspace, page, command)
                 or Store._parent_guard_failure(workspace, page, command))
 
@@ -1079,9 +1081,8 @@ class Store:
     def _parent_guard_failure(workspace: Workspace, page: Page, command: CommandSpec) -> str | None:
         """The message of the first PARENT-state guard `command` fails on `page`, or None.
 
-        Looks UP at `page`'s parent. A failure says this page's stage has not been unlocked yet -
-        nothing authored HERE can clear it - so `next_actions` also withholds the field setters that
-        would only serve this transition (see `commands.field_setter_edges`).
+        Looks UP at `page`'s parent. A failure holds this one transition and withholds nothing, like
+        a child or link guard; a hold is what keeps a page waiting (see `_hold_failure`).
         """
         if not isinstance(command, StatusTransitionCommand):
             return None
@@ -1093,6 +1094,23 @@ class Store:
                 continue
             if parent.status not in parent_guard.required_statuses:
                 return f"{parent_guard.message} ('{parent.id}' is '{parent.status}')"
+        return None
+
+    @staticmethod
+    def _hold_failure(workspace: Workspace, page: Page, command: CommandSpec) -> str | None:
+        """The message of the first hold `command` fails on `page`, or None.
+
+        Looks UP at `page`'s parent like a parent guard, but a failure means the page is on hold in
+        the status this transition leaves, so `next_actions` withholds that status's fields too.
+        """
+        if not isinstance(command, StatusTransitionCommand):
+            return None
+        parent = workspace.pages.get(page.parent_id) if page.parent_id else None
+        for hold in command.holds:
+            if parent is None or parent.type != hold.parent_type:
+                continue
+            if parent.status not in hold.required_statuses:
+                return f"{hold.message} ('{parent.id}' is '{parent.status}')"
         return None
 
     @staticmethod
@@ -1424,21 +1442,21 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
         allowed = fsm.allowed_events(page_type.fsm, page.status)
         legal = commands.legal_commands(page, page_type)
         setters = commands.legal_field_setters(page_type, legal)
-        # Events barred by this page's PARENT not having reached the required stage. Nothing
-        # authored here can clear one, so the content they require is not this page's work yet
-        # and its setters are withheld from `do` (see the field_setter_edges call below).
-        parent_blocked: set[str] = set()
+        # Events whose hold fails: the page is on hold in this status, so the content those
+        # transitions require is not this page's work yet and is withheld from `do`.
+        held: set[str] = set()
         for command in page_type.commands:
             if not isinstance(command, StatusTransitionCommand):
                 continue
             if command.event not in allowed:
                 continue                        # not available from the current status
-            parent_reason = Store._parent_guard_failure(workspace, page, command)
-            if parent_reason is not None:
-                parent_blocked.add(command.event)
-            # Same precedence as _first_guard_failure: child, then link, then parent guards.
-            guard_reason = (Store._child_guard_failure(workspace, page, command)
-                            or Store._link_guard_failure(workspace, page, command) or parent_reason)
+            hold_reason = Store._hold_failure(workspace, page, command)
+            if hold_reason is not None:
+                held.add(command.event)
+            # Same order as _first_guard_failure: hold, then child, link and parent guards.
+            guard_reason = (hold_reason or Store._child_guard_failure(workspace, page, command)
+                            or Store._link_guard_failure(workspace, page, command)
+                            or Store._parent_guard_failure(workspace, page, command))
             if command.agency == "human":
                 edge = {"pageId": page.id, "pageType": page.type, "command": command.name,
                         "statusRevisionToken": page.status_revision_token}
@@ -1451,11 +1469,10 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
                            "statusRevisionToken": page.status_revision_token})
             else:
                 unmet = commands.unmet_requirements(page, command)
-                if parent_reason is not None:
-                    # A parent-state guard OUTRANKS unmet content here: while the parent has not
-                    # unlocked this stage the content is not the fix, and its setters are absent
-                    # from `do` - so naming the fields would point at work that is not due yet.
-                    reason = parent_reason
+                if hold_reason is not None:
+                    # A failing hold OUTRANKS unmet content: while the page is on hold the content
+                    # is not the fix, and its setters are absent from `do`.
+                    reason = hold_reason
                 elif unmet:
                     reason = commands.requires_reason(unmet, setters)
                 else:
@@ -1465,7 +1482,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
                                 "statusRevisionToken": page.status_revision_token})
         # Field setters whose field must be authored to advance this stage also enter `do`.
         do.extend(commands.field_setter_edges(
-            page, page_type, parent_blocked,
+            page, page_type, held,
             omit_populated_instructions=omit_populated_instructions))
         attention.extend(Store._page_attention(page, page_type))
 
