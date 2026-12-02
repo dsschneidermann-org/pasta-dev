@@ -203,10 +203,10 @@ def first_allowed_status(page_type: PageType, command: CommandSpec) -> str | Non
 
 def _field_setter_edge(page: Page, page_type: PageType, section: str, field: str,
                        command: CommandSpec, with_instruction: bool = True) -> dict[str, Any]:
-    """One self-instructing `do` field edge: edge='field' with the (section, field), the field's
-    instruction (its FieldSpec.description), the single `command` that writes it, and that command's
-    `requiredArgs` and `optionalArgs` - the argument names to call that command with. An
-    argument's shape - its type, allowed values or array items - is not on the edge.
+    """One self-instructing `do` or `optional` field edge: edge='field' with the (section, field),
+    the field's instruction (its FieldSpec.description), the single `command` that writes it, and
+    that command's `requiredArgs` and `optionalArgs` - the argument names to call that command
+    with. An argument's shape - its type, allowed values or array items - is not on the edge.
     `with_instruction=False` leaves the instruction out, for a field that is already written; the
     argument lists stay, since every write needs them."""
     edge: dict[str, Any] = {
@@ -283,6 +283,28 @@ def field_setter_edges(page: Page, page_type: PageType,
                 with_instruction=not (omit_populated_instructions and _is_populated(
                     page.sections.get(section, {}).get(field))))
             for (section, field), command in setters.items()]
+
+
+def optional_field_setter_edges(page: Page, page_type: PageType, *,
+                                omit_populated_instructions: bool = False) -> list[dict[str, Any]]:
+    """The `optional` edges for `page` in its current status (pure).
+
+    One per field setter legal now whose (section, field) no status transition of the page type
+    requires, offered only in the setter's first allowed status - so a field the work may or may not
+    need is named in the stage it belongs to, never in `do`. Same shape as a `do` field edge;
+    `omit_populated_instructions` drops the instruction of a field that already holds content.
+    """
+    required = {section_field
+                for command in page_type.commands if _is_status_transition(command)
+                for section_field in command.requires}
+    setters = legal_field_setters(page_type, legal_commands(page, page_type))
+    return [_field_setter_edge(
+                page, page_type, section, field, command,
+                with_instruction=not (omit_populated_instructions and _is_populated(
+                    page.sections.get(section, {}).get(field))))
+            for (section, field), command in setters.items()
+            if (section, field) not in required
+            and first_allowed_status(page_type, command) == page.status]
 
 
 def batch_args(entry: dict[str, Any]) -> dict[str, Any]:
