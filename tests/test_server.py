@@ -85,14 +85,15 @@ def test_end_to_end_authoring_flow(mcp):
     assert any(w["id"] == workspace_id for w in call(mcp, "listWorkspaces"))
 
 
-def test_describe_mutations_marks_availability(mcp):
+def test_describe_mutations_lists_the_current_status(mcp):
     workspace = call(mcp, "createWorkspace", {"name": "demo"})
     page = call(mcp, "createPage",
                 {"workspaceId": workspace["id"], "type": "test-flow", "title": "A change"})
     mutations = call(mcp, "describeMutations", {"workspaceId": workspace["id"], "pageId": page["id"]})
-    availability = {entry["name"]: entry["available"] for entry in mutations["commands"]}
-    assert availability["open"] is True        # legal from draft
-    assert availability["close"] is False      # not legal until open
+    names = {entry["name"] for entry in mutations["commands"]}
+    assert "open" in names                     # legal from draft
+    assert "close" not in names                # a transition out of `open`, not out of draft
+    assert not [entry for entry in mutations["commands"] if "available" in entry]
 
 
 def test_illegal_mutation_surfaces_as_tool_error(mcp):
@@ -113,11 +114,11 @@ def test_lifecycle_transition_blocked_until_required_fields(mcp):
 
     child_id = page["children"][0]["id"]
 
-    # beginPlanning requires a summary - describeMutations advertises it as unavailable,
+    # beginPlanning requires a summary - describeMutations lists it with its requires,
     # and the tool call is rejected.
     mutations = call(mcp, "describeMutations", {"workspaceId": wid, "pageId": pid})
-    availability = {entry["name"]: entry["available"] for entry in mutations["commands"]}
-    assert availability["beginPlanning"] is False
+    begin = next(entry for entry in mutations["commands"] if entry["name"] == "beginPlanning")
+    assert {"section": "summary", "field": "body"} in begin["requires"]
     with pytest.raises(ToolError):
         _mutate(mcp, {"workspaceId": wid, "pageId": pid, "commands": [{"command": "beginPlanning"}]})
 
