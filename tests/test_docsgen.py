@@ -17,6 +17,7 @@ from src.commands import create_page, legal_commands
 from src.docsgen import (
     STATES_INDEX_STEM,
     _bullet,
+    _command_line,
     _field_line,
     _seed_page,
     all_state_docs,
@@ -293,3 +294,17 @@ def test_field_line_renders_a_list_field_from_its_element_fields():
              "choices": None, "elementFields": ["text"], "elementStates": None,
              "elementBlocks": None, "blockKinds": None}
     assert _field_line(field) == "  - `items` *(list)* · element fields: `text`"
+
+
+def test_field_line_renders_a_field_with_only_its_required_keys():
+    # describePageType leaves out a key whose value is a default, so a plain field arrives bare.
+    field = {"key": "body", "kind": "prose", "description": "a prose body"}
+    assert _field_line(field) == "  - `body` *(prose)* - a prose body"
+
+
+def test_command_line_renders_a_command_without_requires_or_legal_in():
+    command = {"name": "setBody", "kind": "set_prose", "description": "set the body",
+               "args": {"properties": {"statusRevisionToken": {}, "text": {}},
+                        "required": ["statusRevisionToken", "text"]}}
+    assert _command_line(command) == (
+        "- `setBody(statusRevisionToken, text)` *(set_prose)* - set the body")
