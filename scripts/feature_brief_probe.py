@@ -3,7 +3,7 @@
 Drives a real feature-brief through its whole lifecycle against a running
 pasta MCP endpoint - draft -> grounding -> spec -> planning -> planReview ->
 building -> review -> done - authoring the content each stage gates on, then
-archives the page. After every step it prints the `do` / `blocked` /
+archives the page. After every step it prints the `do` / `optional` / `blocked` /
 `humanGates` / `attention` rollup for the brief's whole subtree, so you can
 watch WHICH instructions the server hands an agent at WHICH stage.
 
@@ -13,9 +13,8 @@ to see the set of edges at a glance, not to re-read the descriptions; raise that
 constant (or pass --instructions) if you want more of each one.
 
 What it is good for: confirming stage-scoping by eye. Each pinned child is held
-by a ParentStateGuard on its finalize transition, and next_actions withholds the
-field setters of a parent-gated transition - so the children come online one
-stage at a time:
+by a hold on its finalize transition, and next_actions offers nothing in the
+status of a page on hold - so the children come online one stage at a time:
 
     grounding  ->  the brief's four grounding setters, all three children silent
     spec       ->  the feature-spec's setters (+ askQuestion); NO addStep/addCase
@@ -171,6 +170,7 @@ def show(probe: Probe, step: str, brief_id: str, width: int) -> int:
     actions = probe.call("nextActions", workspaceId=probe.workspace_id, pageId=brief_id)
     do, blocked = actions["do"], actions["blocked"]
     gates, attention = actions["humanGates"], actions["attention"]
+    optional = actions["optional"]
 
     print(f"\n{'=' * 100}")
     print(f"== {step}   [brief status: {status}]")
@@ -185,6 +185,12 @@ def show(probe: Probe, step: str, brief_id: str, width: int) -> int:
                   f"{target:<{_TARGET_W}}{elide(edge.get('instruction'), width)}")
         else:
             print(f"    {'transition':<{_KIND_W}}{edge['pageType']:<{_TYPE_W}}{command}")
+
+    print(f"  optional ({len(optional)}):" if optional else "  optional: (none)")
+    for edge in optional:
+        target = f"{edge['section']}.{edge['field']}"
+        print(f"    {'field':<{_KIND_W}}{edge['pageType']:<{_TYPE_W}}{edge['command']:<{_CMDS_W}}"
+              f"{target:<{_TARGET_W}}{elide(edge.get('instruction'), width)}")
 
     print(f"  blocked ({len(blocked)}):" if blocked else "  blocked: (none)")
     for edge in blocked:
