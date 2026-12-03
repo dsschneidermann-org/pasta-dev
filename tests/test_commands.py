@@ -16,7 +16,6 @@ from src.commands import (
     is_field_setter,
     legal_commands,
     legal_field_setters,
-    optional_field_setter_edges,
     requires_reason,
     resolve_anchored_slot,
 )
@@ -890,45 +889,6 @@ def test_first_allowed_status_is_none_when_legal_in_names_no_declared_status():
     life = get_page_type("test-lifecycle")
     ask = get_pagetype_command(life, "askQuestion")
     assert first_allowed_status(life, replace(ask, legal_in=("nowhere",))) is None
-
-
-def test_optional_edges_offer_a_field_no_transition_requires_in_its_first_allowed_status():
-    life = get_page_type("test-lifecycle")
-    draft = create_page(life, "F", None, make_counter())
-    edges = optional_field_setter_edges(draft, life)
-    assert [e["command"] for e in edges] == ["askQuestion"]
-    assert list(edges[0]) == ["pageId", "pageType", "edge", "section", "field", "instruction",
-                              "command", "requiredArgs", "optionalArgs", "statusRevisionToken"]
-    assert edges[0]["edge"] == "field" and edges[0]["instruction"]
-    planning = create_page(life, "F", None, make_counter())
-    planning.status = "planning"
-    assert optional_field_setter_edges(planning, life) == []
-
-
-def test_optional_edges_never_include_a_field_a_transition_requires():
-    """test-child's markReady requires steps.items, so addStep is do work and never optional."""
-    child = new_child(make_counter())
-    assert [e["command"] for e in optional_field_setter_edges(child, CHILD)] == [
-        "addCheck", "addNote", "addDecisions"]
-
-
-def test_optional_edges_in_a_terminal_initial_status_need_legal_in_to_name_it():
-    """test-fields starts in its terminal `active`, and every setter names it in legal_in."""
-    assert {e["command"] for e in optional_field_setter_edges(new_fields(), FIELDS)} == {
-        "setLabel", "setKind", "setBody", "addItem"}
-    unscoped = replace(FIELDS, commands=tuple(
-        replace(c, legal_in=None) if c.name == "setLabel" else c for c in FIELDS.commands))
-    assert "setLabel" not in {e["command"] for e in optional_field_setter_edges(new_fields(), unscoped)}
-
-
-def test_optional_edges_omit_the_instruction_of_a_populated_field_when_asked():
-    life = get_page_type("test-lifecycle")
-    draft = create_page(life, "F", None, make_counter())
-    draft.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
-    (trimmed,) = optional_field_setter_edges(draft, life, omit_populated_instructions=True)
-    assert trimmed["command"] == "askQuestion" and "instruction" not in trimmed
-    (full,) = optional_field_setter_edges(draft, life)
-    assert full["instruction"]
 
 
 def test_available_offers_a_setter_for_a_field_no_transition_requires_in_its_first_allowed_status():

@@ -1213,40 +1213,41 @@ def test_a_parent_guard_holds_only_its_transition(STORE):
         _mutate(STORE, workspace.id, page.id, [{"command": "markReady"}])
 
 
-def test_next_actions_lists_optional_edges_beside_do(STORE):
+def test_next_actions_lists_available_edges_beside_do(STORE):
     workspace = STORE.create_workspace("demo")
     result = STORE.create_page(workspace.id, "test-lifecycle", "F")
     parent, child = result.page, _child(result, "test-child")
     actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
-    assert list(actions)[:5] == ["do", "optional", "blocked", "humanGates", "attention"]
-    assert [e["command"] for e in actions["optional"] if e["pageId"] == parent.id] == ["askQuestion"]
+    assert list(actions)[:5] == ["do", "available", "blocked", "humanGates", "attention"]
+    assert [e["command"] for e in actions["available"] if e["pageId"] == parent.id] == ["askQuestion"]
     # The pinned child is on hold while its parent is in draft.
-    assert [e for e in actions["optional"] if e["pageId"] == child.id] == []
+    assert [e for e in actions["available"] if e["pageId"] == child.id] == []
 
     _mutate(STORE, workspace.id, parent.id, [
         {"command": "setSummary", "args": {"text": "x"}}, {"command": "beginPlanning"}])
     actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
-    assert [e["command"] for e in actions["optional"] if e["pageId"] == child.id] == [
+    assert [e["command"] for e in actions["available"] if e["pageId"] == child.id] == [
         "addCheck", "addNote", "addDecisions"]
     # askQuestion is offered in draft only: the first status it is legal in.
-    assert [e for e in actions["optional"] if e["pageId"] == parent.id] == []
+    assert [e for e in actions["available"] if e["pageId"] == parent.id] == []
 
 
-def test_next_actions_always_carries_the_optional_list(STORE):
+def test_next_actions_always_carries_the_available_list(STORE):
     workspace = STORE.create_workspace("demo")
     STORE.create_page(workspace.id, "test-flow", "C")
-    assert "optional" in store.next_actions(STORE.load_workspace(workspace.id))
+    assert "available" in store.next_actions(STORE.load_workspace(workspace.id))
 
 
-def test_next_actions_trims_a_populated_optional_fields_instruction_when_asked(STORE):
+def test_next_actions_trims_a_populated_available_fields_instruction_when_asked(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
     _mutate(STORE, workspace.id, parent.id, [{"command": "askQuestion", "args": {"text": "?"}}])
     loaded = STORE.load_workspace(workspace.id)
     trimmed = store.next_actions(loaded, parent.id, omit_populated_instructions=True)
-    (edge,) = [e for e in trimmed["optional"] if e["pageId"] == parent.id]
-    assert edge["command"] == "askQuestion" and "instruction" not in edge
-    (edge,) = [e for e in store.next_actions(loaded, parent.id)["optional"] if e["pageId"] == parent.id]
+    edge = next(e for e in trimmed["available"] if e["pageId"] == parent.id and e["command"] == "askQuestion")
+    assert "instruction" not in edge
+    full = store.next_actions(loaded, parent.id)
+    edge = next(e for e in full["available"] if e["pageId"] == parent.id and e["command"] == "askQuestion")
     assert edge["instruction"]
 
 
@@ -1260,7 +1261,7 @@ def test_a_page_on_hold_can_still_take_its_other_transitions(STORE):
     def mine(edges):
         return [e for e in edges if e["pageId"] == nested.id]
     assert [e["command"] for e in mine(actions["do"])] == ["abandon"]
-    assert mine(actions["optional"]) == []
+    assert mine(actions["available"]) == []
     reason = {e["command"]: e["reason"] for e in mine(actions["blocked"])}["beginPlanning"]
     assert reason.startswith("the parent test-lifecycle must be in planning or later")
     _mutate(STORE, workspace.id, nested.id, [{"command": "setSummary", "args": {"text": "x"}}])
