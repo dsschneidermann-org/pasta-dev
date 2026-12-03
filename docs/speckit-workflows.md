@@ -230,49 +230,49 @@ Every status also lists `abandon` under humanGates, except on `speckit-tasks`.
 
 **speckit-idea**
 
-| status | do | blocked | humanGates |
-|---|---|---|---|
-| `prepare` | proceed | none | none |
-| `intake` | fill intake: source, type, captured, restated, origin / questions: items | beginResearch (its fields) | skipResearch |
-| `research` | fill research: confidence, findings, against | beginDefine (its fields) | none |
-| `define` | fill problem: statement, users, stakeholders, goals, nonGoals, metrics, inaction | beginShape (its fields) | none |
-| `shape` | fill concept: options, recommended, recommendation, outOfScope, assumptions | beginDecide (its fields) | none |
-| `decide` | fill decision: verdict, scorecard, rationale | submitVerdict (its fields) | none |
-| `verdictReview` | fill handoff: summary; reviseVerdict | none | close (needs the handoff), supplyFacts(stage, text) |
-| `clarifying` | redecide | none | none |
+| status | do | optional | blocked | humanGates |
+|---|---|---|---|---|
+| `prepare` | proceed | none | none | none |
+| `intake` | fill intake: source, type, captured, restated, origin / questions: items | none | beginResearch (its fields) | skipResearch |
+| `research` | fill research: confidence, findings, against | addSource | beginDefine (its fields) | none |
+| `define` | fill problem: statement, users, stakeholders, goals, nonGoals, metrics, inaction | none | beginShape (its fields) | none |
+| `shape` | fill concept: options, recommended, recommendation, outOfScope, assumptions | none | beginDecide (its fields) | none |
+| `decide` | fill decision: verdict, scorecard, rationale | none | submitVerdict (its fields) | none |
+| `verdictReview` | fill handoff: summary; reviseVerdict | none | none | close (needs the handoff), supplyFacts(stage, text) |
+| `clarifying` | redecide | addFact | none | none |
 
 **speckit-spec**
 
-| status | do | blocked | humanGates |
-|---|---|---|---|
-| `prepare` | proceed | none | none |
-| `specify` | fill input: description / stories: items / edges: items / requirements: functional / success: outcomes / assumptions: items / quality: result | submitSpec (its fields) | none |
-| `clarify` | reviseSpec | none | approveSpec(direction) |
-| `plan` | fill plan: summary, context, constitutionCheck, structure / research: decisions / quickstart: guide | submitPlan (its fields) | none |
-| `checklist` | reviseSpec; revisePlan | none | approvePlan |
-| `tasks` | nothing; the work is on the child | beginAnalyze (child ready) | skipAnalyze, once the child is ready |
-| `analyze` | beginImplement(report); reviseSpec; revisePlan; reviseTasks | none; beginImplement once a finding is recorded, until every one is resolved or accepted | none |
-| `implement` | reviseSpec; revisePlan; reviseTasks | beginConverge (child tasks done/skipped) | none |
-| `converge` | fill convergence: summaries; appendWork(summary); requestChanges; reviseSpec; revisePlan | none | ship (needs the summary; held once a task is appended, until it is done) |
+| status | do | optional | blocked | humanGates |
+|---|---|---|---|---|
+| `prepare` | proceed | none | none | none |
+| `specify` | fill input: description / stories: items / edges: items / requirements: functional / success: outcomes / assumptions: items / quality: result | addEntity, askQuestion | submitSpec (its fields) | none |
+| `clarify` | reviseSpec | none | none | approveSpec(direction) |
+| `plan` | fill plan: summary, context, constitutionCheck, structure / research: decisions / quickstart: guide | addComplexity, addDataEntity, addContract | submitPlan (its fields) | none |
+| `checklist` | reviseSpec; revisePlan | addCheck | none | approvePlan |
+| `tasks` | nothing; the work is on the child | none | beginAnalyze (child ready) | skipAnalyze, once the child is ready |
+| `analyze` | beginImplement(report); reviseSpec; revisePlan; reviseTasks | none | none; beginImplement once a finding is recorded, until every one is resolved or accepted | none |
+| `implement` | reviseSpec; revisePlan; reviseTasks | setPullRequestUrl | beginConverge (child tasks done/skipped) | none |
+| `converge` | fill convergence: summaries; appendWork(summary); requestChanges; reviseSpec; revisePlan | none | none | ship (needs the summary; held once a task is appended, until it is done) |
 
 **speckit-tasks**
 
-| status | do | blocked | humanGates |
-|---|---|---|---|
-| `waiting` | nothing | openTasks (parent in tasks) | none |
-| `drafting` | fill tasks: items, execution | markReady (its fields) | none |
-| `ready` | reviseTasks, while the parent is in tasks | closeTasks (parent in shipped/abandoned) | none |
+| status | do | optional | blocked | humanGates |
+|---|---|---|---|---|
+| `waiting` | nothing | none | openTasks (parent in tasks) | none |
+| `drafting` | fill tasks: items, execution | none | markReady (its fields) | none |
+| `ready` | reviseTasks, while the parent is in tasks | addFinding | closeTasks (parent in shipped/abandoned) | none |
 
 **speckit-bug**
 
-| status | do | blocked | humanGates |
-|---|---|---|---|
-| `prepare` | proceed | none | none |
-| `assess` | fill report: source, body / triage: verdict, severity, rationale / symptom: body / reproduction: steps / cause: codePaths, hypothesis, confidence / remediation: preferred, files, tests, risks | submitAssessment (its fields); submitAsInvalid (its fields) | none |
-| `assessmentReview` | reassess | none | approveAssessment (needs a remediation, so never on an invalid report), closeInvalid |
-| `fix` | fill fix: status, summary, changes, tests, verification; reassess | submitFix (its fields) | none |
-| `test` | fill verification: result, summary, checks, recommendation; reassess | submitResult (its fields) | none |
-| `resultReview` | refix; retest; reassess | none | close |
+| status | do | optional | blocked | humanGates |
+|---|---|---|---|---|
+| `prepare` | proceed | none | none | none |
+| `assess` | fill report: source, body / triage: verdict, severity, rationale / symptom: body / reproduction: steps / cause: codePaths, hypothesis, confidence / remediation: preferred, files, tests, risks | addAlternative, askQuestion | submitAssessment (its fields); submitAsInvalid (its fields) | none |
+| `assessmentReview` | reassess | none | none | approveAssessment (needs a remediation, so never on an invalid report), closeInvalid |
+| `fix` | fill fix: status, summary, changes, tests, verification; reassess | addHighlights, addDeviation, addFollowUp | submitFix (its fields) | none |
+| `test` | fill verification: result, summary, checks, recommendation; reassess | addExcerpts, addResidualRisk | submitResult (its fields) | none |
+| `resultReview` | refix; retest; reassess | none | none | close |
 
 
 Every open question flagged `needsHuman` also shows under attention on its page, at any status.

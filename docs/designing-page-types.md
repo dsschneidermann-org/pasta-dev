@@ -93,8 +93,17 @@ optionally the statuses it is allowed in. Names follow the field they write:
   and every test case has passed or been skipped). It ignores archived children and
   fails while no live child of its type exists, so a parent can't pass a gate over
   children it never created. Archiving a child is how it is dropped.
-- A **parent guard** keeps a child locked until its parent reaches a given status (no plan
-  steps can be written until the brief is in planning).
+- A **parent guard** holds one transition until the child's parent is in one of the listed
+  statuses. The rest of the child's work goes on: the fields of the status it is in are
+  still offered, so the agent can do the work and then wait to leave (a task list closes
+  once its spec has shipped).
+- A **hold** keeps the child waiting in a status until its parent reaches a stage. While
+  the parent is outside the listed statuses, the held transition can't fire and none of
+  that status's fields are offered. Use it for a child that exists before its stage
+  starts (pinned plans are held until their brief reaches planning). A held transition
+  must be the only transition out of its status.
+- To choose, ask: should the agent fill this status's fields before the parent gets
+  there? If not, use a hold; if so, use a parent guard.
 - A **link guard** holds a transition until the page links, with a given role, to a live
   page of a given type. A link to an archived page or to a page of another type does not
   count.
@@ -116,10 +125,14 @@ lines in every theme.
 ## 2. How the workflow drives an agent
 
 You do not write a script of steps. The system recomputes what comes next from the
-declaration after every change and gives the agent four lists:
+declaration after every change and gives the agent five lists:
 
 - **do**: agent transitions that are legal now, plus the setters for fields that a
   transition *out of the current status* requires, each with that field's instruction.
+- **optional**: setters for fields no transition requires, each offered in the first
+  status its command is legal in (the earliest status its `legal_in` names, or the
+  initial status when `legal_in` is unset), with that field's instruction. Not offered
+  while the page is on hold.
 - **blocked**: agent transitions that can't fire yet, with the reason (missing fields,
   an unfinished child, the parent status still needed).
 - **humanGates**: human edges. The agent works up to them and stops.
@@ -127,10 +140,12 @@ declaration after every change and gives the agent four lists:
   with its `needsHuman` flag set, such as an escalated open question.
 
 What this means for your design:
-- **The agent is only prompted to fill a field in a stage if the transition leaving that
-  stage requires it.** If work belongs to a stage, put its field in that exit edge's
-  `requires`. Work that isn't a field (writing code, running tests) belongs in the
-  status guidance.
+- **The agent is told to fill a field in a stage (`do`) only if the transition leaving
+  that stage requires it.** If work belongs to a stage, put its field in the `requires`
+  of the transition leaving it. A field no transition requires is offered as optional in
+  the first status its setter is legal in, so give its setter a `legal_in` that starts at
+  the stage the field belongs to. Work that isn't a field (writing code, running tests)
+  belongs in the status guidance.
 - Element transitions, flag setters, removes and reorders never appear in `do`. The
   agent finds them when it asks what it can run on a page.
 - Field instructions and status guidance *are* the agent's instructions. Write them as
@@ -171,7 +186,8 @@ pagetype <tag> "<Display name>"
     <from>[|<from>] --<event>/<agency>--> <to>
         requires: <section.field>, ...
         guard child <type>: <section.field> all in {<state>, <state>}
-        guard parent: status in {<status>, ...}
+        guard parent <type>: status in {<status>, ...}
+        hold until parent <type>: status in {<status>, ...}
         guard link <role> -> <type>
         steps: <command>(<args>)                  # makes the edge a compound
 
@@ -272,9 +288,9 @@ What the agent sees as the page moves:
 - **draft**: do = `setPackage`, `setVersions`, `setWhy`; blocked = `beginAssessment`
   (needs those fields); humanGates = `abandon`.
 - **assessing**: do = `addBreaking`, `addAffected`, `addStep`; blocked = `planUpgrade`.
-- **upgrading**: do = `submitForReview` only. Nothing is required here, so the actual
-  editing is driven entirely by this status's guidance. Steps are marked with
-  `markStepDone`, which never appears in `do`.
+- **upgrading**: do = `submitForReview` only; optional = `recordCommit`. Nothing is
+  required here, so the actual editing is driven entirely by this status's guidance.
+  Steps are marked with `markStepDone`, which never appears in `do`.
 - **review**: do = `setVerdict`; blocked = `approve` until a verdict is set.
 - **done**: humanGates = `close`. The agent stops here.
 
@@ -289,8 +305,8 @@ Two limits this example exposes:
 
 1. The declaration in the notation above.
 2. A state diagram (Mermaid `stateDiagram-v2`).
-3. A walk-through: for each non-terminal status, what is in do, blocked and humanGates
-   when the page arrives there.
+3. A walk-through: for each non-terminal status, what is in do, optional, blocked and
+   humanGates when the page arrives there.
 4. Whether the Timeline should draw this type and, if so, the line colour you suggest.
 5. The self-check below, answered item by item.
 
@@ -310,3 +326,5 @@ Two limits this example exposes:
 - Every child guard names children that will exist when it is checked: it fails while
   none of its type is live.
 - Anything the model can't express is marked `EXTENSION:`.
+- Every hold is the only transition out of its status, and a parent guard is used only
+  where the child's work in that status goes on while it waits.
