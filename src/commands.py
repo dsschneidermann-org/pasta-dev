@@ -284,8 +284,7 @@ def _element_edge(page: Page, section: str, field: str, command: CommandSpec) ->
             "optionalArgs": optional, "statusRevisionToken": page.status_revision_token}
 
 
-def available_edges(page: Page, page_type: PageType, *,
-                    omit_populated_instructions: bool = False) -> list[dict[str, Any]]:
+def available_edges(page: Page, page_type: PageType) -> list[dict[str, Any]]:
     """The `available` edges for `page` in its current status (pure): every command on a field
     that is legal now and first legal in this status, whatever the field holds, one edge per
     command in declaration order.
@@ -293,6 +292,8 @@ def available_edges(page: Page, page_type: PageType, *,
     A setter gives a field edge, unless some status transition of the page type requires its
     field - that setter is `do` work. Every other command on a field - element transitions,
     edits, flags, removes, reorders, element-scoped block commands - gives an element edge.
+    A setter always carries its field's instruction, because the list is sent only when a page
+    enters a status.
     """
     required = {section_field
                 for command in page_type.commands if _is_status_transition(command)
@@ -308,9 +309,7 @@ def available_edges(page: Page, page_type: PageType, *,
             edges.append(_element_edge(page, command.section, command.field, command))
         elif (command.section, command.field) not in required:
             edges.append(_field_setter_edge(
-                page, page_type, command.section, command.field, command,
-                with_instruction=not (omit_populated_instructions and _is_populated(
-                    page.sections.get(command.section, {}).get(command.field)))))
+                page, page_type, command.section, command.field, command))
     return edges
 
 

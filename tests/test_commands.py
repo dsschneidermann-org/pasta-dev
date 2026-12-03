@@ -1,6 +1,7 @@
 """Unit tests for the pure write path (src.commands)."""
 
 from dataclasses import replace
+import inspect
 
 import pytest
 
@@ -920,14 +921,12 @@ def test_available_setters_in_a_terminal_initial_status_need_legal_in_to_name_it
     assert "setLabel" not in {e["command"] for e in available_edges(new_fields(), unscoped)}
 
 
-def test_available_omits_the_instruction_of_a_populated_field_when_asked():
+def test_available_always_carries_a_setters_field_instruction():
     life = get_page_type("test-lifecycle")
     draft = create_page(life, "F", None, make_counter())
     draft.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
-    trimmed = {e["command"]: e for e in available_edges(draft, life, omit_populated_instructions=True)}
-    assert "instruction" not in trimmed["askQuestion"]
-    full = {e["command"]: e for e in available_edges(draft, life)}
-    assert full["askQuestion"]["instruction"]
+    assert {e["command"]: e for e in available_edges(draft, life)}["askQuestion"]["instruction"]
+    assert "omit_populated_instructions" not in inspect.signature(available_edges).parameters
 
 
 def test_available_lists_every_command_on_a_field_in_its_first_allowed_status_whatever_it_holds():
