@@ -446,7 +446,7 @@ _IMPLEMENTATION_PLAN = PageType(
         *element_blocks_cmds("steps", "detail", legal_in=("draft",)),
         # Execution-status marks stay legal once the plan is `ready`: progress is recorded while
         # building against a finalized plan. Only the structural edits above are `draft`-only.
-        *element_cmds("steps", legal_in=("draft", "ready"),
+        *element_cmds("steps", legal_in=("ready",),
                       marks=(("markStepDone", "markDone", "mark a step done"),
                              ("markStepSkipped", "skip", "mark a step skipped"),
                              ("markStepTodo", "reopen", "reopen a step"))),
@@ -497,7 +497,7 @@ _TESTING_PLAN = PageType(
                    add_args=(_text(),)),
         # Execution-status marks stay legal once the plan is `ready`: test results are recorded
         # while building against a finalized plan. Only the structural edits above are `draft`-only.
-        *element_cmds("cases", legal_in=("draft", "ready"),
+        *element_cmds("cases", legal_in=("ready",),
                       marks=(("markCasePassed", "pass", "mark a case passed"),
                              ("markCaseFailed", "fail", "mark a case failed"),
                              ("markCaseSkipped", "skip", "mark a case skipped"))),

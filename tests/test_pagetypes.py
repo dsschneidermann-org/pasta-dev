@@ -1441,3 +1441,10 @@ def test_optional_setters_are_first_offered_in_the_stage_their_field_belongs_to(
     assert first(_SOLUTION_INVESTIGATION, "addQuestion") == "investigating"
     # Answering keeps its own legality, so a question can still be answered in any status.
     assert get_pagetype_command(_SPECKIT_SPEC, "answerQuestion").legal_in is None
+
+
+def test_plan_marks_are_legal_only_in_ready():
+    for page_type, names in ((_IMPLEMENTATION_PLAN, ("markStepDone", "markStepSkipped", "markStepTodo")),
+                             (_TESTING_PLAN, ("markCasePassed", "markCaseFailed", "markCaseSkipped"))):
+        for name in names:
+            assert get_pagetype_command(page_type, name).legal_in == ("ready",)
