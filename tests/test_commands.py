@@ -8,7 +8,6 @@ from src.commands import (
     BatchContext,
     command_arg_names,
     create_page,
-    current_status_commands,
     field_setter_edges,
     is_field_setter,
     legal_commands,
@@ -23,7 +22,7 @@ from src.pagetypes.core.args import _table_block, _text, standard_blocks
 from src.pagetypes.core.commands import AddElementCommand, CompoundCommand, add_link_cmd, set_title_cmd, blocks_cmds, list_cmds, set_prose_cmd, transition_cmd
 from src.pagetypes.core.fields import ElementBlocksSpec, SectionSpec, _blocks, _list, _prose
 from src.pagetypes.core.pagetype import PageType, initial_sections, get_pagetype_command, get_pagetype_field
-from src.pagetypes._registry import get_page_type, registered_pagetypes
+from src.pagetypes._registry import get_page_type
 
 # Hand-authored capability fixtures (src.testtypes) - purpose-built so enriching a production
 # type never churns these command-surface assertions.
@@ -456,49 +455,6 @@ def test_terminal_state_locks_authoring_but_keeps_transitions():
     with pytest.raises(IllegalCommandError):
         _ = apply_command(page, FLOW, "setSummary", {"text": "nope"}, make_counter())
     assert apply_command(page, FLOW, "reopen", {}, make_counter()).page.status == "open"
-
-
-def _listed(page, page_type, ignore_requirements=False):
-    return [command.name for command in current_status_commands(page, page_type, ignore_requirements)]
-
-
-def test_current_status_commands_lists_legal_commands_and_transitions_out_of_the_status():
-    names = _listed(new_flow(), FLOW)
-    assert "setSummary" in names and "open" in names
-    assert "close" not in names               # a transition out of `open`, not out of draft
-
-
-def test_current_status_commands_keeps_a_transition_waiting_on_content():
-    # An agent can author the missing content and fire the transition in the same batch.
-    page = create_page(LIFE, "New feature", None, make_counter())
-    assert legal_commands(page, LIFE)["beginPlanning"] is False
-    assert "beginPlanning" in _listed(page, LIFE)
-
-
-def test_current_status_commands_in_a_terminal_status_lists_only_its_transitions():
-    page = new_flow()
-    page.status = "closed"
-    names = _listed(page, FLOW)
-    assert "reopen" in names
-    assert "setSummary" not in names and "addLink" not in names   # authoring locked
-
-
-def test_current_status_commands_keep_declaration_order():
-    names = _listed(new_flow(), FLOW)
-    assert names == [command.name for command in FLOW.commands if command.name in set(names)]
-
-
-def test_current_status_commands_ignoring_requirements_is_legal_commands():
-    """With requirements ignored every transition out of a status is legal, so the listing is
-    exactly the legal set."""
-    for page_type in registered_pagetypes().values():
-        for state in page_type.fsm.states:
-            page = create_page(page_type, "A", None, make_counter())
-            page.status = state
-            legal = {name for name, ok in
-                     legal_commands(page, page_type, ignore_requirements=True).items() if ok}
-            assert set(_listed(page, page_type, ignore_requirements=True)) == legal, (
-                page_type.tag, state)
 
 
 def test_legal_in_naming_a_terminal_state_overrides_the_authoring_lock():

@@ -1,16 +1,16 @@
 """Pure introspection: shape a PageType / a page's legal mutations for the tools.
 
 `describe_page_type` powers the `describePageType` tool (type schema without an
-instance); `describe_mutations` powers `describeMutations` (the commands a page can
-run from its current status, each with its arg schema). Both leave out a key whose
-value is None, False or an empty list.
+instance); `describe_mutations` powers `describeMutations` (per-command arg schema
+plus current legality for a specific page). A field or command entry leaves out a key
+whose value is None, False or an empty list; a command's `available` is always present.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from .commands import current_status_commands
+from .commands import legal_commands
 from .model import Page
 from .pagetypes.core.specs import BLOCKS, BLOCK_ARRAY
 from .pagetypes.core.args import BlockKindSpec
@@ -160,11 +160,13 @@ def describe_page_type(page_type: PageType) -> dict[str, Any]:
 
 
 def describe_mutations(page: Page, page_type: PageType, ignore_requirements: bool = False) -> list[dict[str, Any]]:
-    """The commands `page` can run from its current status - every command legal now and every
-    transition out of the status (see current_status_commands) - each with its arg schema.
+    """Every command for `page` with its arg schema and whether it is legal right now.
 
-    `ignore_requirements` is forwarded; the live MCP tool leaves it False, and doc generation sets
-    it True so every transition is listed on a content-less page.
+    `ignore_requirements` is forwarded to `legal_commands`; the live MCP tool leaves it False,
+    and doc generation sets it True to surface content-gated transitions (see legal_commands).
     """
-    return [_command_summary(command)
-            for command in current_status_commands(page, page_type, ignore_requirements)]
+    legal = legal_commands(page, page_type, ignore_requirements=ignore_requirements)
+    return [
+        {**_command_summary(command), "available": legal.get(command.name, False)}
+        for command in page_type.commands
+    ]
