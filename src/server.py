@@ -64,7 +64,7 @@ validate_registry()
 DATA_DIR = os.environ.get("PASTA_DATA_DIR", ".pasta-data")
 STORE = Store(DATA_DIR)
 
-# The event behind a write's full `next`, and how long one full delivery stays fresh.
+# The event recorded when a full `next` is delivered, and how long its record is kept.
 GUIDANCE_EMITTED = "guidanceEmitted"
 GUIDANCE_TTL_SECONDS = 300.0
 
@@ -853,17 +853,16 @@ async def mutatePageBatch(
     most one transition is legal per batch and only as the final command: a command after a transition
     carries a now-stale token. All-or-nothing: any rejection aborts the whole batch and nothing commits
     - the error names the failing index and command. Echoes the new status, the current
-    `statusRevisionToken`, and next actions. A transition, or a write more than five minutes
-    after they were last sent, carries stage guidance and every field instruction; any other
-    write leaves out stage guidance and the instruction of a field already populated on its
-    page - nextActions carries them all."""
+    `statusRevisionToken`, and next actions. A write that moves the page to a new status carries
+    stage guidance, every field instruction and the `available` list; any other write leaves out
+    stage guidance, `available`, and the instruction of a field already populated on its page -
+    nextActions carries them all."""
     with _guard_tool():
         result = STORE.mutate_page_batch(workspaceId, pageId, commands)
         page = result.page
-        emit_in_full = result.transitioned or page_events.is_due(
-            workspaceId, pageId, GUIDANCE_EMITTED, time.monotonic())
-        next_actions = store.next_actions(result.workspace, pageId, trimmed=not emit_in_full)
-        if emit_in_full:
+        next_actions = store.next_actions(result.workspace, pageId,
+                                          trimmed=not result.transitioned)
+        if result.transitioned:
             _record_guidance_emitted(workspaceId, pageId)
         await ws_reloader.update()
         events_publisher.schedule(workspaceId)
