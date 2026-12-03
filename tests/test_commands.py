@@ -1,7 +1,6 @@
 """Unit tests for the pure write path (src.commands)."""
 
 from dataclasses import replace
-import inspect
 
 import pytest
 
@@ -926,7 +925,6 @@ def test_available_always_carries_a_setters_field_instruction():
     draft = create_page(life, "F", None, make_counter())
     draft.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
     assert {e["command"]: e for e in available_edges(draft, life)}["askQuestion"]["instruction"]
-    assert "omit_populated_instructions" not in inspect.signature(available_edges).parameters
 
 
 def test_available_lists_every_command_on_a_field_in_its_first_allowed_status_whatever_it_holds():

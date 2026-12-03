@@ -292,8 +292,7 @@ def available_edges(page: Page, page_type: PageType) -> list[dict[str, Any]]:
     A setter gives a field edge, unless some status transition of the page type requires its
     field - that setter is `do` work. Every other command on a field - element transitions,
     edits, flags, removes, reorders, element-scoped block commands - gives an element edge.
-    A setter always carries its field's instruction, because the list is sent only when a page
-    enters a status.
+    A setter always carries its field's instruction, because the list is only sent in full.
     """
     required = {section_field
                 for command in page_type.commands if _is_status_transition(command)
