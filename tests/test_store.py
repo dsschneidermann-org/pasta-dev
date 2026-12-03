@@ -1085,7 +1085,7 @@ def test_field_edge_arguments_agree_with_describe_mutations(STORE):
 
 
 def test_next_actions_omits_populated_instructions_against_each_edges_own_page(STORE):
-    """With omit_populated_instructions, each field edge is judged against the page it belongs to: the
+    """With trimmed, each field edge is judged against the page it belongs to: the
     parent's written parts drop their instruction while the pinned child's empty steps keep theirs,
     until the child is written too. Without the flag every edge keeps its instruction."""
     workspace = STORE.create_workspace("demo")
@@ -1099,13 +1099,13 @@ def test_next_actions_omits_populated_instructions_against_each_edges_own_page(S
         do = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)["do"]
         return {edge["command"]: edge for edge in do if edge["edge"] == "field"}
 
-    trimmed = field_edges(omit_populated_instructions=True)
+    trimmed = field_edges(trimmed=True)
     assert "instruction" not in trimmed["addPart"]
     assert trimmed["addStep"]["instruction"]
     assert field_edges()["addPart"]["instruction"]
 
     _mutate(STORE, workspace.id, child.id, [{"command": "addStep", "args": {"text": "build"}}])
-    assert "instruction" not in field_edges(omit_populated_instructions=True)["addStep"]
+    assert "instruction" not in field_edges(trimmed=True)["addStep"]
     assert field_edges()["addStep"]["instruction"]
 
 
@@ -1243,17 +1243,15 @@ def test_next_actions_always_carries_the_available_list(STORE):
     assert "available" in store.next_actions(STORE.load_workspace(workspace.id))
 
 
-def test_next_actions_trims_a_populated_available_fields_instruction_when_asked(STORE):
+def test_next_actions_leaves_available_out_of_a_trimmed_payload(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
     _mutate(STORE, workspace.id, parent.id, [{"command": "askQuestion", "args": {"text": "?"}}])
     loaded = STORE.load_workspace(workspace.id)
-    trimmed = store.next_actions(loaded, parent.id, omit_populated_instructions=True)
-    edge = next(e for e in trimmed["available"] if e["pageId"] == parent.id and e["command"] == "askQuestion")
-    assert "instruction" not in edge
+    assert "available" not in store.next_actions(loaded, parent.id, trimmed=True)
     full = store.next_actions(loaded, parent.id)
     edge = next(e for e in full["available"] if e["pageId"] == parent.id and e["command"] == "askQuestion")
-    assert edge["instruction"]
+    assert edge["instruction"]                 # the field holds content and is still instructed
 
 
 def test_a_page_on_hold_can_still_take_its_other_transitions(STORE):

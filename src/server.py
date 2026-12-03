@@ -862,9 +862,7 @@ async def mutatePageBatch(
         page = result.page
         emit_in_full = result.transitioned or page_events.is_due(
             workspaceId, pageId, GUIDANCE_EMITTED, time.monotonic())
-        next_actions = store.next_actions(
-            result.workspace, pageId, omit_populated_instructions=not emit_in_full,
-            omit_stage_guidance=not emit_in_full)
+        next_actions = store.next_actions(result.workspace, pageId, trimmed=not emit_in_full)
         if emit_in_full:
             _record_guidance_emitted(workspaceId, pageId)
         await ws_reloader.update()

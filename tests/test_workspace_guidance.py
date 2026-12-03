@@ -354,17 +354,19 @@ def test_next_actions_whole_workspace_has_no_guidance(STORE):
     assert not any(key.startswith("guidance") for key in actions)
 
 
-def test_next_actions_omit_stage_guidance_leaves_out_every_guidance_key(STORE):
-    """The flag removes both kinds of guidance key and nothing else."""
+def test_next_actions_trimmed_leaves_out_available_and_every_guidance_key(STORE):
+    """A trimmed payload is the full one without available and the guidance keys; with no field
+    holding content, do is the same in both."""
     workspace = STORE.create_workspace("demo")
     wid = workspace.id
     pid = STORE.create_page(wid, "test-lifecycle", "F").page.id
     STORE.set_workspace_guidance(wid, "buildTool", "use pytest")
     STORE.set_page_status(wid, pid, "review")
     full = store.next_actions(STORE.load_workspace(wid), pid)
-    assert "guidance" in full and "guidance_buildTool" in full
-    omitted = store.next_actions(STORE.load_workspace(wid), pid, omit_stage_guidance=True)
-    assert omitted == {key: value for key, value in full.items() if not key.startswith("guidance")}
+    assert "guidance" in full and "guidance_buildTool" in full and "available" in full
+    trimmed = store.next_actions(STORE.load_workspace(wid), pid, trimmed=True)
+    assert trimmed == {key: value for key, value in full.items()
+                       if key != "available" and not key.startswith("guidance")}
 
 
 # --- server tool + response keys ---------------------------------------------

@@ -1409,8 +1409,7 @@ def search(workspace: Workspace, query: str, limit: int = 20) -> dict[str, Any]:
 
 
 def next_actions(workspace: Workspace, page_id: str | None = None, *,
-                 omit_populated_instructions: bool = False,
-                 omit_stage_guidance: bool = False) -> dict[str, Any]:
+                 trimmed: bool = False) -> dict[str, Any]:
     """Partition the model-declared edges over a subtree (or the whole workspace) into
     `do` (agent edges to drive now), `blocked` (agent transitions with the unmet precondition to
     fix), `humanGates` (sign-off transitions - stop), and `attention` (items awaiting a human).
@@ -1429,9 +1428,9 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
     reachable in a single command: a blocks field takes an array of kinded blocks, and a list
     add carries the blocks its element is created holding.
 
-    `omit_populated_instructions` drops the instruction from a field edge whose field already
-    holds content on that edge's page. `omit_stage_guidance` leaves out the focused page's
-    guidance keys, for a caller that has not just entered the status."""
+    `trimmed` is for a write that did not move its page to a new status: `do` field edges drop
+    the instruction of a field that already holds content on that edge's page, and the
+    `available` list and the focused page's guidance keys are left out."""
     do: list[dict[str, Any]] = []
     available: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
@@ -1488,16 +1487,18 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
         # above, and its other transitions as their own legality and guards decide.
         if not held:
             do.extend(commands.field_setter_edges(
-                page, page_type, omit_populated_instructions=omit_populated_instructions))
-            available.extend(commands.available_edges(
-                page, page_type, omit_populated_instructions=omit_populated_instructions))
+                page, page_type, omit_populated_instructions=trimmed))
+            if not trimmed:
+                available.extend(commands.available_edges(page, page_type))
         attention.extend(Store._page_attention(page, page_type))
 
-    result: dict[str, Any] = {"do": do, "available": available, "blocked": blocked,
-                              "humanGates": human_gates, "attention": attention}
+    result: dict[str, Any] = {"do": do}
+    if not trimmed:
+        result["available"] = available
+    result.update({"blocked": blocked, "humanGates": human_gates, "attention": attention})
     # Guidance for the focused page: its stage guidance for the current status, and any
     # configured guidance texts for that status. A whole-workspace roll-up has no focused page.
-    if page_id is not None and not omit_stage_guidance:
+    if page_id is not None and not trimmed:
         focus = workspace.get_page(page_id)
         if focus is not None and not focus.archived:
             focus_type = get_page_type(focus.type)
