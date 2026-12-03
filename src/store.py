@@ -1421,9 +1421,9 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
     with section/field/instruction inline - the field setters whose field must be authored to
     advance this stage; see `commands.field_setter_edges`).
 
-    `available` holds the commands that became available in this status: setters for fields no
-    transition requires, in the first status they are legal in, and commands on existing elements
-    while they can act; nothing while the page is on hold.
+    `available` holds each command on a field in the first status it is legal in, whatever the
+    field holds: setters for fields no transition requires, and the field's other commands;
+    nothing while the page is on hold.
 
     A field is one edge naming one command, because a field's whole authoring content is
     reachable in a single command: a blocks field takes an array of kinded blocks, and a list
