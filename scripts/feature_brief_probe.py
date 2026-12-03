@@ -3,7 +3,7 @@
 Drives a real feature-brief through its whole lifecycle against a running
 pasta MCP endpoint - draft -> grounding -> spec -> planning -> planReview ->
 building -> review -> done - authoring the content each stage gates on, then
-archives the page. After every step it prints the `do` / `optional` / `blocked` /
+archives the page. After every step it prints the `do` / `available` / `blocked` /
 `humanGates` / `attention` rollup for the brief's whole subtree, so you can
 watch WHICH instructions the server hands an agent at WHICH stage.
 
@@ -170,7 +170,7 @@ def show(probe: Probe, step: str, brief_id: str, width: int) -> int:
     actions = probe.call("nextActions", workspaceId=probe.workspace_id, pageId=brief_id)
     do, blocked = actions["do"], actions["blocked"]
     gates, attention = actions["humanGates"], actions["attention"]
-    optional = actions["optional"]
+    available = actions["available"]
 
     print(f"\n{'=' * 100}")
     print(f"== {step}   [brief status: {status}]")
@@ -186,11 +186,12 @@ def show(probe: Probe, step: str, brief_id: str, width: int) -> int:
         else:
             print(f"    {'transition':<{_KIND_W}}{edge['pageType']:<{_TYPE_W}}{command}")
 
-    print(f"  optional ({len(optional)}):" if optional else "  optional: (none)")
-    for edge in optional:
+    print(f"  available ({len(available)}):" if available else "  available: (none)")
+    for edge in available:
         target = f"{edge['section']}.{edge['field']}"
-        print(f"    {'field':<{_KIND_W}}{edge['pageType']:<{_TYPE_W}}{edge['command']:<{_CMDS_W}}"
-              f"{target:<{_TARGET_W}}{elide(edge.get('instruction'), width)}")
+        text = edge.get("instruction") if edge["edge"] == "field" else edge.get("description")
+        print(f"    {edge['edge']:<{_KIND_W}}{edge['pageType']:<{_TYPE_W}}{edge['command']:<{_CMDS_W}}"
+              f"{target:<{_TARGET_W}}{elide(text, width)}")
 
     print(f"  blocked ({len(blocked)}):" if blocked else "  blocked: (none)")
     for edge in blocked:
