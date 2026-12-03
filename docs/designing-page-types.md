@@ -133,7 +133,8 @@ declaration after every change and gives the agent five lists:
   in, whatever the field holds: setters for fields no transition requires, with that
   field's instruction, and the field's other commands - element transitions such as
   `markStepDone`, edits, flags, removes and reorders - with a short description. Nothing
-  is offered while the page is on hold.
+  is offered while the page is on hold. It is sent when a page enters a status and by
+  every nextActions call, not on other writes.
 - **blocked**: agent transitions that can't fire yet, with the reason (missing fields,
   an unfinished child, the parent status still needed).
 - **humanGates**: human edges. The agent works up to them and stops.

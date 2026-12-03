@@ -20,7 +20,7 @@ Agents don't fail because they can't write code. They fail at the seams: they fi
 
 ## The loop
 
-Every create and every write returns a `next` block. There is nothing else to consult, and nothing to ask the user about:
+Every create and every write returns a `next` block. A write that does not move the page to a new status leaves out `available` and the stage guidance; `nextActions` always returns the whole block. There is nothing else to consult, and nothing to ask the user about:
 
 ```jsonc
 {
@@ -36,8 +36,8 @@ Every create and every write returns a `next` block. There is nothing else to co
 
 | bucket | what it means | who |
 | --- | --- | --- |
-| `do` | transitions that are legal, plus the field setters *this stage* needs, each carrying its own authoring instruction (a write's `next` leaves it off a field that is already filled; `nextActions` always carries it) and the `requiredArgs` and `optionalArgs` its command takes | agent |
-| `available` | each command on a field, listed once in the first status it is legal in, whatever the field holds: setters for fields no transition requires, with the same instruction and argument lists as a `do` field edge, and the field's other commands with a short description; nothing while the page is on hold for its parent | agent, when the work calls for it |
+| `do` | transitions that are legal, plus the field setters *this stage* needs, each carrying its own authoring instruction (a write that does not move the page to a new status leaves it off a field that is already filled; `nextActions` always carries it) and the `requiredArgs` and `optionalArgs` its command takes | agent |
+| `available` | each command on a field, listed once in the first status it is legal in, whatever the field holds: setters for fields no transition requires, with the same instruction and argument lists as a `do` field edge, and the field's other commands with a short description; nothing while the page is on hold for its parent; sent when a page enters a status and by `nextActions` | agent, when the work calls for it |
 | `blocked` | an edge that isn't available yet; `reason` names the fix ("requires: steps.items (addStep)", or the parent status that hasn't unlocked it) | agent |
 | `humanGates` | sign-offs such as shipping a feature or closing a bug, listed whether or not their preconditions are met, so the agent can never silently drive past one | you |
 | `attention` | a question the agent escalated instead of guessing | you |
