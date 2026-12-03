@@ -226,11 +226,13 @@ stateDiagram-v2
 
 ## 6. Walk-through on arrival
 
-Every status also lists `abandon` under humanGates, except on `speckit-tasks`.
+Every status also lists `abandon` under humanGates, except on `speckit-tasks`. The available
+column lists the setters offered on arrival; available also lists commands on existing elements,
+such as markTaskDone or resolveFinding, while they have something to act on.
 
 **speckit-idea**
 
-| status | do | optional | blocked | humanGates |
+| status | do | available | blocked | humanGates |
 |---|---|---|---|---|
 | `prepare` | proceed | none | none | none |
 | `intake` | fill intake: source, type, captured, restated, origin / questions: items | none | beginResearch (its fields) | skipResearch |
@@ -243,7 +245,7 @@ Every status also lists `abandon` under humanGates, except on `speckit-tasks`.
 
 **speckit-spec**
 
-| status | do | optional | blocked | humanGates |
+| status | do | available | blocked | humanGates |
 |---|---|---|---|---|
 | `prepare` | proceed | none | none | none |
 | `specify` | fill input: description / stories: items / edges: items / requirements: functional / success: outcomes / assumptions: items / quality: result | addEntity, askQuestion | submitSpec (its fields) | none |
@@ -257,7 +259,7 @@ Every status also lists `abandon` under humanGates, except on `speckit-tasks`.
 
 **speckit-tasks**
 
-| status | do | optional | blocked | humanGates |
+| status | do | available | blocked | humanGates |
 |---|---|---|---|---|
 | `waiting` | nothing | none | openTasks (parent in tasks) | none |
 | `drafting` | fill tasks: items, execution | none | markReady (its fields) | none |
@@ -265,7 +267,7 @@ Every status also lists `abandon` under humanGates, except on `speckit-tasks`.
 
 **speckit-bug**
 
-| status | do | optional | blocked | humanGates |
+| status | do | available | blocked | humanGates |
 |---|---|---|---|---|
 | `prepare` | proceed | none | none | none |
 | `assess` | fill report: source, body / triage: verdict, severity, rationale / symptom: body / reproduction: steps / cause: codePaths, hypothesis, confidence / remediation: preferred, files, tests, risks | addAlternative, askQuestion | submitAssessment (its fields); submitAsInvalid (its fields) | none |

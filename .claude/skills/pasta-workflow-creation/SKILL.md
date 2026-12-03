@@ -148,10 +148,13 @@ declaration after every change and gives the agent five lists:
 
 - **do**: agent transitions that are legal now, plus the setters for fields that a
   transition *out of the current status* requires, each with that field's instruction.
-- **optional**: setters for fields no transition requires, each offered in the first
-  status its command is legal in (the earliest status its `legal_in` names, or the
-  initial status when `legal_in` is unset), with that field's instruction. Not offered
-  while the page is on hold.
+- **available**: commands that became available in this status. Setters for fields no
+  transition requires, each offered in the first status its command is legal in (the
+  earliest status its `legal_in` names, or the initial status when `legal_in` is unset),
+  with that field's instruction; element transitions such as `markStepDone`, while an
+  element is in a state they move from; and removes, reorders, edits and flags on a
+  field that is offered now, while it has something to act on. Nothing is offered while
+  the page is on hold.
 - **blocked**: agent transitions that can't fire yet, with the reason (missing fields,
   an unfinished child, the parent status still needed).
 - **humanGates**: human edges. The agent works up to them and stops.
@@ -161,12 +164,13 @@ declaration after every change and gives the agent five lists:
 What this means for your design:
 - **The agent is told to fill a field in a stage (`do`) only if the transition leaving
   that stage requires it.** If work belongs to a stage, put its field in the `requires`
-  of the transition leaving it. A field no transition requires is offered as optional in
-  the first status its setter is legal in, so give its setter a `legal_in` that starts at
-  the stage the field belongs to. Work that isn't a field (writing code, running tests)
+  of the transition leaving it. A field no transition requires is offered under available
+  in the first status its setter is legal in, so give its setter a `legal_in` that starts
+  at the stage the field belongs to, and give an element command a `legal_in` that covers
+  only the stages it is used in. Work that isn't a field (writing code, running tests)
   belongs in the status guidance.
-- Element transitions, flag setters, removes and reorders never appear in `do`. The
-  agent finds them when it asks what it can run on a page.
+- Element transitions, flag setters, removes and reorders never appear in `do`; they
+  are listed under available while they can act, as above.
 - Field instructions and status guidance *are* the agent's instructions. Write them as
   directives.
 - Use a human gate wherever a person must sign off. Make everything else an agent edge
@@ -285,8 +289,8 @@ pagetype dependency-upgrade "Dependency upgrade"
     closed      --reopen/agent-->           upgrading
 
   commands
-    markStepDone:    element work.steps      todo -> done
-    skipStep:        element work.steps      todo -> skipped
+    markStepDone:    element work.steps      todo -> done      locked-to: upgrading
+    skipStep:        element work.steps      todo -> skipped   locked-to: upgrading
     markCommitStale: flag review.commits.stale
 
   guidance assessing: |
@@ -307,9 +311,9 @@ What the agent sees as the page moves:
 - **draft**: do = `setPackage`, `setVersions`, `setWhy`; blocked = `beginAssessment`
   (needs those fields); humanGates = `abandon`.
 - **assessing**: do = `addBreaking`, `addAffected`, `addStep`; blocked = `planUpgrade`.
-- **upgrading**: do = `submitForReview` only; optional = `recordCommit`. Nothing is
-  required here, so the actual editing is driven entirely by this status's guidance.
-  Steps are marked with `markStepDone`, which never appears in `do`.
+- **upgrading**: do = `submitForReview` only; available = `recordCommit`, and
+  `markStepDone` and `skipStep` while a step is todo. Nothing is required here, so the
+  actual editing is driven entirely by this status's guidance.
 - **review**: do = `setVerdict`; blocked = `approve` until a verdict is set.
 - **done**: humanGates = `close`. The agent stops here.
 
@@ -324,7 +328,7 @@ Two limits this example exposes:
 
 1. The declaration in the notation above.
 2. A state diagram (Mermaid `stateDiagram-v2`).
-3. A walk-through: for each non-terminal status, what is in do, optional, blocked and
+3. A walk-through: for each non-terminal status, what is in do, available, blocked and
    humanGates when the page arrives there.
 4. Whether the Timeline should draw this type and, if so, the line colour you suggest.
 5. The self-check below, answered item by item.
