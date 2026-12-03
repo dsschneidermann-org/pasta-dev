@@ -274,26 +274,6 @@ def field_setter_edges(page: Page, page_type: PageType, *,
             for (section, field), command in setters.items()]
 
 
-def _can_act(page: Page, page_type: PageType, command: FieldCommand) -> bool:
-    """Whether a command on existing content has something to act on in `page`: for an element
-    transition, an element in a state its event moves from; for a reorder, two elements or blocks;
-    for a remove, an edit, a flag or an element-scoped block add, one; for an element-scoped block
-    remove or reorder, an element holding one (or two) blocks."""
-    items: list[dict[str, Any]] = page.sections.get(command.section, {}).get(command.field) or []
-    needed = 2 if isinstance(command, (ReorderElementCommand, ReorderBlockCommand)) else 1
-    if isinstance(command, BlockCommand) and command.element_field is not None:
-        if isinstance(command, AddBlockCommand):
-            return len(items) >= 1
-        return any(len(item.get(command.element_field) or []) >= needed for item in items)
-    if isinstance(command, ElementTransitionCommand):
-        field_spec = get_pagetype_field(page_type, command.section, command.field)
-        lifecycle = field_spec.element_fsm if field_spec is not None else None
-        sources = {source for event, source, _dest, _agency in (lifecycle.transitions if lifecycle else ())
-                   if event == command.event}
-        return any(item.get("status") in sources for item in items)
-    return len(items) >= needed
-
-
 def _element_edge(page: Page, section: str, field: str, command: CommandSpec) -> dict[str, Any]:
     """One `available` element edge: a command on existing elements of the (section, field), with
     the command's own short description and its argument names."""
@@ -306,37 +286,31 @@ def _element_edge(page: Page, section: str, field: str, command: CommandSpec) ->
 
 def available_edges(page: Page, page_type: PageType, *,
                     omit_populated_instructions: bool = False) -> list[dict[str, Any]]:
-    """The `available` edges for `page` in its current status (pure): the commands that became
-    available here, one edge per command, in declaration order.
+    """The `available` edges for `page` in its current status (pure): every command on a field
+    that is legal now and first legal in this status, whatever the field holds, one edge per
+    command in declaration order.
 
-    A setter for a field no status transition of the page type requires gives a field edge in its
-    first allowed status. An element transition gives an element edge whenever an element is in a
-    state it moves from. Every other command on existing elements - remove, reorder, edit, flag,
-    element-scoped block command - gives an element edge only for a field offered now, in `do` or
-    by a field edge here, that has something to act on.
+    A setter gives a field edge, unless some status transition of the page type requires its
+    field - that setter is `do` work. Every other command on a field - element transitions,
+    edits, flags, removes, reorders, element-scoped block commands - gives an element edge.
     """
     required = {section_field
                 for command in page_type.commands if _is_status_transition(command)
                 for section_field in command.requires}
     legal = legal_commands(page, page_type)
-    setters = {target: command for target, command in legal_field_setters(page_type, legal).items()
-               if target not in required and first_allowed_status(page_type, command) == page.status}
-    offered = {(edge["section"], edge["field"]) for edge in field_setter_edges(page, page_type)}
-    offered |= setters.keys()
     edges: list[dict[str, Any]] = []
     for command in page_type.commands:
         if not isinstance(command, FieldCommand) or not legal.get(command.name):
             continue
-        target = (command.section, command.field)
-        if is_field_setter(command):
-            if setters.get(target) is command:
-                edges.append(_field_setter_edge(
-                    page, page_type, command.section, command.field, command,
-                    with_instruction=not (omit_populated_instructions and _is_populated(
-                        page.sections.get(command.section, {}).get(command.field)))))
-        elif ((isinstance(command, ElementTransitionCommand) or target in offered)
-              and _can_act(page, page_type, command)):
+        if first_allowed_status(page_type, command) != page.status:
+            continue
+        if not is_field_setter(command):
             edges.append(_element_edge(page, command.section, command.field, command))
+        elif (command.section, command.field) not in required:
+            edges.append(_field_setter_edge(
+                page, page_type, command.section, command.field, command,
+                with_instruction=not (omit_populated_instructions and _is_populated(
+                    page.sections.get(command.section, {}).get(command.field)))))
     return edges
 
 

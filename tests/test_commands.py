@@ -895,10 +895,11 @@ def test_available_offers_a_setter_for_a_field_no_transition_requires_in_its_fir
     life = get_page_type("test-lifecycle")
     draft = create_page(life, "F", None, make_counter())
     edges = available_edges(draft, life)
-    assert [e["command"] for e in edges] == ["askQuestion"]
-    assert list(edges[0]) == ["pageId", "pageType", "edge", "section", "field", "instruction",
-                              "command", "requiredArgs", "optionalArgs", "statusRevisionToken"]
-    assert edges[0]["edge"] == "field" and edges[0]["instruction"]
+    assert [e["command"] for e in edges if e["edge"] == "field"] == ["askQuestion"]
+    ask = next(e for e in edges if e["command"] == "askQuestion")
+    assert list(ask) == ["pageId", "pageType", "edge", "section", "field", "instruction",
+                         "command", "requiredArgs", "optionalArgs", "statusRevisionToken"]
+    assert ask["instruction"]
     planning = create_page(life, "F", None, make_counter())
     planning.status = "planning"
     assert available_edges(planning, life) == []
@@ -906,12 +907,13 @@ def test_available_offers_a_setter_for_a_field_no_transition_requires_in_its_fir
 
 def test_available_never_offers_a_setter_a_transition_requires():
     child = new_child(make_counter())
-    assert [e["command"] for e in available_edges(child, CHILD)] == [
+    assert [e["command"] for e in available_edges(child, CHILD) if e["edge"] == "field"] == [
         "addCheck", "addNote", "addDecisions"]
+    assert "addStep" not in {e["command"] for e in available_edges(child, CHILD)}
 
 
 def test_available_setters_in_a_terminal_initial_status_need_legal_in_to_name_it():
-    assert {e["command"] for e in available_edges(new_fields(), FIELDS)} == {
+    assert {e["command"] for e in available_edges(new_fields(), FIELDS) if e["edge"] == "field"} == {
         "setLabel", "setKind", "setBody", "addItem"}
     unscoped = replace(FIELDS, commands=tuple(
         replace(c, legal_in=None) if c.name == "setLabel" else c for c in FIELDS.commands))
@@ -928,20 +930,21 @@ def test_available_omits_the_instruction_of_a_populated_field_when_asked():
     assert full["askQuestion"]["instruction"]
 
 
-def test_available_offers_an_element_transition_while_an_element_can_take_it():
+def test_available_lists_every_command_on_a_field_in_its_first_allowed_status_whatever_it_holds():
     child = new_child(make_counter())
-    child.sections["steps"]["items"] = [{"id": "s1", "text": "a", "status": "todo"}]
-    assert [e["command"] for e in available_edges(child, CHILD)] == [
-        "removeStep", "addStepNote", "markStepDone", "markStepSkipped",
-        "addCheck", "addNote", "addDecisions"]
-    child.sections["steps"]["items"][0]["status"] = "done"
-    assert [e["command"] for e in available_edges(child, CHILD) if e["edge"] == "element"] == [
-        "removeStep", "addStepNote", "markStepTodo"]
+    every = ["removeStep", "reorderStep", "addStepNote", "removeStepNote", "reorderStepNote",
+             "markStepDone", "markStepSkipped", "markStepTodo", "addCheck", "removeCheck",
+             "reorderCheck", "markCheckPassed", "markCheckFailed", "markCheckSkipped", "addNote",
+             "removeNote", "reorderNote", "addDecisions", "removeDecision", "reorderDecision"]
+    assert [e["command"] for e in available_edges(child, CHILD)] == every
+    child.sections["steps"]["items"] = [{"id": "s1", "text": "a", "status": "done"}]
+    assert [e["command"] for e in available_edges(child, CHILD)] == every
+    child.status = "ready"
+    assert available_edges(child, CHILD) == []
 
 
 def test_an_element_edge_carries_the_commands_description_and_arguments():
     child = new_child(make_counter())
-    child.sections["steps"]["items"] = [{"id": "s1", "text": "a", "status": "todo"}]
     edge = next(e for e in available_edges(child, CHILD) if e["command"] == "markStepDone")
     assert edge == {"pageId": child.id, "pageType": "test-child", "edge": "element",
                     "section": "steps", "field": "items", "command": "markStepDone",
@@ -949,20 +952,18 @@ def test_an_element_edge_carries_the_commands_description_and_arguments():
                     "optionalArgs": [], "statusRevisionToken": child.status_revision_token}
 
 
-def test_a_reorder_needs_two_elements_and_rides_only_with_an_offered_field():
-    child = new_child(make_counter())
-    child.sections["steps"]["items"] = [{"id": "s1", "text": "a", "status": "todo"},
-                                        {"id": "s2", "text": "b", "status": "todo"}]
-    assert "reorderStep" in {e["command"] for e in available_edges(child, CHILD)}
+def test_available_lists_unscoped_commands_of_a_required_field_in_the_creation_status():
     life = get_page_type("test-lifecycle")
-    page = create_page(life, "F", None, make_counter())
-    page.status = "planning"
-    page.sections["parts"]["items"] = [{"id": "p1", "name": "a"}, {"id": "p2", "name": "b"}]
-    page.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
-    # parts is offered in do (beginImplementation requires it); questions is not offered here, so
-    # only its element transition appears, not reorderQuestion or escalateQuestion.
-    assert [e["command"] for e in available_edges(page, life)] == [
-        "removePart", "reorderPart", "answerQuestion"]
+    draft = create_page(life, "F", None, make_counter())
+    # addPart is do work in planning; removePart and reorderPart have no legal_in, so they land
+    # in draft.
+    assert [e["command"] for e in available_edges(draft, life)] == [
+        "removePart", "reorderPart", "askQuestion", "reorderQuestion", "answerQuestion",
+        "escalateQuestion"]
+    draft.status = "planning"
+    draft.sections["parts"]["items"] = [{"id": "p1", "name": "a"}, {"id": "p2", "name": "b"}]
+    draft.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
+    assert available_edges(draft, life) == []
 
 
 def test_field_setter_edges_drop_legal_in_none_noise():

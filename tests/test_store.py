@@ -1219,7 +1219,9 @@ def test_next_actions_lists_available_edges_beside_do(STORE):
     parent, child = result.page, _child(result, "test-child")
     actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     assert list(actions)[:5] == ["do", "available", "blocked", "humanGates", "attention"]
-    assert [e["command"] for e in actions["available"] if e["pageId"] == parent.id] == ["askQuestion"]
+    assert [e["command"] for e in actions["available"] if e["pageId"] == parent.id] == [
+        "removePart", "reorderPart", "askQuestion", "reorderQuestion", "answerQuestion",
+        "escalateQuestion"]
     # The pinned child is on hold while its parent is in draft.
     assert [e for e in actions["available"] if e["pageId"] == child.id] == []
 
@@ -1227,7 +1229,10 @@ def test_next_actions_lists_available_edges_beside_do(STORE):
         {"command": "setSummary", "args": {"text": "x"}}, {"command": "beginPlanning"}])
     actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     assert [e["command"] for e in actions["available"] if e["pageId"] == child.id] == [
-        "addCheck", "addNote", "addDecisions"]
+        "removeStep", "reorderStep", "addStepNote", "removeStepNote", "reorderStepNote",
+        "markStepDone", "markStepSkipped", "markStepTodo", "addCheck", "removeCheck",
+        "reorderCheck", "markCheckPassed", "markCheckFailed", "markCheckSkipped", "addNote",
+        "removeNote", "reorderNote", "addDecisions", "removeDecision", "reorderDecision"]
     # askQuestion is offered in draft only: the first status it is legal in.
     assert [e for e in actions["available"] if e["pageId"] == parent.id] == []
 
