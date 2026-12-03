@@ -30,7 +30,7 @@ from typing import Any
 
 from .describe import describe_mutations, describe_page_type
 from .model import Page
-from .pagetypes.core.specs import COMPOUND, TRANSITION, FSMSpec
+from .pagetypes.core.specs import COMPOUND, TRANSITION, FSMSpec, status_guidance
 from .pagetypes.core.pagetype import PageType, initial_sections
 from .pagetypes._registry import is_test_mode, registered_pagetypes
 
@@ -135,7 +135,7 @@ def _transitions_section(tag: str, state: str,
         dest = event_dest[command["event"]]
         link = f"[{dest}]({_stem(tag, dest)}.md)"
         note = ""
-        if command["requires"]:
+        if command.get("requires"):
             fields = ", ".join(f"`{req['section']}.{req['field']}`" for req in command["requires"])
             note = f" - blocked until {fields} is populated"
         bullets.append(f"- **{command['name']}** → {link} *({command['agency']})*{note}")
@@ -175,13 +175,13 @@ def _bullet(marker: str, description: str, notes: list[str]) -> str:
 
 def _field_line(field: dict[str, Any]) -> str:
     notes: list[str] = []
-    if field["choices"]:
+    if field.get("choices"):
         notes.append("one of " + ", ".join(f"`{choice}`" for choice in field["choices"]))
-    if field["elementFields"]:
+    if field.get("elementFields"):
         notes.append("element fields: " + ", ".join(f"`{name}`" for name in field["elementFields"]))
-    if field["elementStates"]:
+    if field.get("elementStates"):
         notes.append("element states: " + ", ".join(f"`{name}`" for name in field["elementStates"]))
-    if field["elementBlocks"]:
+    if field.get("elementBlocks"):
         notes.append("block element fields: " + ", ".join(
             f"`{spec['field']}` ({', '.join(spec['kinds'])})" for spec in field["elementBlocks"]))
     if field.get("blockKinds"):
@@ -195,10 +195,10 @@ def _field_line(field: dict[str, Any]) -> str:
 
 def _command_line(command: dict[str, Any]) -> str:
     notes: list[str] = []
-    if command["requires"]:
+    if command.get("requires"):
         notes.append("requires " + ", ".join(f"`{req['section']}.{req['field']}`"
                                               for req in command["requires"]))
-    if command["legalIn"]:
+    if command.get("legalIn"):
         notes.append("legal in " + ", ".join(f"`{status}`" for status in command["legalIn"]))
     return _bullet(f"- `{command['name']}({_arg_signature(command['args'])})` *({command['kind']})*",
                    command["description"], notes)
@@ -240,7 +240,7 @@ def _render_state_doc(page_type: PageType, state: str, events: list[str],
                   for edge in described["fsm"]["transitions"] if edge["source"] == state}
 
     # A state's own guidance opens its page; states declaring none keep the placeholder.
-    guidance = described["fsm"]["statusGuidance"].get(state)
+    guidance = status_guidance(page_type.fsm, state)
     intro = (guidance or f"The `{state}` state of the `{tag}` page type.") + "\n\n"
 
     parts = [

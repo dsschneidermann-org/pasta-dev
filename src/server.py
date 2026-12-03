@@ -739,7 +739,7 @@ async def listPageTypes() -> dict[str, list[str]]:
 
 @mcp.tool
 async def describeMutations(workspaceId: str, pageId: str) -> dict[str, Any]:
-    """List the commands a page can run now - each with its arg schema and current legality."""
+    """List every command of a page's type - each with its arg schema and whether it is legal now."""
     with _guard_tool():
         page = store.get_page(STORE.load_workspace(workspaceId), pageId)
         page_type = get_page_type(page.type)
