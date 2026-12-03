@@ -1082,7 +1082,7 @@ class Store:
         """The message of the first PARENT-state guard `command` fails on `page`, or None.
 
         Looks UP at `page`'s parent. A failure holds this one transition and withholds nothing, like
-        a child or link guard; a hold is what keeps a page waiting (see `_hold_failure`).
+        a child or link guard; a hold is what keeps a page waiting.
         """
         if not isinstance(command, StatusTransitionCommand):
             return None
@@ -1100,8 +1100,8 @@ class Store:
     def _hold_failure(workspace: Workspace, page: Page, command: CommandSpec) -> str | None:
         """The message of the first hold `command` fails on `page`, or None.
 
-        Looks UP at `page`'s parent like a parent guard, but a failure means the page is on hold in
-        the status this transition leaves, so `next_actions` withholds that status's fields too.
+        Looks up at `page`'s parent like a parent guard, but a failure means the page is on hold in
+        the status this transition leaves, so that status's fields are withheld too.
         """
         if not isinstance(command, StatusTransitionCommand):
             return None
@@ -1422,8 +1422,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
     advance this stage; see `commands.field_setter_edges`).
 
     `optional` holds the setters for fields no transition requires, each offered in the first status
-    it is legal in (see `commands.optional_field_setter_edges`), and nothing while the page is on
-    hold.
+    it is legal in, and nothing while the page is on hold.
 
     A field is one edge naming one command, because a field's whole authoring content is
     reachable in a single command: a blocks field takes an array of kinded blocks, and a list
@@ -1475,7 +1474,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
             else:
                 unmet = commands.unmet_requirements(page, command)
                 if hold_reason is not None:
-                    # A failing hold OUTRANKS unmet content: while the page is on hold the content
+                    # A failing hold outranks unmet content: while the page is on hold the content
                     # is not the fix, and its setters are absent from `do`.
                     reason = hold_reason
                 elif unmet:

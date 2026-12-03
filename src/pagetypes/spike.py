@@ -244,7 +244,8 @@ _SPIKE = PageType(
 )
 
 
-# A reported or ruled-out investigation reopens only while its spike researches. Enforced in the store.
+# A reported or ruled-out investigation reopens only while its spike researches. Enforced in the
+# store.
 _SPIKE_RESEARCHING = ParentStateGuard(
     parent_type="spike",
     required_statuses=("researching",),
