@@ -227,8 +227,8 @@ stateDiagram-v2
 ## 6. Walk-through on arrival
 
 Every status also lists `abandon` under humanGates, except on `speckit-tasks`. The available
-column lists the setters offered on arrival; available also lists commands on existing elements,
-such as markTaskDone or resolveFinding, while they have something to act on.
+column lists the setters offered on arrival; available also lists every other command on a field
+in the first status it is legal in, such as markTaskDone and skipTask in ready.
 
 **speckit-idea**
 

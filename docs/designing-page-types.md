@@ -129,13 +129,12 @@ declaration after every change and gives the agent five lists:
 
 - **do**: agent transitions that are legal now, plus the setters for fields that a
   transition *out of the current status* requires, each with that field's instruction.
-- **available**: commands that became available in this status. Setters for fields no
-  transition requires, each offered in the first status its command is legal in (the
-  earliest status its `legal_in` names, or the initial status when `legal_in` is unset),
-  with that field's instruction; element transitions such as `markStepDone`, while an
-  element is in a state they move from; and removes, reorders, edits and flags on a
-  field that is offered now, while it has something to act on. Nothing is offered while
-  the page is on hold.
+- **available**: each command on a field, listed once, in the first status it is legal
+  in (the earliest status its `legal_in` names, or the initial status when `legal_in` is
+  unset), whatever the field holds: setters for fields no transition requires, with that
+  field's instruction, and the field's other commands - element transitions such as
+  `markStepDone`, edits, flags, removes and reorders - with a short description. Nothing
+  is offered while the page is on hold.
 - **blocked**: agent transitions that can't fire yet, with the reason (missing fields,
   an unfinished child, the parent status still needed).
 - **humanGates**: human edges. The agent works up to them and stops.
@@ -145,13 +144,12 @@ declaration after every change and gives the agent five lists:
 What this means for your design:
 - **The agent is told to fill a field in a stage (`do`) only if the transition leaving
   that stage requires it.** If work belongs to a stage, put its field in the `requires`
-  of the transition leaving it. A field no transition requires is offered under available
-  in the first status its setter is legal in, so give its setter a `legal_in` that starts
-  at the stage the field belongs to, and give an element command a `legal_in` that covers
-  only the stages it is used in. Work that isn't a field (writing code, running tests)
-  belongs in the status guidance.
+  of the transition leaving it. Every other command on a field is offered under available
+  in the first status it is legal in, so give each a `legal_in` that starts at the stage
+  it is used in; one left unset is listed in the page's first status. Work that isn't a
+  field (writing code, running tests) belongs in the status guidance.
 - Element transitions, flag setters, removes and reorders never appear in `do`; they
-  are listed under available while they can act, as above.
+  are listed under available in the first status they are legal in.
 - Field instructions and status guidance *are* the agent's instructions. Write them as
   directives.
 - Use a human gate wherever a person must sign off. Make everything else an agent edge
@@ -242,13 +240,13 @@ pagetype dependency-upgrade "Dependency upgrade"
       > What the upgrade buys or what staying costs: a CVE, an end-of-life date, a feature
       > something else is waiting on.
   section impact "Impact"
-    breaking: list {text}
+    breaking: list {text}                           locked-to: assessing
       > Each one breaking change from the upstream changelog that this codebase actually hits,
       > with its call site. A changelog entry nothing here uses does not belong.
-    affected: list {path}
+    affected: list {path}                           locked-to: assessing
       > Each one file or module that has to change, confirmed by reading it.
   section work "Work"
-    steps: list {text}
+    steps: list {text}                              locked-to: assessing
       lifecycle: todo -> done | skipped     checkbox: done
       > Each one edit small enough to verify on its own, in the order it will be made.
   section review "Review"
@@ -272,7 +270,7 @@ pagetype dependency-upgrade "Dependency upgrade"
   commands
     markStepDone:    element work.steps      todo -> done      locked-to: upgrading
     skipStep:        element work.steps      todo -> skipped   locked-to: upgrading
-    markCommitStale: flag review.commits.stale
+    markCommitStale: flag review.commits.stale    locked-to: upgrading, review, done, closed
 
   guidance assessing: |
     assessing - the target version is chosen and nothing has changed yet. This status is for
@@ -291,10 +289,12 @@ pagetype dependency-upgrade "Dependency upgrade"
 What the agent sees as the page moves:
 - **draft**: do = `setPackage`, `setVersions`, `setWhy`; blocked = `beginAssessment`
   (needs those fields); humanGates = `abandon`.
-- **assessing**: do = `addBreaking`, `addAffected`, `addStep`; blocked = `planUpgrade`.
-- **upgrading**: do = `submitForReview` only; available = `recordCommit`, and
-  `markStepDone` and `skipStep` while a step is todo. Nothing is required here, so the
-  actual editing is driven entirely by this status's guidance.
+- **assessing**: do = `addBreaking`, `addAffected`, `addStep`; available =
+  `removeBreaking`, `reorderBreaking`, `removeAffected`, `reorderAffected`, `removeStep`,
+  `reorderStep`; blocked = `planUpgrade`.
+- **upgrading**: do = `submitForReview` only; available = `recordCommit`, `removeCommit`,
+  `reorderCommit`, `markStepDone`, `skipStep` and `markCommitStale`. Nothing is required
+  here, so the actual editing is driven entirely by this status's guidance.
 - **review**: do = `setVerdict`; blocked = `approve` until a verdict is set.
 - **done**: humanGates = `close`. The agent stops here.
 
