@@ -293,7 +293,9 @@ TEST_FLOW = PageType(
 # and `submitForReview` + `ship` guarded on that child's element states (element-status
 # ChildStateGuards whose allowed set accepts done/passed or skipped). ship is also guarded on the
 # page status of its non-pinned test-flow children, the one guard here over children that can be
-# absent or archived.
+# absent or archived. beginPlanning also carries the fixtures' hold beside another transition:
+# nested under a test-lifecycle parent that has not reached planning, a lifecycle is held in draft
+# while its abandon stays available.
 # ============================================================================
 TEST_LIFECYCLE = PageType(
     tag="test-lifecycle",
@@ -324,7 +326,9 @@ TEST_LIFECYCLE = PageType(
             ("answerQuestion", "answer", "answer a question (open -> answered)", (_text("answer"),)),)),
         set_element_field_cmd("questions", name="escalateQuestion",
                               description="flag a question as awaiting a human", const=("needsHuman", True)),
-        transition_cmd("beginPlanning", "draft -> planning", requires=(("summary", "body"),)),
+        transition_cmd("beginPlanning", "draft -> planning", requires=(("summary", "body"),),
+                       holds=(ParentHold("test-lifecycle", ("planning", "building", "review", "done"),
+                                         "the parent test-lifecycle must be in planning or later"),)),
         # beginImplementation carries BOTH a required-content precondition (parts) AND a page-status
         # guard: the pinned test-child must be `ready` before building (exercises the page-status
         # form of ChildStateGuard, evaluated in the store).

@@ -8,7 +8,6 @@ the in-memory "copy-edit" half of the storage pattern in `store.py`.
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any, TypeIs, assert_never
 
@@ -234,8 +233,7 @@ def legal_field_setters(page_type: PageType,
     return setters
 
 
-def field_setter_edges(page: Page, page_type: PageType,
-                       blocked_events: Collection[str] = (), *,
+def field_setter_edges(page: Page, page_type: PageType, *,
                        omit_populated_instructions: bool = False) -> list[dict[str, Any]]:
     """The stage-relevant field-setter `do` edges for `page` in its current status (pure).
 
@@ -245,15 +243,6 @@ def field_setter_edges(page: Page, page_type: PageType,
     FSM - no per-page-type knowledge - so a status-scoped setter surfaces only where its field is a
     stage requirement, and the `legal_in=None` 'always legal' setters no longer add noise in statuses
     where their field is not the goal (e.g. setSummary while building).
-
-    `blocked_events` names events the CALLER has determined cannot fire for a reason that no
-    authoring on this page can clear - it is dropped from the topology before requirements are
-    collected, so a transition waiting on the outside world does not advertise its content as this
-    page's work yet. The store passes the page's parent-state-guard failures here: a pinned plan
-    child whose feature-brief is still `grounding` therefore stays silent instead of emitting
-    addStep/addCase while the base is still being established. A CHILD-state guard is deliberately
-    NOT passed - 'my children are unfinished' does not make my own authoring premature (a brief in
-    `planning` must still surface askQuestion while its plan children are unready).
 
     Every entry has one shape: `edge='field'` with the (section, field), the instruction, the
     single `command` that authors it, and that command's `requiredArgs` and `optionalArgs` (see
@@ -266,7 +255,7 @@ def field_setter_edges(page: Page, page_type: PageType,
     `omit_populated_instructions` drops the instruction from the edge of a field that already holds
     content, so a caller that has just written it is not handed the same guidance again.
     """
-    allowed = fsm.allowed_events(page_type.fsm, page.status) - set(blocked_events)
+    allowed = fsm.allowed_events(page_type.fsm, page.status)
     required = {
         section_field
         for command in page_type.commands

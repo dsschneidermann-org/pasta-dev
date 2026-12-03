@@ -1250,6 +1250,26 @@ def test_next_actions_trims_a_populated_optional_fields_instruction_when_asked(S
     assert edge["instruction"]
 
 
+def test_a_page_on_hold_can_still_take_its_other_transitions(STORE):
+    """A hold pauses its status's work: nothing in the status is offered and the held transition is
+    refused, while another transition out of the status - here abandon - works as declared."""
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "Parent").page
+    nested = STORE.create_page(workspace.id, "test-lifecycle", "Nested", parent.id).page
+    actions = store.next_actions(STORE.load_workspace(workspace.id), nested.id)
+    def mine(edges):
+        return [e for e in edges if e["pageId"] == nested.id]
+    assert [e["command"] for e in mine(actions["do"])] == ["abandon"]
+    assert mine(actions["optional"]) == []
+    reason = {e["command"]: e["reason"] for e in mine(actions["blocked"])}["beginPlanning"]
+    assert reason.startswith("the parent test-lifecycle must be in planning or later")
+    _mutate(STORE, workspace.id, nested.id, [{"command": "setSummary", "args": {"text": "x"}}])
+    with pytest.raises(IllegalCommandError, match="planning or later"):
+        _mutate(STORE, workspace.id, nested.id, [{"command": "beginPlanning"}])
+    _mutate(STORE, workspace.id, nested.id, [{"command": "abandon"}])
+    assert store.get_page(STORE.load_workspace(workspace.id), nested.id).status == "abandoned"
+
+
 def test_next_actions_terminal_state_has_no_field_setters(STORE):
     workspace = STORE.create_workspace("demo")
     page = STORE.create_page(workspace.id, "test-flow", "C").page

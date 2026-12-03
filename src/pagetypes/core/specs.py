@@ -205,9 +205,9 @@ class ParentHold:
 
     While the page's parent is not in one of `required_statuses`, the page is on hold in the status
     this transition leaves: the transition is refused with `message`, and none of that status's
-    fields are offered, in `do` or `optional`. A held transition must be the only transition out of
-    its status. Like ParentStateGuard it only constrains a page under a parent of `parent_type`; a
-    page with no parent, or a parent of another type, is not held.
+    fields are offered, in `do` or `optional`. Other transitions out of the status, such as
+    abandon, stay available. Like ParentStateGuard it only constrains a page under a parent of
+    `parent_type`; a page with no parent, or a parent of another type, is not held.
     """
     parent_type: str
     required_statuses: tuple[str, ...]

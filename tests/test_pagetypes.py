@@ -95,7 +95,6 @@ from src.pagetypes.core.validation import (
     validate_blocks,
     validate_inline_content,
     validate_pagetype_field_setters,
-    validate_pagetype_holds,
     validate_table,
     validate_field_spec,
     validate_fsm_spec,
@@ -1414,30 +1413,6 @@ def test_a_transition_declares_holds_beside_its_parent_guards():
     assert compound.holds == (hold,)
 
 
-def _held_type(*extra):
-    hold = ParentHold("test-lifecycle", ("planning",), "the parent must be planning")
-    return PageType(
-        tag="xtest-held", name="Held fixture", description="ad-hoc hold fixture", sections=(),
-        commands=(transition_cmd("markReady", "draft -> ready", holds=(hold,)), *extra),
-        fsm=FSMSpec(name="XTestHeld", initial="draft", states=("draft", "ready"),
-                    terminal_states=("ready",)))
-
-
-def test_a_held_transition_that_is_its_status_only_way_out_validates():
-    assert validate_pagetype_holds(_held_type()) == []
-
-
-def test_a_held_transition_beside_another_transition_fails_validation():
-    errors = validate_pagetype_holds(_held_type(transition_cmd("skip", "draft -> ready")))
-    assert errors == ["'markReady' holds its page in 'draft', so it must be the only "
-                      "transition out of it (also: skip)"]
-
-
-def test_validate_page_type_runs_the_hold_check():
-    errors = validate_page_type(_held_type(transition_cmd("skip", "draft -> ready")))
-    assert any("holds its page in 'draft'" in error for error in errors)
-
-
 def test_the_guards_that_keep_a_stage_closed_are_holds():
     def declaring(attribute):
         return {(tag, command.name) for tag, page_type in PRODUCTION_TYPES.items()
@@ -1450,8 +1425,6 @@ def test_the_guards_that_keep_a_stage_closed_are_holds():
     assert declaring("parent_guards") == {
         ("speckit-tasks", "reviseTasks"), ("speckit-tasks", "closeTasks"),
         ("speckit-tasks", "reopenTasks"), ("solution-investigation", "reopen")}
-    for page_type in PRODUCTION_TYPES.values():
-        assert validate_pagetype_holds(page_type) == []
 
 
 def test_optional_setters_are_first_offered_in_the_stage_their_field_belongs_to():

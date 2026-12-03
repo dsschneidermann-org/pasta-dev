@@ -1446,8 +1446,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
         allowed = fsm.allowed_events(page_type.fsm, page.status)
         legal = commands.legal_commands(page, page_type)
         setters = commands.legal_field_setters(page_type, legal)
-        # Events whose hold fails: the page is on hold in this status, so the content those
-        # transitions require is not this page's work yet and is withheld from `do`.
+        # Events whose hold fails: any one puts the page on hold in this status.
         held: set[str] = set()
         for command in page_type.commands:
             if not isinstance(command, StatusTransitionCommand):
@@ -1484,13 +1483,11 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
                 blocked.append({"pageId": page.id, "pageType": page.type,
                                 "command": command.name, "reason": reason,
                                 "statusRevisionToken": page.status_revision_token})
-        # Field setters whose field must be authored to advance this stage also enter `do`.
-        do.extend(commands.field_setter_edges(
-            page, page_type, held,
-            omit_populated_instructions=omit_populated_instructions))
-        # Setters for fields no transition requires, offered in the stage they belong to - unless
-        # the page is on hold, when nothing in its status is offered.
+        # A page on hold offers nothing in its status; its held transition is listed as blocked
+        # above, and its other transitions as their own legality and guards decide.
         if not held:
+            do.extend(commands.field_setter_edges(
+                page, page_type, omit_populated_instructions=omit_populated_instructions))
             optional.extend(commands.optional_field_setter_edges(
                 page, page_type, omit_populated_instructions=omit_populated_instructions))
         attention.extend(Store._page_attention(page, page_type))

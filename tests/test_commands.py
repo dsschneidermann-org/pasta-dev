@@ -942,18 +942,6 @@ def test_field_setter_edges_drop_legal_in_none_noise():
     assert "setSummary" not in {e["command"] for e in field_setter_edges(planning, life)}
 
 
-def test_field_setter_edges_drop_blocked_events():
-    """`blocked_events` takes an event out of the topology, so content required ONLY by that event
-    stops surfacing - content whose transition the outside world is holding is not this page's work
-    yet. The store passes a page's parent-state-guard failures here, which is what keeps a pinned
-    plan child silent until its parent unlocks the stage."""
-    child = new_child(make_counter())                     # test-child in `draft`; markReady needs steps
-    assert "addStep" in {e["command"] for e in field_setter_edges(child, CHILD)}
-    assert field_setter_edges(child, CHILD, {"markReady"}) == []
-    # An unrelated blocked event leaves the topology (and so the edges) untouched.
-    assert "addStep" in {e["command"] for e in field_setter_edges(child, CHILD, {"reopen"})}
-
-
 def test_field_setter_edges_omit_the_instruction_of_a_populated_field_when_asked():
     """With omit_populated_instructions, a field that already holds content keeps its edge - it may
     still be edited - but without its instruction; a field still empty keeps its instruction."""
