@@ -54,9 +54,7 @@ If calling `tree` reveals an empty workspace, no project overview doc or the `to
 `describePageType` returns:
 
 - **Page-type commands** - the intended authoring surface. They carry a real args schema, a description, a target section/field, and for transitions the FSM event they fire. **These are what you should call.**
-- **A command's `description` is a short label**, not guidance. The authoring instruction for a field lives on that field in the `sections` listing, and is echoed as `instruction` on a `next` field edge - read it there before authoring. That edge also carries its `command` with the command's `requiredArgs` and `optionalArgs`: pass exactly those argument names. For a command no `do` edge names, and for the shape of any argument, read the page's commands with `describeMutations` once before the first such write.
-- **Keys without a value are left out:** a field or command carries `choices`, `elementFields`, `elementStates`, `elementBlocks`, `blockKinds`, `section`, `field`, `event`, `legalIn` and `requires` only when it has them, and `fixed` / `webOnly` only when true.
-- **`describeMutations` lists what the page can do from its current status:** every command legal now, and each transition out of the status with what it `requires` - whether a transition is legal yet is echoed in `next`.
+- **A command's `description` is a short label**, not guidance. The authoring instruction for a field lives on that field in the `sections` listing, and is echoed as `instruction` on a `next` field edge - read it there before authoring. That edge also carries its `command` with the command's `requiredArgs` and `optionalArgs`: pass exactly those argument names. For a command no `do` edge names, and for the shape of any argument, read the commands of the current status with `describeMutations` once before the first such write.
 
 `mutatePageBatch` returns:
 

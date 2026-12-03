@@ -164,7 +164,7 @@ def describe_mutations(page: Page, page_type: PageType, ignore_requirements: boo
     transition out of the status (see current_status_commands) - each with its arg schema.
 
     `ignore_requirements` is forwarded; the live MCP tool leaves it False, and doc generation sets
-    it True so every transition out of a state lists as legal on a content-less page.
+    it True so every transition is listed on a content-less page.
     """
     return [_command_summary(command)
             for command in current_status_commands(page, page_type, ignore_requirements)]
