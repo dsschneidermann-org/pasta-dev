@@ -30,7 +30,7 @@ from .core.pagetype import PageType
 
 # An agent-plan page is held in draft until its epic has reached `decomposition` or later - not
 # while it is still in `draft` or `grounding` (the base is still being established), nor once
-# `abandoned`. Enforced in the store.
+# `abandoned`.
 _EPIC_IN_DECOMPOSITION_OR_LATER = ParentHold(
     parent_type="epic",
     required_statuses=("decomposition", "planReview", "executing", "review", "shipped"),
@@ -38,8 +38,7 @@ _EPIC_IN_DECOMPOSITION_OR_LATER = ParentHold(
 )
 
 # Under a spike, an agent plan is held in draft until the spike researches: not while the user is
-# still framing it in `draft`, while they are choosing, or once it has handed off. Enforced in the
-# store.
+# still framing it in `draft`, while they are choosing, or once it has handed off.
 _SPIKE_RESEARCHING = ParentHold(
     parent_type="spike",
     required_statuses=("researching",),

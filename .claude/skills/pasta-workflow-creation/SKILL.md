@@ -149,8 +149,7 @@ declaration after every change and gives the agent five lists:
 - **do**: agent transitions that are legal now, plus the setters for fields that a
   transition *out of the current status* requires, each with that field's instruction.
 - **available**: each command on a field, listed once, in the first status it is legal
-  in (the earliest status its `legal_in` names, or the initial status when `legal_in` is
-  unset), whatever the field holds: setters for fields no transition requires, with that
+  in, whatever the field holds: setters for fields no transition requires, with that
   field's instruction, and the field's other commands - element transitions such as
   `markStepDone`, edits, flags, removes and reorders - with a short description. Nothing
   is offered while the page is on hold.

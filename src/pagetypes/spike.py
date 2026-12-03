@@ -244,8 +244,7 @@ _SPIKE = PageType(
 )
 
 
-# A reported or ruled-out investigation reopens only while its spike researches. Enforced in the
-# store.
+# A reported or ruled-out investigation reopens only while its spike researches.
 _SPIKE_RESEARCHING = ParentStateGuard(
     parent_type="spike",
     required_statuses=("researching",),
@@ -253,7 +252,7 @@ _SPIKE_RESEARCHING = ParentStateGuard(
 )
 
 # The investigation pages are created under the spike, one per direction, and are held until it
-# researches. Enforced in the store.
+# researches.
 _SPIKE_RESEARCHING_HOLD = ParentHold(
     parent_type="spike",
     required_statuses=("researching",),

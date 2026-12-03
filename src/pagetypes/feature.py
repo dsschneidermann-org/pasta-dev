@@ -310,8 +310,8 @@ _FEATURE_BRIEF = PageType(
 )
 
 
-# The two holds that keep the pinned children waiting, both enforced in the store: the spec is
-# released a stage before the plans are.
+# The two holds that keep the pinned children waiting: the spec is released a stage before the
+# plans are.
 _FEATURE_IN_SPEC_OR_LATER = ParentHold(
     parent_type="feature-brief",
     required_statuses=("spec", "planning", "planReview", "building", "review", "done", "shipped"),
