@@ -100,8 +100,8 @@ optionally the statuses it is allowed in. Names follow the field they write:
 - A **hold** keeps the child waiting in a status until its parent reaches a stage. While
   the parent is outside the listed statuses, the held transition can't fire and none of
   that status's fields are offered. Use it for a child that exists before its stage
-  starts (pinned plans are held until their brief reaches planning). A held transition
-  must be the only transition out of its status.
+  starts (pinned plans are held until their brief reaches planning). Other transitions
+  out of the status, such as abandon, stay available while it waits.
 - To choose, ask: should the agent fill this status's fields before the parent gets
   there? If not, use a hold; if so, use a parent guard.
 - A **link guard** holds a transition until the page links, with a given role, to a live
@@ -326,5 +326,5 @@ Two limits this example exposes:
 - Every child guard names children that will exist when it is checked: it fails while
   none of its type is live.
 - Anything the model can't express is marked `EXTENSION:`.
-- Every hold is the only transition out of its status, and a parent guard is used only
-  where the child's work in that status goes on while it waits.
+- A hold is used only where the child's work in that status must wait for its parent, and
+  a parent guard only where that work goes on while it waits.
