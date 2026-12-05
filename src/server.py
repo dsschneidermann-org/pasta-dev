@@ -856,8 +856,7 @@ async def mutatePageBatch(
     - the error names the failing index and command. Echoes the new status, the current
     `statusRevisionToken`, and next actions. A write that moves the page to a new status carries
     stage guidance, every field instruction and the `available` list; any other write leaves out
-    stage guidance, `available`, and the instruction of a field already populated on its page -
-    nextActions carries them all."""
+    stage guidance, `available`, and the instruction of a field already populated on its page."""
     with _guard_tool():
         result = STORE.mutate_page_batch(workspaceId, pageId, commands)
         page = result.page
