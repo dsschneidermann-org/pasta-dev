@@ -1417,20 +1417,20 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
     `do` holds two edge shapes, each carrying a singular `command` - the same key `blocked`,
     `humanGates` and `attention` use, so all four lists read alike: a status TRANSITION
     (`edge='transition'`, `command=<event>`) and a stage-relevant field setter (`edge='field'`
-    with section/field/instruction inline - the field setters whose field must be authored to
-    advance this stage; see `commands.field_setter_edges`).
+    with section/field/instruction inline - the setters of the still-empty fields that must be
+    authored to advance this stage; see `commands.field_setter_edges`).
 
     `available` holds each command on a field in the first status it is legal in, whatever the
-    field holds: setters for fields no transition requires, and the field's other commands;
+    field holds: setters for fields no transition requires, and the field's other commands - plus
+    the setter of each field this stage requires once it holds content, which leaves `do` for it;
     nothing while the page is on hold.
 
     A field is one edge naming one command, because a field's whole authoring content is
     reachable in a single command: a blocks field takes an array of kinded blocks, and a list
     add carries the blocks its element is created holding.
 
-    `trimmed` is for a write that did not move its page to a new status: `do` field edges drop
-    the instruction of a field that already holds content on that edge's page, and the
-    `available` list and the focused page's guidance keys are left out."""
+    `trimmed` is for a write that did not move its page to a new status: the `available` list and
+    the focused page's guidance keys are left out."""
     do: list[dict[str, Any]] = []
     available: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
@@ -1486,8 +1486,7 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
         # A page on hold offers nothing in its status; its held transition is listed as blocked
         # above, and its other transitions as their own legality and guards decide.
         if not held:
-            do.extend(commands.field_setter_edges(
-                page, page_type, omit_populated_instructions=trimmed))
+            do.extend(commands.field_setter_edges(page, page_type))
             if not trimmed:
                 available.extend(commands.available_edges(page, page_type))
         attention.extend(Store._page_attention(page, page_type))
