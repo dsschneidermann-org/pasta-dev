@@ -813,15 +813,6 @@ def test_field_setter_edges_group_blocks_and_carry_instructions():
     assert (design["requiredArgs"], design["optionalArgs"]) == (["blocks"], ["index", "precedingId"])
 
 
-def test_field_setter_edges_keep_their_arguments_when_the_instruction_is_omitted():
-    seal = _field_setter_page_type()
-    page = _field_setter_page(seal, "draft")
-    page.sections["overview"]["body"] = "written"
-    edges = {e["command"]: e for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
-    assert "instruction" not in edges["setOverview"]
-    assert (edges["setOverview"]["requiredArgs"], edges["setOverview"]["optionalArgs"]) == (["text"], [])
-
-
 def test_legal_field_setters_map_each_field_to_its_legal_setter():
     seal = _field_setter_page_type()
     draft = _field_setter_page(seal, "draft")
@@ -927,7 +918,10 @@ def test_available_always_carries_a_setters_field_instruction():
     assert {e["command"]: e for e in available_edges(draft, life)}["askQuestion"]["instruction"]
 
 
-def test_available_lists_every_command_on_a_field_in_its_first_allowed_status_whatever_it_holds():
+def test_available_changes_with_content_only_by_the_stage_setter():
+    """Every command on a field is listed in its first allowed status whatever the field holds;
+    the one change content makes is the stage setter, addStep, which joins in declaration order
+    once its field holds a step."""
     child = new_child(make_counter())
     every = ["removeStep", "reorderStep", "addStepNote", "removeStepNote", "reorderStepNote",
              "markStepDone", "markStepSkipped", "markStepTodo", "addCheck", "removeCheck",
@@ -935,7 +929,7 @@ def test_available_lists_every_command_on_a_field_in_its_first_allowed_status_wh
              "removeNote", "reorderNote", "addDecisions", "removeDecision", "reorderDecision"]
     assert [e["command"] for e in available_edges(child, CHILD)] == every
     child.sections["steps"]["items"] = [{"id": "s1", "text": "a", "status": "done"}]
-    assert [e["command"] for e in available_edges(child, CHILD)] == every
+    assert [e["command"] for e in available_edges(child, CHILD)] == ["addStep", *every]
     child.status = "ready"
     assert available_edges(child, CHILD) == []
 
@@ -960,7 +954,52 @@ def test_available_lists_unscoped_commands_of_a_required_field_in_the_creation_s
     draft.status = "planning"
     draft.sections["parts"]["items"] = [{"id": "p1", "name": "a"}, {"id": "p2", "name": "b"}]
     draft.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
-    assert available_edges(draft, life) == []
+    # addPart's first allowed status is draft, yet as planning's filled stage setter it is listed.
+    assert [e["command"] for e in available_edges(draft, life)] == ["addPart"]
+
+
+def test_available_offers_a_filled_stage_fields_setter_with_its_instruction():
+    seal = _field_setter_page_type()
+    page = _field_setter_page(seal, "draft")
+    assert [e for e in available_edges(page, seal) if e["edge"] == "field"] == []
+    page.sections["overview"]["body"] = "written"
+    edge = next(e for e in available_edges(page, seal) if e["command"] == "setOverview")
+    assert edge["edge"] == "field" and edge["instruction"] == "the overview instruction"
+    assert (edge["requiredArgs"], edge["optionalArgs"]) == (["text"], [])
+    assert "addDesign" not in {e["command"] for e in available_edges(page, seal)}
+
+
+def test_a_stage_setter_is_in_exactly_one_of_do_and_available():
+    seal = _field_setter_page_type()
+    page = _field_setter_page(seal, "draft")
+    block = [{"id": "b1", "kind": "paragraph", "inlines": ["x"]}]
+    for overview, design in [("", []), ("x", []), ("", block), ("x", block)]:
+        page.sections["overview"]["body"], page.sections["design"]["body"] = overview, design
+        do = {e["command"] for e in field_setter_edges(page, seal)}
+        offered = {e["command"] for e in available_edges(page, seal) if e["edge"] == "field"}
+        assert do.isdisjoint(offered) and do | offered == {"setOverview", "addDesign"}
+
+
+def test_a_filled_field_another_status_requires_stays_out_of_both_lists():
+    """summary.body is required only by beginPlanning, out of draft: once written, setSummary is
+    offered in neither list in planning, though it stays legal there."""
+    life = get_page_type("test-lifecycle")
+    planning = create_page(life, "F", None, make_counter())
+    planning.status = "planning"
+    planning.sections["summary"]["body"] = "S"
+    assert "setSummary" not in {e["command"] for e in field_setter_edges(planning, life)}
+    assert "setSummary" not in {e["command"] for e in available_edges(planning, life)}
+
+
+def test_clearing_a_stage_field_puts_its_setter_back_in_do():
+    life = get_page_type("test-lifecycle")
+    planning = create_page(life, "F", None, make_counter())
+    planning.status = "planning"
+    planning.sections["parts"]["items"] = [{"id": "p1", "name": "a"}]
+    assert "addPart" not in {e["command"] for e in field_setter_edges(planning, life)}
+    planning.sections["parts"]["items"] = []
+    assert "addPart" in {e["command"] for e in field_setter_edges(planning, life)}
+    assert "addPart" not in {e["command"] for e in available_edges(planning, life)}
 
 
 def test_field_setter_edges_drop_legal_in_none_noise():
@@ -975,52 +1014,31 @@ def test_field_setter_edges_drop_legal_in_none_noise():
     assert "setSummary" not in {e["command"] for e in field_setter_edges(planning, life)}
 
 
-def test_field_setter_edges_omit_the_instruction_of_a_populated_field_when_asked():
-    """With omit_populated_instructions, a field that already holds content keeps its edge - it may
-    still be edited - but without its instruction; a field still empty keeps its instruction."""
+def test_field_setter_edges_leave_out_a_populated_field():
+    """A field that holds content is not `do` work any more: its setter leaves `do` (available_edges
+    lists it), while a field still empty keeps its edge and instruction."""
     seal = _field_setter_page_type()
     page = _field_setter_page(seal, "draft")
     page.sections["overview"]["body"] = "written"
-    by_field = {(e["section"], e["field"]): e
-                for e in field_setter_edges(page, seal, omit_populated_instructions=True)}
-    assert list(by_field[("overview", "body")]) == [
-        "pageId", "pageType", "edge", "section", "field", "command", "requiredArgs", "optionalArgs",
-        "statusRevisionToken"]
-    assert by_field[("overview", "body")]["command"] == "setOverview"
-    assert by_field[("design", "body")]["instruction"] == "the design instruction"
-
-
-def test_field_setter_edges_omit_a_populated_blocks_field_instruction():
-    seal = _field_setter_page_type()
-    page = _field_setter_page(seal, "draft")
+    edges = field_setter_edges(page, seal)
+    assert [e["command"] for e in edges] == ["addDesign"]
+    assert edges[0]["instruction"] == "the design instruction"
     page.sections["design"]["body"] = [{"id": "b1", "kind": "paragraph", "inlines": ["x"]}]
-    design = next(e for e in field_setter_edges(page, seal, omit_populated_instructions=True)
-                  if e["section"] == "design")
-    assert design["command"] == "addDesign" and "instruction" not in design
+    assert field_setter_edges(page, seal) == []
 
 
-def test_field_setter_edges_keep_every_instruction_by_default():
-    """Without the flag the edges are unchanged: a populated field still carries its instruction."""
-    seal = _field_setter_page_type()
-    page = _field_setter_page(seal, "draft")
-    page.sections["overview"]["body"] = "written"
-    overview = next(e for e in field_setter_edges(page, seal) if e["section"] == "overview")
-    assert overview["instruction"] == "the overview instruction"
-
-
-def test_field_setter_edges_keep_the_instruction_of_blank_or_missing_content():
-    """Blank prose, an empty blocks field and a section the page predates count as unpopulated, so
-    clearing a field brings its instruction back."""
+def test_field_setter_edges_keep_a_blank_or_missing_field():
+    """Blank prose, an empty blocks field and a section the page predates count as empty, so
+    clearing a field puts its setter back in `do`."""
     seal = _field_setter_page_type()
     page = _field_setter_page(seal, "draft")
     page.sections["overview"]["body"] = "   "
     page.sections["design"]["body"] = []
-    edges = field_setter_edges(page, seal, omit_populated_instructions=True)
-    assert len(edges) == 2 and all(e["instruction"] for e in edges)
+    edges = field_setter_edges(page, seal)
+    assert [e["command"] for e in edges] == ["setOverview", "addDesign"]
+    assert all(e["instruction"] for e in edges)
     del page.sections["overview"]
-    overview = next(e for e in field_setter_edges(page, seal, omit_populated_instructions=True)
-                    if e["section"] == "overview")
-    assert overview["instruction"] == "the overview instruction"
+    assert "setOverview" in {e["command"] for e in field_setter_edges(page, seal)}
 
 
 # --- block-bearing element fields --------------------------------------------
@@ -1446,13 +1464,18 @@ def test_element_scoped_block_adds_are_withheld_from_the_fields_edge():
     here would advertise work that cannot run yet. They stay reachable through describeMutations.
     """
     factory = make_counter()
-    page, _ = new_item(factory)
+    page = create_page(ELEMENT_BLOCKS, "A fixture", None, factory)
     edges = field_setter_edges(page, ELEMENT_BLOCKS)
     assert [(edge["section"], edge["field"], edge["command"]) for edge in edges] == [
         ("items", "items", "addItem")
     ]
     # One edge, carrying the field's own instruction once.
     assert edges[0]["instruction"] == get_pagetype_field(ELEMENT_BLOCKS, "items", "items").description
+    # Once an item exists the add leaves `do` for `available`, and still alone: no element-scoped add.
+    filled, _ = new_item(factory)
+    assert field_setter_edges(filled, ELEMENT_BLOCKS) == []
+    assert [e["command"] for e in available_edges(filled, ELEMENT_BLOCKS)
+            if e["edge"] == "field"] == ["addItem"]
 
 
 CHILD_BLOCKS = get_page_type("test-child")

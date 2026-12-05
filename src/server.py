@@ -784,9 +784,11 @@ async def search(workspaceId: str, query: str, limit: int = 20) -> dict[str, Any
 @mcp.tool
 async def nextActions(workspaceId: str, pageId: str | None = None) -> dict[str, Any]:
     """Roll up FSM edges over a page's subtree (or the whole workspace) into `do` (agent edges
-    legal now), `available` (each command on a field, listed in the first status it is legal in -
-    setters for fields no transition requires, and the field's other commands; use one when the
-    work calls for it), `blocked` (agent edges with the unmet precondition to fix), `humanGates`
+    legal now, with the setter of each still-empty field a transition out of the status requires),
+    `available` (each command on a field, listed in the first status it is legal in - setters for
+    fields no transition requires, and the field's other commands - plus the setter of each field
+    this status requires once it holds content; use one when the work calls for it), `blocked`
+    (agent edges with the unmet precondition to fix), `humanGates`
     (sign-off edges - stop), and `attention` (items awaiting a human). Always the full payload:
     every field instruction, the `available` list and, for a focused page, its stage guidance."""
     with _guard_tool():
