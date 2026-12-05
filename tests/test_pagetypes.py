@@ -43,6 +43,7 @@ from src.pagetypes.core.specs import (
     FSMSpec,
     ParentHold,
     RefCheck,
+    WorkspaceGuidanceSpec,
     status_guidance,
 )
 from src.pagetypes.core.args import BlockKindSpec, _array, _boolean, _code_block, _divider_block, _heading_runs, _heading_text, _integer, _list_block, _paragraph_runs, _paragraph_text, _quote_block, _table_block, _text, standard_blocks
@@ -1238,6 +1239,41 @@ def test_validate_page_types_reports_an_element_machine_that_cannot_be_built():
     assert "items.items" in message
     assert "'orphan'" in message
     assert "state_orphan" not in message
+
+
+def test_validate_page_types_rejects_stage_guidance_on_a_pinned_childs_initial_status():
+    # The parent's createPage creates the child in its initial status and carries only the
+    # parent's guidance, and the child never moves into its initial status: guidance there is dead.
+    child = replace(CHILD, fsm=replace(CHILD.fsm, status_guidance=(("draft", "never shown"),)))
+    with pytest.raises(ValueError) as exc:
+        validate_page_types({LIFE.tag: LIFE, child.tag: child})
+    message = str(exc.value)
+    assert "test-child: stage guidance names initial status 'draft'" in message
+    assert "'test-lifecycle' pins this type" in message
+
+
+def test_validate_page_types_rejects_a_workspace_slot_on_a_pinned_childs_initial_status():
+    slot = WorkspaceGuidanceSpec("childSlot", ("draft",), "a slot on the child", "CHILD SLOT: ")
+    child = replace(CHILD, workspace_guidance=(slot,))
+    with pytest.raises(ValueError) as exc:
+        validate_page_types({LIFE.tag: LIFE, child.tag: child})
+    message = str(exc.value)
+    assert "test-child: workspace guidance 'childSlot' names initial status 'draft'" in message
+    assert "'test-lifecycle' pins this type" in message
+
+
+def test_validate_page_types_accepts_guidance_past_a_pinned_childs_initial_status():
+    # test-child guides `ready`, which its own markReady moves it into; test-lifecycle guides its
+    # initial `draft`, and no type pins test-lifecycle.
+    assert status_guidance(CHILD.fsm, "ready") is not None
+    assert status_guidance(LIFE.fsm, LIFE.fsm.initial) is not None
+    assert validate_page_types({LIFE.tag: LIFE, CHILD.tag: CHILD}) is None
+    assert validate_page_types(TEST_REGISTRY) is None
+
+
+def test_validate_page_types_skips_a_pinned_child_missing_from_the_registry():
+    # createPage reports an unknown auto-child; a one-type registry lacks the child by construction.
+    assert validate_page_types({LIFE.tag: LIFE}) is None
 
 
 def test_validate_registry_passes_over_the_production_registry(production_mode):
