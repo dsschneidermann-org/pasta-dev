@@ -57,6 +57,7 @@ from .core.specs import (
     ChildStateGuard,
     ElementFSMSpec,
     FSMSpec,
+    ParentHold,
     ParentStateGuard,
     RefCheck,
     WorkspaceGuidanceSpec,
@@ -634,7 +635,8 @@ _SPECKIT_SPEC = PageType(
         set_prose_cmd("quality", field="result", name="setQualityResult", label="spec quality result",
                       legal_in=_IN_SPEC),
         *list_cmds("questions", add_name="askQuestion", label="question", remove=False,
-                   add_args=(_text(), _text("why"), _text("options"), _boolean("needsHuman", required=False))),
+                   add_args=(_text(), _text("why"), _text("options"), _boolean("needsHuman", required=False)),
+                   legal_in=("specify", "clarify", "plan", "checklist", "tasks", "analyze", "implement", "converge")),
         *element_cmds("questions", marks=(
             ("answerQuestion", "answer", "answer a question in the user's words (open -> answered)",
              (_text("answer"),)),
@@ -683,9 +685,10 @@ _SPECKIT_SPEC = PageType(
         *list_cmds("analysis", field="reports", add=False, remove=False, legal_in=("analyze",)),
         *list_cmds("convergence", field="summaries", singular="convergenceSummary",
                    label="convergence summary", remove=False, legal_in=_IN_CONVERGE, add_args=(_text(),)),
-        # Open in every status: a pull request can be opened early and outlive the page's last status.
+        # Open from implement, where the merge process runs, and through the terminal statuses, so a
+        # pull request can outlive the page's last status.
         set_scalar_cmd("pull_request", "url", name="setPullRequestUrl", label="pull request url",
-                       legal_in=_ALL_STATUSES),
+                       legal_in=("implement", "converge", "shipped", "abandoned")),
         transition_cmd("proceed", "prepare -> specify"),
         transition_cmd("submitSpec", "specify -> clarify",
                        requires=(("input", "description"), ("stories", "items"), ("edges", "items"),
@@ -757,7 +760,13 @@ _SPECKIT_SPEC = PageType(
 )
 
 
-# The child waits until its spec is in tasks, and goes back to drafting only while it is there again.
+# The child waits until its spec is in tasks.
+_SPEC_IN_TASKS_HOLD = ParentHold(
+    parent_type="speckit-spec",
+    required_statuses=("tasks",),
+    message="the Spec Kit spec must be in tasks",
+)
+# It goes back to drafting only while its spec is in tasks again.
 _SPEC_IN_TASKS = ParentStateGuard(
     parent_type="speckit-spec",
     required_statuses=("tasks",),
@@ -878,7 +887,7 @@ _SPECKIT_TASKS = PageType(
         *element_cmds("findings", legal_in=("ready",), marks=(
             ("resolveFinding", "resolve", "resolve a finding that was fixed (open -> resolved)"),
             ("acceptFinding", "accept", "accept a finding the user leaves as it is (open -> accepted)"))),
-        transition_cmd("openTasks", "waiting -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
+        transition_cmd("openTasks", "waiting -> drafting", holds=(_SPEC_IN_TASKS_HOLD,)),
         transition_cmd("markReady", "drafting -> ready", requires=(("tasks", "items"), ("tasks", "execution"))),
         transition_cmd("reviseTasks", "ready -> drafting", parent_guards=(_SPEC_IN_TASKS,)),
         transition_cmd("closeTasks", "ready -> closed", parent_guards=(_SPEC_FINISHED,)),

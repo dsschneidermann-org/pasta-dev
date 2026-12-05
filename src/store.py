@@ -1021,11 +1021,13 @@ class Store:
     def _first_guard_failure(workspace: Workspace, page: Page, command: CommandSpec) -> str | None:
         """The message of the first cross-page guard `command` fails on `page`, or None if all pass.
 
-        Checks the command's child-state guards (looking down at `page`'s children), then its link
-        guards (looking across at the pages `page` links to), then its parent-state guards (looking
-        up at `page`'s parent) - the three below, in that order.
+        Checks the command's hold (looking up at `page`'s parent), then its child-state guards
+        (looking down at `page`'s children), then its link guards (looking across at the pages
+        `page` links to), then its parent-state guards (looking up at `page`'s parent) - the four
+        below, in that order.
         """
-        return (Store._child_guard_failure(workspace, page, command)
+        return (Store._hold_failure(workspace, page, command)
+                or Store._child_guard_failure(workspace, page, command)
                 or Store._link_guard_failure(workspace, page, command)
                 or Store._parent_guard_failure(workspace, page, command))
 
@@ -1079,9 +1081,8 @@ class Store:
     def _parent_guard_failure(workspace: Workspace, page: Page, command: CommandSpec) -> str | None:
         """The message of the first PARENT-state guard `command` fails on `page`, or None.
 
-        Looks UP at `page`'s parent. A failure says this page's stage has not been unlocked yet -
-        nothing authored HERE can clear it - so `next_actions` also withholds the field setters that
-        would only serve this transition (see `commands.field_setter_edges`).
+        Looks UP at `page`'s parent. A failure holds this one transition and withholds nothing, like
+        a child or link guard; a hold is what keeps a page waiting.
         """
         if not isinstance(command, StatusTransitionCommand):
             return None
@@ -1093,6 +1094,23 @@ class Store:
                 continue
             if parent.status not in parent_guard.required_statuses:
                 return f"{parent_guard.message} ('{parent.id}' is '{parent.status}')"
+        return None
+
+    @staticmethod
+    def _hold_failure(workspace: Workspace, page: Page, command: CommandSpec) -> str | None:
+        """The message of the first hold `command` fails on `page`, or None.
+
+        Looks up at `page`'s parent like a parent guard, but a failure means the page is on hold in
+        the status this transition leaves, so that status's fields are withheld too.
+        """
+        if not isinstance(command, StatusTransitionCommand):
+            return None
+        parent = workspace.pages.get(page.parent_id) if page.parent_id else None
+        for hold in command.holds:
+            if parent is None or parent.type != hold.parent_type:
+                continue
+            if parent.status not in hold.required_statuses:
+                return f"{hold.message} ('{parent.id}' is '{parent.status}')"
         return None
 
     @staticmethod
@@ -1391,8 +1409,7 @@ def search(workspace: Workspace, query: str, limit: int = 20) -> dict[str, Any]:
 
 
 def next_actions(workspace: Workspace, page_id: str | None = None, *,
-                 omit_populated_instructions: bool = False,
-                 omit_stage_guidance: bool = False) -> dict[str, Any]:
+                 trimmed: bool = False) -> dict[str, Any]:
     """Partition the model-declared edges over a subtree (or the whole workspace) into
     `do` (agent edges to drive now), `blocked` (agent transitions with the unmet precondition to
     fix), `humanGates` (sign-off transitions - stop), and `attention` (items awaiting a human).
@@ -1403,14 +1420,19 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
     with section/field/instruction inline - the field setters whose field must be authored to
     advance this stage; see `commands.field_setter_edges`).
 
+    `available` holds each command on a field in the first status it is legal in, whatever the
+    field holds: setters for fields no transition requires, and the field's other commands;
+    nothing while the page is on hold.
+
     A field is one edge naming one command, because a field's whole authoring content is
     reachable in a single command: a blocks field takes an array of kinded blocks, and a list
     add carries the blocks its element is created holding.
 
-    `omit_populated_instructions` drops the instruction from a field edge whose field already
-    holds content on that edge's page. `omit_stage_guidance` leaves out the focused page's
-    guidance keys, for a caller that has not just entered the status."""
+    `trimmed` is for a write that did not move its page to a new status: `do` field edges drop
+    the instruction of a field that already holds content on that edge's page, and the
+    `available` list and the focused page's guidance keys are left out."""
     do: list[dict[str, Any]] = []
+    available: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
     human_gates: list[dict[str, Any]] = []
     attention: list[dict[str, Any]] = []
@@ -1424,21 +1446,20 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
         allowed = fsm.allowed_events(page_type.fsm, page.status)
         legal = commands.legal_commands(page, page_type)
         setters = commands.legal_field_setters(page_type, legal)
-        # Events barred by this page's PARENT not having reached the required stage. Nothing
-        # authored here can clear one, so the content they require is not this page's work yet
-        # and its setters are withheld from `do` (see the field_setter_edges call below).
-        parent_blocked: set[str] = set()
+        # Events whose hold fails: any one puts the page on hold in this status.
+        held: set[str] = set()
         for command in page_type.commands:
             if not isinstance(command, StatusTransitionCommand):
                 continue
             if command.event not in allowed:
                 continue                        # not available from the current status
-            parent_reason = Store._parent_guard_failure(workspace, page, command)
-            if parent_reason is not None:
-                parent_blocked.add(command.event)
-            # Same precedence as _first_guard_failure: child, then link, then parent guards.
-            guard_reason = (Store._child_guard_failure(workspace, page, command)
-                            or Store._link_guard_failure(workspace, page, command) or parent_reason)
+            hold_reason = Store._hold_failure(workspace, page, command)
+            if hold_reason is not None:
+                held.add(command.event)
+            # Same order as _first_guard_failure: hold, then child, link and parent guards.
+            guard_reason = (hold_reason or Store._child_guard_failure(workspace, page, command)
+                            or Store._link_guard_failure(workspace, page, command)
+                            or Store._parent_guard_failure(workspace, page, command))
             if command.agency == "human":
                 edge = {"pageId": page.id, "pageType": page.type, "command": command.name,
                         "statusRevisionToken": page.status_revision_token}
@@ -1451,11 +1472,10 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
                            "statusRevisionToken": page.status_revision_token})
             else:
                 unmet = commands.unmet_requirements(page, command)
-                if parent_reason is not None:
-                    # A parent-state guard OUTRANKS unmet content here: while the parent has not
-                    # unlocked this stage the content is not the fix, and its setters are absent
-                    # from `do` - so naming the fields would point at work that is not due yet.
-                    reason = parent_reason
+                if hold_reason is not None:
+                    # A failing hold outranks unmet content: while the page is on hold the content
+                    # is not the fix, and its setters are absent from `do`.
+                    reason = hold_reason
                 elif unmet:
                     reason = commands.requires_reason(unmet, setters)
                 else:
@@ -1463,17 +1483,22 @@ def next_actions(workspace: Workspace, page_id: str | None = None, *,
                 blocked.append({"pageId": page.id, "pageType": page.type,
                                 "command": command.name, "reason": reason,
                                 "statusRevisionToken": page.status_revision_token})
-        # Field setters whose field must be authored to advance this stage also enter `do`.
-        do.extend(commands.field_setter_edges(
-            page, page_type, parent_blocked,
-            omit_populated_instructions=omit_populated_instructions))
+        # A page on hold offers nothing in its status; its held transition is listed as blocked
+        # above, and its other transitions as their own legality and guards decide.
+        if not held:
+            do.extend(commands.field_setter_edges(
+                page, page_type, omit_populated_instructions=trimmed))
+            if not trimmed:
+                available.extend(commands.available_edges(page, page_type))
         attention.extend(Store._page_attention(page, page_type))
 
-    result: dict[str, Any] = {"do": do, "blocked": blocked,
-                              "humanGates": human_gates, "attention": attention}
+    result: dict[str, Any] = {"do": do}
+    if not trimmed:
+        result["available"] = available
+    result.update({"blocked": blocked, "humanGates": human_gates, "attention": attention})
     # Guidance for the focused page: its stage guidance for the current status, and any
     # configured guidance texts for that status. A whole-workspace roll-up has no focused page.
-    if page_id is not None and not omit_stage_guidance:
+    if page_id is not None and not trimmed:
         focus = workspace.get_page(page_id)
         if focus is not None and not focus.archived:
             focus_type = get_page_type(focus.type)

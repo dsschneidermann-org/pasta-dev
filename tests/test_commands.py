@@ -1,14 +1,18 @@
 """Unit tests for the pure write path (src.commands)."""
 
+from dataclasses import replace
+
 import pytest
 
 from src.commands import (
     apply_command,
+    available_edges,
     batch_args,
     BatchContext,
     command_arg_names,
     create_page,
     field_setter_edges,
+    first_allowed_status,
     is_field_setter,
     legal_commands,
     legal_field_setters,
@@ -870,6 +874,95 @@ def test_command_arg_names_split_required_and_optional_in_declaration_order():
         ["blocks"], ["index", "precedingId"])
 
 
+def test_first_allowed_status_is_the_initial_status_when_legal_in_is_unset():
+    life = get_page_type("test-lifecycle")
+    assert first_allowed_status(life, get_pagetype_command(life, "askQuestion")) == "draft"
+
+
+def test_first_allowed_status_follows_fsm_order_not_legal_in_order():
+    life = get_page_type("test-lifecycle")
+    ask = get_pagetype_command(life, "askQuestion")
+    assert first_allowed_status(life, replace(ask, legal_in=("review", "planning"))) == "planning"
+
+
+def test_first_allowed_status_is_none_when_legal_in_names_no_declared_status():
+    life = get_page_type("test-lifecycle")
+    ask = get_pagetype_command(life, "askQuestion")
+    assert first_allowed_status(life, replace(ask, legal_in=("nowhere",))) is None
+
+
+def test_available_offers_a_setter_for_a_field_no_transition_requires_in_its_first_allowed_status():
+    life = get_page_type("test-lifecycle")
+    draft = create_page(life, "F", None, make_counter())
+    edges = available_edges(draft, life)
+    assert [e["command"] for e in edges if e["edge"] == "field"] == ["askQuestion"]
+    ask = next(e for e in edges if e["command"] == "askQuestion")
+    assert list(ask) == ["pageId", "pageType", "edge", "section", "field", "instruction",
+                         "command", "requiredArgs", "optionalArgs", "statusRevisionToken"]
+    assert ask["instruction"]
+    planning = create_page(life, "F", None, make_counter())
+    planning.status = "planning"
+    assert available_edges(planning, life) == []
+
+
+def test_available_never_offers_a_setter_a_transition_requires():
+    child = new_child(make_counter())
+    assert [e["command"] for e in available_edges(child, CHILD) if e["edge"] == "field"] == [
+        "addCheck", "addNote", "addDecisions"]
+    assert "addStep" not in {e["command"] for e in available_edges(child, CHILD)}
+
+
+def test_available_setters_in_a_terminal_initial_status_need_legal_in_to_name_it():
+    assert {e["command"] for e in available_edges(new_fields(), FIELDS) if e["edge"] == "field"} == {
+        "setLabel", "setKind", "setBody", "addItem"}
+    unscoped = replace(FIELDS, commands=tuple(
+        replace(c, legal_in=None) if c.name == "setLabel" else c for c in FIELDS.commands))
+    assert "setLabel" not in {e["command"] for e in available_edges(new_fields(), unscoped)}
+
+
+def test_available_always_carries_a_setters_field_instruction():
+    life = get_page_type("test-lifecycle")
+    draft = create_page(life, "F", None, make_counter())
+    draft.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
+    assert {e["command"]: e for e in available_edges(draft, life)}["askQuestion"]["instruction"]
+
+
+def test_available_lists_every_command_on_a_field_in_its_first_allowed_status_whatever_it_holds():
+    child = new_child(make_counter())
+    every = ["removeStep", "reorderStep", "addStepNote", "removeStepNote", "reorderStepNote",
+             "markStepDone", "markStepSkipped", "markStepTodo", "addCheck", "removeCheck",
+             "reorderCheck", "markCheckPassed", "markCheckFailed", "markCheckSkipped", "addNote",
+             "removeNote", "reorderNote", "addDecisions", "removeDecision", "reorderDecision"]
+    assert [e["command"] for e in available_edges(child, CHILD)] == every
+    child.sections["steps"]["items"] = [{"id": "s1", "text": "a", "status": "done"}]
+    assert [e["command"] for e in available_edges(child, CHILD)] == every
+    child.status = "ready"
+    assert available_edges(child, CHILD) == []
+
+
+def test_an_element_edge_carries_the_commands_description_and_arguments():
+    child = new_child(make_counter())
+    edge = next(e for e in available_edges(child, CHILD) if e["command"] == "markStepDone")
+    assert edge == {"pageId": child.id, "pageType": "test-child", "edge": "element",
+                    "section": "steps", "field": "items", "command": "markStepDone",
+                    "description": "mark a step done", "requiredArgs": ["stepId"],
+                    "optionalArgs": [], "statusRevisionToken": child.status_revision_token}
+
+
+def test_available_lists_unscoped_commands_of_a_required_field_in_the_creation_status():
+    life = get_page_type("test-lifecycle")
+    draft = create_page(life, "F", None, make_counter())
+    # addPart is do work in planning; removePart and reorderPart have no legal_in, so they land
+    # in draft.
+    assert [e["command"] for e in available_edges(draft, life)] == [
+        "removePart", "reorderPart", "askQuestion", "reorderQuestion", "answerQuestion",
+        "escalateQuestion"]
+    draft.status = "planning"
+    draft.sections["parts"]["items"] = [{"id": "p1", "name": "a"}, {"id": "p2", "name": "b"}]
+    draft.sections["questions"]["items"] = [{"id": "q1", "text": "?", "status": "open"}]
+    assert available_edges(draft, life) == []
+
+
 def test_field_setter_edges_drop_legal_in_none_noise():
     """Stage-scoping removes the 'always-legal setter shows everywhere' noise (Q5): setSummary
     (legal_in=None) shows in `draft` (beginPlanning requires summary.body) but NOT in `planning`,
@@ -880,18 +973,6 @@ def test_field_setter_edges_drop_legal_in_none_noise():
     planning = create_page(life, "F", None, make_counter())
     planning.status = "planning"
     assert "setSummary" not in {e["command"] for e in field_setter_edges(planning, life)}
-
-
-def test_field_setter_edges_drop_blocked_events():
-    """`blocked_events` takes an event out of the topology, so content required ONLY by that event
-    stops surfacing - content whose transition the outside world is holding is not this page's work
-    yet. The store passes a page's parent-state-guard failures here, which is what keeps a pinned
-    plan child silent until its parent unlocks the stage."""
-    child = new_child(make_counter())                     # test-child in `draft`; markReady needs steps
-    assert "addStep" in {e["command"] for e in field_setter_edges(child, CHILD)}
-    assert field_setter_edges(child, CHILD, {"markReady"}) == []
-    # An unrelated blocked event leaves the topology (and so the edges) untouched.
-    assert "addStep" in {e["command"] for e in field_setter_edges(child, CHILD, {"reopen"})}
 
 
 def test_field_setter_edges_omit_the_instruction_of_a_populated_field_when_asked():

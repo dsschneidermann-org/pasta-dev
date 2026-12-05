@@ -328,6 +328,23 @@ def test_mutate_page_batch_omits_guidance_on_a_content_only_write(mcp):
     assert actions["guidance"] == PAGE_STATUS_GUIDANCE + FLOW_OPEN_GUIDANCE
 
 
+def test_mutate_page_batch_carries_available_on_a_transition_only(mcp):
+    workspace_id, page_id = _flow_page(mcp)
+    opened = _mutate(mcp, {"workspaceId": workspace_id, "pageId": page_id,
+                           "commands": [{"command": "open"}]})
+    assert "available" in opened["next"]
+    written = _mutate(mcp, {"workspaceId": workspace_id, "pageId": page_id,
+                            "commands": [{"command": "setSummary", "args": {"text": "x"}}]})
+    assert "available" not in written["next"]
+    assert "available" in call(mcp, "nextActions", {"workspaceId": workspace_id, "pageId": page_id})
+
+
+def test_create_page_carries_available(mcp):
+    workspace = call(mcp, "createWorkspace", {"name": "available"})
+    page = call(mcp, "createPage", {"workspaceId": workspace["id"], "type": "test-flow", "title": "A"})
+    assert "available" in page["next"]
+
+
 def test_mutate_page_batch_carries_guidance_when_content_precedes_the_transition(mcp):
     workspace_id, page_id = _flow_page(mcp)
     result = _mutate(mcp, {"workspaceId": workspace_id, "pageId": page_id, "commands": [

@@ -94,7 +94,7 @@ _SIMPLE_CHANGE = PageType(
         *list_cmds("acceptance", field="criteria", singular="criterion", label="acceptance criterion",
                    add_args=(_text(),)),
         set_scalar_cmd("pull_request", "url", name="setPullRequestUrl", label="pull request url",
-                       legal_in=("review", "done")),
+                       legal_in=("done",)),
         transition_cmd("open", "draft -> open"),
         transition_cmd("submitForReview", "open -> review"),
         # review -> done marks the change built and reviewed, but not yet shippable or merged to main.

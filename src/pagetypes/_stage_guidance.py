@@ -165,9 +165,9 @@ This status is for verifying, not for finishing off. The work of it:
   should wordy explanations of well-known technology concepts.
 
 Three things are deliberately not part of this status, so do not start them here:
-following the merge process happens at done, not before; recording commits happens
-after ship, once the shas are final; and reconciling the documentation pages the brief
-named as going stale also happens at ship.
+following the merge process happens at done, not before; updating the recorded
+commits for shas that moved happens at done and ship; and reconciling the
+documentation pages the brief named as going stale also happens at ship.
 
 If any of this turns up outstanding work, use requestChanges to go back to building
 rather than mark it done with a known gap.

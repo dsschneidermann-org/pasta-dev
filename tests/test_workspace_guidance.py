@@ -354,17 +354,19 @@ def test_next_actions_whole_workspace_has_no_guidance(STORE):
     assert not any(key.startswith("guidance") for key in actions)
 
 
-def test_next_actions_omit_stage_guidance_leaves_out_every_guidance_key(STORE):
-    """The flag removes both kinds of guidance key and nothing else."""
+def test_next_actions_trimmed_leaves_out_available_and_every_guidance_key(STORE):
+    """A trimmed payload is the full one without available and the guidance keys; with no field
+    holding content, do is the same in both."""
     workspace = STORE.create_workspace("demo")
     wid = workspace.id
     pid = STORE.create_page(wid, "test-lifecycle", "F").page.id
     STORE.set_workspace_guidance(wid, "buildTool", "use pytest")
     STORE.set_page_status(wid, pid, "review")
     full = store.next_actions(STORE.load_workspace(wid), pid)
-    assert "guidance" in full and "guidance_buildTool" in full
-    omitted = store.next_actions(STORE.load_workspace(wid), pid, omit_stage_guidance=True)
-    assert omitted == {key: value for key, value in full.items() if not key.startswith("guidance")}
+    assert "guidance" in full and "guidance_buildTool" in full and "available" in full
+    trimmed = store.next_actions(STORE.load_workspace(wid), pid, trimmed=True)
+    assert trimmed == {key: value for key, value in full.items()
+                       if key != "available" and not key.startswith("guidance")}
 
 
 # --- server tool + response keys ---------------------------------------------
@@ -499,27 +501,25 @@ def test_a_write_inside_the_window_stays_trimmed(mcp, event_cache):
     assert not any(key.startswith("guidance") for key in _write_summary(mcp, wid, pid)["next"])
 
 
-def test_a_lapsed_write_carries_stage_guidance_once(mcp, event_cache):
+def test_a_lapsed_write_carries_no_stage_guidance(mcp, event_cache):
     wid, pid = _open_flow_page(mcp)
     _lapse_guidance(event_cache, wid, pid)
-    assert _write_summary(mcp, wid, pid)["next"]["guidance"].startswith(PAGE_STATUS_GUIDANCE)
-    assert "guidance" not in _write_summary(mcp, wid, pid)["next"]
+    assert not any(key.startswith("guidance") for key in _write_summary(mcp, wid, pid)["next"])
 
 
-def test_a_lapsed_write_carries_populated_instructions_once(mcp, event_cache):
+def test_a_lapsed_write_leaves_populated_instructions_out(mcp, event_cache):
     wid, page = _lifecycle_page(mcp)
     pid = page["id"]
-    assert "instruction" not in _setter(_write_summary(mcp, wid, pid), "setSummary")
+    _write_summary(mcp, wid, pid)
     _lapse_guidance(event_cache, wid, pid)
-    assert _setter(_write_summary(mcp, wid, pid), "setSummary")["instruction"]
     assert "instruction" not in _setter(_write_summary(mcp, wid, pid), "setSummary")
 
 
-def test_a_lapsed_write_carries_the_workspace_guidance_keys(mcp, event_cache):
+def test_a_lapsed_write_carries_no_workspace_guidance_keys(mcp, event_cache):
     wid, pid = _building_lifecycle(mcp)
     call(mcp, "setWorkspaceGuidance", {"workspaceId": wid, "field": "buildTool", "text": "use pytest"})
     _lapse_guidance(event_cache, wid, pid)
-    assert _write_summary(mcp, wid, pid)["next"]["guidance_buildTool"] == "BUILD TOOL GUIDANCE: use pytest"
+    assert "guidance_buildTool" not in _write_summary(mcp, wid, pid)["next"]
 
 
 def test_a_transition_inside_the_window_carries_populated_instructions(mcp, event_cache):
@@ -527,12 +527,12 @@ def test_a_transition_inside_the_window_carries_populated_instructions(mcp, even
     assert _setter(_reopen_planning(mcp, wid, pid), "addPart")["instruction"]
 
 
-def test_the_first_write_on_a_pinned_child_is_full(mcp, event_cache):
+def test_the_first_write_on_a_pinned_child_is_trimmed(mcp, event_cache):
     wid, page = _lifecycle_page(mcp)
     child_id = page["children"][0]["id"]
     result = _mutate_server(mcp, {"workspaceId": wid, "pageId": child_id, "commands": [
         {"command": "addStep", "args": {"text": "build"}}]})
-    assert result["next"]["guidance"].startswith(PAGE_STATUS_GUIDANCE)
+    assert "guidance" not in result["next"] and "available" not in result["next"]
 
 
 def test_a_rejected_batch_records_nothing(mcp, event_cache):
@@ -542,6 +542,20 @@ def test_a_rejected_batch_records_nothing(mcp, event_cache):
         _mutate_server(mcp, {"workspaceId": wid, "pageId": pid,
                              "commands": [{"command": "noSuchCommand"}]})
     assert _guidance_is_due(event_cache, wid, pid)
+
+
+def test_a_lapsed_write_records_nothing(mcp, event_cache):
+    wid, pid = _open_flow_page(mcp)
+    _lapse_guidance(event_cache, wid, pid)
+    _write_summary(mcp, wid, pid)
+    assert _guidance_is_due(event_cache, wid, pid)
+
+
+def test_a_transition_counts_as_a_delivery(mcp, event_cache):
+    wid, pid = _flow_page(mcp)
+    _lapse_guidance(event_cache, wid, pid)
+    _mutate_server(mcp, {"workspaceId": wid, "pageId": pid, "commands": [{"command": "open"}]})
+    assert not _guidance_is_due(event_cache, wid, pid)
 
 
 def test_a_transition_with_the_cache_off_carries_populated_instructions(mcp):

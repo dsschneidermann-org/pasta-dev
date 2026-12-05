@@ -1085,7 +1085,7 @@ def test_field_edge_arguments_agree_with_describe_mutations(STORE):
 
 
 def test_next_actions_omits_populated_instructions_against_each_edges_own_page(STORE):
-    """With omit_populated_instructions, each field edge is judged against the page it belongs to: the
+    """With trimmed, each field edge is judged against the page it belongs to: the
     parent's written parts drop their instruction while the pinned child's empty steps keep theirs,
     until the child is written too. Without the flag every edge keeps its instruction."""
     workspace = STORE.create_workspace("demo")
@@ -1099,13 +1099,13 @@ def test_next_actions_omits_populated_instructions_against_each_edges_own_page(S
         do = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)["do"]
         return {edge["command"]: edge for edge in do if edge["edge"] == "field"}
 
-    trimmed = field_edges(omit_populated_instructions=True)
+    trimmed = field_edges(trimmed=True)
     assert "instruction" not in trimmed["addPart"]
     assert trimmed["addStep"]["instruction"]
     assert field_edges()["addPart"]["instruction"]
 
     _mutate(STORE, workspace.id, child.id, [{"command": "addStep", "args": {"text": "build"}}])
-    assert "instruction" not in field_edges(omit_populated_instructions=True)["addStep"]
+    assert "instruction" not in field_edges(trimmed=True)["addStep"]
     assert field_edges()["addStep"]["instruction"]
 
 
@@ -1134,7 +1134,7 @@ def test_mutate_page_batch_does_not_count_an_element_status_change_as_a_transiti
 def test_next_actions_withholds_child_field_setters_until_parent_unlocks(STORE):
     """A pinned child stays silent in the subtree rollup until its parent unlocks its stage.
 
-    The child's markReady is gated on BOTH content (a step) and a ParentStateGuard. While the parent
+    The child's markReady is gated on BOTH content (a step) and a hold. While the parent
     is still `draft` no authoring on the child can fire it, so its addStep is withheld from `do` and
     the blocked reason names the parent rather than the unauthored field - the child does not
     advertise work that is not due yet.
@@ -1180,6 +1180,98 @@ def test_next_actions_child_guard_does_not_withhold_field_setters(STORE):
     assert store.get_page(STORE.load_workspace(workspace.id), child.id).status == "draft"   # the guard's unmet condition
     actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
     assert "addPart" in {e["command"] for e in actions["do"] if e["pageId"] == parent.id}
+
+
+def test_a_held_transition_is_refused_with_the_holds_message(STORE):
+    workspace = STORE.create_workspace("demo")
+    child = _child(STORE.create_page(workspace.id, "test-lifecycle", "F"), "test-child")
+    _mutate(STORE, workspace.id, child.id, [{"command": "addStep", "args": {"text": "s"}}])
+    with pytest.raises(IllegalCommandError,
+                       match="the test-lifecycle parent must be in planning or later"):
+        _mutate(STORE, workspace.id, child.id, [{"command": "markReady"}])
+
+
+def test_a_parent_guard_holds_only_its_transition(STORE):
+    """A plain parent guard hides nothing: the fields its transition requires stay in do, and
+    missing content outranks it in the blocked reason - as for a child or link guard."""
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    page = STORE.create_page(workspace.id, "test-element-blocks", "E", parent.id).page
+    actions = store.next_actions(STORE.load_workspace(workspace.id), page.id)
+    assert "addItem" in {e["command"] for e in actions["do"] if e["edge"] == "field"}
+    reason = {e["command"]: e["reason"] for e in actions["blocked"]}["markReady"]
+    assert reason == "requires: items.items (addItem)"
+
+    flow = STORE.create_page(workspace.id, "test-flow", "Evidence").page
+    _mutate(STORE, workspace.id, page.id, [
+        {"command": "addItem", "args": {"text": "i"}},
+        {"command": "addLink", "args": {"toId": flow.id, "role": "evidence"}}])
+    actions = store.next_actions(STORE.load_workspace(workspace.id), page.id)
+    reason = {e["command"]: e["reason"] for e in actions["blocked"]}["markReady"]
+    assert reason.startswith("the test-lifecycle parent must be in building or later")
+    with pytest.raises(IllegalCommandError, match="building or later"):
+        _mutate(STORE, workspace.id, page.id, [{"command": "markReady"}])
+
+
+def test_next_actions_lists_available_edges_beside_do(STORE):
+    workspace = STORE.create_workspace("demo")
+    result = STORE.create_page(workspace.id, "test-lifecycle", "F")
+    parent, child = result.page, _child(result, "test-child")
+    actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
+    assert list(actions)[:5] == ["do", "available", "blocked", "humanGates", "attention"]
+    assert [e["command"] for e in actions["available"] if e["pageId"] == parent.id] == [
+        "removePart", "reorderPart", "askQuestion", "reorderQuestion", "answerQuestion",
+        "escalateQuestion"]
+    # The pinned child is on hold while its parent is in draft.
+    assert [e for e in actions["available"] if e["pageId"] == child.id] == []
+
+    _mutate(STORE, workspace.id, parent.id, [
+        {"command": "setSummary", "args": {"text": "x"}}, {"command": "beginPlanning"}])
+    actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id)
+    assert [e["command"] for e in actions["available"] if e["pageId"] == child.id] == [
+        "removeStep", "reorderStep", "addStepNote", "removeStepNote", "reorderStepNote",
+        "markStepDone", "markStepSkipped", "markStepTodo", "addCheck", "removeCheck",
+        "reorderCheck", "markCheckPassed", "markCheckFailed", "markCheckSkipped", "addNote",
+        "removeNote", "reorderNote", "addDecisions", "removeDecision", "reorderDecision"]
+    # askQuestion is offered in draft only: the first status it is legal in.
+    assert [e for e in actions["available"] if e["pageId"] == parent.id] == []
+
+
+def test_next_actions_always_carries_the_available_list(STORE):
+    workspace = STORE.create_workspace("demo")
+    STORE.create_page(workspace.id, "test-flow", "C")
+    assert "available" in store.next_actions(STORE.load_workspace(workspace.id))
+
+
+def test_next_actions_leaves_available_out_of_a_trimmed_payload(STORE):
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
+    _mutate(STORE, workspace.id, parent.id, [{"command": "askQuestion", "args": {"text": "?"}}])
+    loaded = STORE.load_workspace(workspace.id)
+    assert "available" not in store.next_actions(loaded, parent.id, trimmed=True)
+    full = store.next_actions(loaded, parent.id)
+    edge = next(e for e in full["available"] if e["pageId"] == parent.id and e["command"] == "askQuestion")
+    assert edge["instruction"]                 # the field holds content and is still instructed
+
+
+def test_a_page_on_hold_can_still_take_its_other_transitions(STORE):
+    """A hold pauses its status's work: nothing in the status is offered and the held transition is
+    refused, while another transition out of the status - here abandon - works as declared."""
+    workspace = STORE.create_workspace("demo")
+    parent = STORE.create_page(workspace.id, "test-lifecycle", "Parent").page
+    nested = STORE.create_page(workspace.id, "test-lifecycle", "Nested", parent.id).page
+    actions = store.next_actions(STORE.load_workspace(workspace.id), nested.id)
+    def mine(edges):
+        return [e for e in edges if e["pageId"] == nested.id]
+    assert [e["command"] for e in mine(actions["do"])] == ["abandon"]
+    assert mine(actions["available"]) == []
+    reason = {e["command"]: e["reason"] for e in mine(actions["blocked"])}["beginPlanning"]
+    assert reason.startswith("the parent test-lifecycle must be in planning or later")
+    _mutate(STORE, workspace.id, nested.id, [{"command": "setSummary", "args": {"text": "x"}}])
+    with pytest.raises(IllegalCommandError, match="planning or later"):
+        _mutate(STORE, workspace.id, nested.id, [{"command": "beginPlanning"}])
+    _mutate(STORE, workspace.id, nested.id, [{"command": "abandon"}])
+    assert store.get_page(STORE.load_workspace(workspace.id), nested.id).status == "abandoned"
 
 
 def test_next_actions_terminal_state_has_no_field_setters(STORE):

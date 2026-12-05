@@ -29,7 +29,7 @@ role:
                          but element-status marks stay legal in `ready`, a `decisions`
                          blocks field whose `addDecision` carries a cross-page ref check to the
                          parent's questions, and a `markReady` gated on BOTH required content
-                         (steps) and a PARENT-state guard - the pair behind parent-gated stage
+                         (steps) and a hold on its parent - the pair behind parent-gated stage
                          exposure, where a child stays silent in `next_actions` until its parent
                          reaches the stage that unlocks it.
 
@@ -63,6 +63,7 @@ from .pagetypes.core.specs import (
     ElementFSMSpec,
     FSMSpec,
     LinkGuard,
+    ParentHold,
     ParentStateGuard,
     RefCheck,
     WorkspaceGuidanceSpec,
@@ -197,7 +198,9 @@ TEST_BLOCKS = PageType(
 # render together. The two-state FSM whose `markReady` REQUIRES the list field is deliberate: it is
 # the only way to observe both the draft-only content lock on the element-scoped commands and their
 # absence from the self-direction `do` list. `markReady` also carries the fixtures' link guard: it
-# needs an `evidence` link to a live test-flow page.
+# needs an `evidence` link to a live test-flow page. It also carries the fixtures' plain parent
+# guard: under a test-lifecycle parent it waits for `building` or later, while its own fields stay
+# offered.
 # ============================================================================
 TEST_ELEMENT_BLOCKS = PageType(
     tag="test-element-blocks",
@@ -224,7 +227,10 @@ TEST_ELEMENT_BLOCKS = PageType(
         *element_blocks_cmds("items", "detail", legal_in=("draft",)),
         transition_cmd("markReady", "draft -> ready", requires=(("items", "items"),),
                        link_guards=(LinkGuard("evidence", "test-flow",
-                                              "a test-flow page must be linked as evidence"),)),
+                                              "a test-flow page must be linked as evidence"),),
+                       parent_guards=(ParentStateGuard(
+                           "test-lifecycle", ("building", "review", "done"),
+                           "the test-lifecycle parent must be in building or later"),)),
         transition_cmd("reopen", "ready -> draft"),
         add_link_cmd(),
         set_title_cmd(),
@@ -287,7 +293,9 @@ TEST_FLOW = PageType(
 # and `submitForReview` + `ship` guarded on that child's element states (element-status
 # ChildStateGuards whose allowed set accepts done/passed or skipped). ship is also guarded on the
 # page status of its non-pinned test-flow children, the one guard here over children that can be
-# absent or archived.
+# absent or archived. beginPlanning also carries the fixtures' hold beside another transition:
+# nested under a test-lifecycle parent that has not reached planning, a lifecycle is held in draft
+# while its abandon stays available.
 # ============================================================================
 TEST_LIFECYCLE = PageType(
     tag="test-lifecycle",
@@ -318,7 +326,9 @@ TEST_LIFECYCLE = PageType(
             ("answerQuestion", "answer", "answer a question (open -> answered)", (_text("answer"),)),)),
         set_element_field_cmd("questions", name="escalateQuestion",
                               description="flag a question as awaiting a human", const=("needsHuman", True)),
-        transition_cmd("beginPlanning", "draft -> planning", requires=(("summary", "body"),)),
+        transition_cmd("beginPlanning", "draft -> planning", requires=(("summary", "body"),),
+                       holds=(ParentHold("test-lifecycle", ("planning", "building", "review", "done"),
+                                         "the parent test-lifecycle must be in planning or later"),)),
         # beginImplementation carries BOTH a required-content precondition (parts) AND a page-status
         # guard: the pinned test-child must be `ready` before building (exercises the page-status
         # form of ChildStateGuard, evaluated in the store).
@@ -373,12 +383,11 @@ TEST_LIFECYCLE = PageType(
 )
 
 
-# A pinned child may only be finalized once its test-lifecycle parent has reached `planning` or
-# later - not while the parent is still `draft` (its base is not established), nor once `abandoned`.
-# The ParentStateGuard fixture: attached to markReady below and evaluated in the store, it is what
-# makes the child's stage-required content (steps) not yet the child's work - so `next_actions`
-# withholds addStep from `do` until the parent unlocks the stage.
-_PARENT_IN_PLANNING_OR_LATER = ParentStateGuard(
+# A pinned child is held until its test-lifecycle parent has reached `planning` or later - not while
+# the parent is still `draft` (its base is not established), nor once `abandoned`. The ParentHold
+# fixture: attached to markReady below and evaluated in the store, it keeps the child waiting in
+# `draft` - markReady refused, and none of its fields offered - until the parent reaches the stage.
+_PARENT_IN_PLANNING_OR_LATER = ParentHold(
     parent_type="test-lifecycle",
     required_statuses=("planning", "building", "review", "done"),
     message="the test-lifecycle parent must be in planning or later",
@@ -392,7 +401,7 @@ _PARENT_IN_PLANNING_OR_LATER = ParentStateGuard(
 # marks stay legal in `ready`, two cross-page ref checks to the PARENT's questions - one on the
 # `decisions` blocks field (addDecision), one on the `notes` list field (addNote), covering both the
 # block and the list add path - and a `markReady` carrying BOTH a required-content precondition
-# (steps) and a PARENT-state guard, the pair that fixtures parent-gated stage exposure. The
+# (steps) and a hold on its parent, the pair that fixtures parent-gated stage exposure. The
 # `decisions` field declares its own vocabulary - a custom `decision` kind carrying the ref check,
 # beside a `paragraph` whose body args are overridden to plain text - which is the fixture for
 # per-field kind definitions and per-field arg overrides.
@@ -464,7 +473,7 @@ TEST_CHILD = PageType(
                                   "(precedingId guards a stale read)",
                      legal_in=("draft",)),
         transition_cmd("markReady", "draft -> ready", requires=(("steps", "items"),),
-                       parent_guards=(_PARENT_IN_PLANNING_OR_LATER,)),
+                       holds=(_PARENT_IN_PLANNING_OR_LATER,)),
         transition_cmd("reopen", "ready -> draft (unlocks structural edits)"),
         add_link_cmd(),
         set_title_cmd(),

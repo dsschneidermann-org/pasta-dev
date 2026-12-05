@@ -13,7 +13,7 @@ from textwrap import dedent
 
 import pytest
 
-from src.commands import create_page, is_field_setter, legal_commands
+from src.commands import create_page, first_allowed_status, is_field_setter, legal_commands
 from src.errors import ValidationError
 from src.pagetypes.core.specs import (
     ADD_BLOCK,
@@ -41,6 +41,7 @@ from src.pagetypes.core.specs import (
     PROSE,
     ElementFSMSpec,
     FSMSpec,
+    ParentHold,
     RefCheck,
     status_guidance,
 )
@@ -1400,3 +1401,50 @@ def test_a_command_writing_a_fixed_field_is_reported():
         "notice.body is fixed - command 'setNotice' may not write it."]
     assert "xtest-fixed-written: notice.body is fixed - command 'setNotice' may not write it." in (
         validate_page_type(page_type))
+
+
+def test_a_transition_declares_holds_beside_its_parent_guards():
+    hold = ParentHold("test-lifecycle", ("planning",), "the parent must be planning")
+    command = transition_cmd("markReady", "draft -> ready", holds=(hold,))
+    assert command.holds == (hold,) and command.parent_guards == ()
+    assert transition_cmd("reopen", "ready -> draft").holds == ()
+    compound = transition_on_add_cmd("close", "open -> closed", section="s", field="f",
+                                     add_args=(), holds=(hold,))
+    assert compound.holds == (hold,)
+
+
+def test_the_guards_that_keep_a_stage_closed_are_holds():
+    def declaring(attribute):
+        return {(tag, command.name) for tag, page_type in PRODUCTION_TYPES.items()
+                for command in page_type.commands
+                if isinstance(command, StatusTransitionCommand) and getattr(command, attribute)}
+    assert declaring("holds") == {
+        ("feature-spec", "markSealed"), ("implementation-plan", "markReady"),
+        ("testing-plan", "markReady"), ("agent-plan", "markReady"),
+        ("solution-investigation", "begin"), ("speckit-tasks", "openTasks")}
+    assert declaring("parent_guards") == {
+        ("speckit-tasks", "reviseTasks"), ("speckit-tasks", "closeTasks"),
+        ("speckit-tasks", "reopenTasks"), ("solution-investigation", "reopen")}
+
+
+def test_optional_setters_are_first_offered_in_the_stage_their_field_belongs_to():
+    def first(page_type, name):
+        return first_allowed_status(page_type, get_pagetype_command(page_type, name))
+    assert first(_FEATURE_BRIEF, "setPullRequestUrl") == "done"
+    assert first(_BUG_REPORT, "setPullRequestUrl") == "done"
+    assert first(_SIMPLE_CHANGE, "setPullRequestUrl") == "done"
+    assert first(_SPECKIT_SPEC, "setPullRequestUrl") == "implement"
+    assert first(_EPIC, "addContract") == "decomposition"
+    assert first(_EPIC, "setScheduling") == "decomposition"
+    assert first(_SPECKIT_SPEC, "askQuestion") == "specify"
+    assert first(_SPECKIT_BUG, "askQuestion") == "assess"
+    assert first(_SOLUTION_INVESTIGATION, "addQuestion") == "investigating"
+    # Answering keeps its own legality, so a question can still be answered in any status.
+    assert get_pagetype_command(_SPECKIT_SPEC, "answerQuestion").legal_in is None
+
+
+def test_plan_marks_are_legal_only_in_ready():
+    for page_type, names in ((_IMPLEMENTATION_PLAN, ("markStepDone", "markStepSkipped", "markStepTodo")),
+                             (_TESTING_PLAN, ("markCasePassed", "markCaseFailed", "markCaseSkipped"))):
+        for name in names:
+            assert get_pagetype_command(page_type, name).legal_in == ("ready",)

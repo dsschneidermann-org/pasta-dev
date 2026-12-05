@@ -314,7 +314,8 @@ _SPECKIT_BUG = PageType(
                    legal_in=_IN_ASSESS, add_args=(_text(),)),
         *list_cmds("remediation", field="risks", legal_in=_IN_ASSESS, add_args=(_text(),)),
         *list_cmds("questions", add_name="askQuestion", label="question", remove=False,
-                   add_args=(_text(), _boolean("needsHuman", required=False))),
+                   add_args=(_text(), _boolean("needsHuman", required=False)),
+                   legal_in=("assess", "assessmentReview", "fix", "test", "resultReview")),
         *element_cmds("questions", marks=(
             ("answerQuestion", "answer", "answer a question in the user's words (open -> answered)",
              (_text("answer"),)),

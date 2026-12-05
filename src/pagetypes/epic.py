@@ -38,6 +38,8 @@ _EPIC_FINDING_ACTIONS = ("addAgent", "editAgent", "addContract", "addConstraint"
                          "editContract", "edit")
 # Every agent status but draft: a reopened decomposition must not be refused by agents already at work
 _AGENT_PLANNED = ("ready", "working", "finished", "blocked", "accepted")
+# Contracts and scheduling name agent-plan pages, which exist from decomposition on.
+_FROM_DECOMPOSITION = ("decomposition", "planReview", "executing", "review")
 
 # Seeded into every epic as its first section and written by no command: who may edit this page.
 _CONTROLLER_NOTICE = """
@@ -176,8 +178,8 @@ _EPIC = PageType(
         *list_cmds("conflicts", add_args=(_text(),)),
         *list_cmds("documentation", add_args=(_text(),)),
         *list_cmds("contracts", add_args=(_text("name"), _text("owner"), _text("shape")),
-                   editable=True),
-        set_prose_cmd("scheduling"),
+                   editable=True, legal_in=_FROM_DECOMPOSITION),
+        set_prose_cmd("scheduling", legal_in=_FROM_DECOMPOSITION),
         # Questions carry the same surface as a feature-brief's: askQuestion (no remove), an answer
         # transition that also writes the answer, and an escalate that raises the needsHuman flag.
         *list_cmds("questions", add_name="askQuestion", label="question", remove=False,

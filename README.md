@@ -26,6 +26,7 @@ Every create and every write returns a `next` block. There is nothing else to co
 {
   "next": {
     "do":         [ /* edges legal right now: drive these */ ],
+    "available":  [ /* commands that became available here: use one when the work calls for it */ ],
     "blocked":    [ /* not legal yet, with the unmet precondition named */ ],
     "humanGates": [ /* sign-off transitions: stop here */ ],
     "attention":  [ /* escalated questions waiting on a person */ ]
@@ -35,12 +36,13 @@ Every create and every write returns a `next` block. There is nothing else to co
 
 | bucket | what it means | who |
 | --- | --- | --- |
-| `do` | transitions that are legal, plus the field setters *this stage* needs, each carrying its own authoring instruction (a write's `next` leaves it off a field that is already filled; `nextActions` always carries it) and the `requiredArgs` and `optionalArgs` its command takes | agent |
+| `do` | transitions that are legal, plus the field setters *this stage* needs, each carrying its own authoring instruction | agent |
+| `available` | each command on a field, listed once in the first status it is legal in, whatever the field holds; sent when a page enters a status and by `nextActions` | agent, when the work calls for it |
 | `blocked` | an edge that isn't available yet; `reason` names the fix ("requires: steps.items (addStep)", or the parent status that hasn't unlocked it) | agent |
 | `humanGates` | sign-offs such as shipping a feature or closing a bug, listed whether or not their preconditions are met, so the agent can never silently drive past one | you |
 | `attention` | a question the agent escalated instead of guessing | you |
 
-`do` is deliberately narrow. It surfaces the setters whose fields gate the *current* stage, not every command that happens to be legal. So an agent in `grounding` is shown how to read the codebase, and is not yet shown the authoring surface for a plan it has no business writing.
+`do` is deliberately narrow. It surfaces the setters whose fields gate the *current* stage, not every command that happens to be legal. So an agent in `grounding` is shown how to read the codebase, and is not yet shown the authoring surface for a plan it has no business writing. Commands no stage requires, such as recording a plan review's findings or marking a step done, are listed under `available` where they apply instead.
 
 ## Quick start
 

@@ -105,7 +105,7 @@ _BUG_REPORT = PageType(
         *list_cmds("repro", field="steps", label="repro step",
                    add_args=(_text(),)),
         set_scalar_cmd("pull_request", "url", name="setPullRequestUrl", label="pull request url",
-                       legal_in=("review", "done")),
+                       legal_in=("done",)),
         set_prose_cmd("expected"),
         set_prose_cmd("observed"),
         transition_cmd("open", "draft -> open"),

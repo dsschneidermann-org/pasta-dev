@@ -13,7 +13,7 @@ from ._workspace_guidance import (
     SUBAGENT_DISPATCH_FIELD,
     SUBAGENT_DISPATCH_LABEL,
 )
-from .core.specs import FSMSpec, ParentStateGuard, WorkspaceGuidanceSpec
+from .core.specs import FSMSpec, ParentHold, WorkspaceGuidanceSpec
 from .core.args import _text
 from .core.commands import (
     add_link_cmd,
@@ -28,18 +28,18 @@ from .core.fields import SectionSpec, _list, _prose, _scalar
 from .core.pagetype import PageType
 
 
-# An agent-plan page may only be marked ready once its epic has reached `decomposition` or later -
-# not while it is still in `draft` or `grounding` (the base is still being established), nor once
-# `abandoned`. Enforced in the store.
-_EPIC_IN_DECOMPOSITION_OR_LATER = ParentStateGuard(
+# An agent-plan page is held in draft until its epic has reached `decomposition` or later - not
+# while it is still in `draft` or `grounding` (the base is still being established), nor once
+# `abandoned`.
+_EPIC_IN_DECOMPOSITION_OR_LATER = ParentHold(
     parent_type="epic",
     required_statuses=("decomposition", "planReview", "executing", "review", "shipped"),
     message="the epic must be in decomposition or later",
 )
 
-# Under a spike, agents are dispatched only while it researches: not while the user is still
-# framing it in `draft`, while they are choosing, or once it has handed off. Enforced in the store.
-_SPIKE_RESEARCHING = ParentStateGuard(
+# Under a spike, an agent plan is held in draft until the spike researches: not while the user is
+# still framing it in `draft`, while they are choosing, or once it has handed off.
+_SPIKE_RESEARCHING = ParentHold(
     parent_type="spike",
     required_statuses=("researching",),
     message="the spike must be researching",
@@ -144,7 +144,7 @@ _AGENT_PLAN = PageType(
         transition_cmd("markReady", "draft -> ready",
                        requires=(("assignment", "role"), ("assignment", "capability"),
                                  ("assignment", "worktree"), ("task", "body"), ("reporting", "body")),
-                       parent_guards=(_EPIC_IN_DECOMPOSITION_OR_LATER, _SPIKE_RESEARCHING)),
+                       holds=(_EPIC_IN_DECOMPOSITION_OR_LATER, _SPIKE_RESEARCHING)),
         transition_cmd("reopen", "ready -> draft (unlocks the assignment, task and reporting contract)"),
         # Each status change past ready writes its reason as a report in the same command.
         transition_on_add_cmd("start", "ready -> working", section="reports", field="items",

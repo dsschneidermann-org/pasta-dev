@@ -16,7 +16,7 @@ _PROSE = """A **structured wiki** as the main project documentation with a FSM d
 ## Page types
 
 - **Always use a page type to initiate workflows before grounding in code:** this drives the self-directing FSM, create an appropriate page unless the user explicitly asks to skip using the pasta MCP.
-- **The authoring responses decide the next page edit - you don't.** After every write, read the echoed `next`; call `nextActions` when unsure for `do` / `blocked` / `humanGates` / `attention`. Drive `do` edges as needed, following instructions; for each `blocked` edge author exactly the content its `reason` names - each `section.field` with the command that authors it beside it - then check the `next` result. Never hardcode a command sequence - if a `reason` changes, follow the new one.
+- **The authoring responses decide the next page edit - you don't.** After every write, read the echoed `next`; call `nextActions` when unsure for `do` / `available` / `blocked` / `humanGates` / `attention`. Drive `do` edges as needed, following instructions; `available` edges, sent when a page enters a status and by every `nextActions`, list each command on a field once, in the first status it is legal in: setters for fields no transition requires, and the field's other commands, such as marking a step done or answering a question; use one when the work calls for it, never just to clear the list. For each `blocked` edge author exactly the content its `reason` names - each `section.field` with the command that authors it beside it - then check the `next` result. Never hardcode a command sequence - if a `reason` changes, follow the new one.
 - **Stop at human gates.** `humanGates` and `attention` items are not yours to cross. Drive up to them, then stop and hand back with a summary.
 - **Gates must reflect reality.** `markStepDone` only after the step's code is written; `markCasePassed` only when a test genuinely passed; Default to *not* advancing when unsure.
 
@@ -59,12 +59,12 @@ If calling `tree` reveals an empty workspace, no project overview doc or the `to
 `mutatePageBatch` returns:
 
 - **`mutatePageBatch` success message:** _"Ran N command(s) … in one atomic commit."_ (All-or-nothing: a rejected command aborts the whole batch, and the error names the failing index + command + reason.)
-- **Every successful write echoes a `next` summary object same as `nextActions`:** `{ do: [...], blocked: [...], humanGates: [...], attention: [...] }`.
+- **Every successful write echoes a `next` summary object like `nextActions`:** `{ do: [...], available: [...], blocked: [...], humanGates: [...], attention: [...] }`. A write that does not move the page to a new status leaves out `available` and the stage guidance; `nextActions` always carries both.
 
 `createPage` returns:
 
 - **Created page id and children:** author into those.
-- **Every successful create echoes a `next` summary object same as `nextActions`:** `{ do: [...], blocked: [...], humanGates: [...], attention: [...] }`.
+- **Every successful create echoes a `next` summary object same as `nextActions`:** `{ do: [...], available: [...], blocked: [...], humanGates: [...], attention: [...] }`.
 
 ## A summary of `describePageType` to quickly evaluate against user requests
 
