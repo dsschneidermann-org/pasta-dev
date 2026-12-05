@@ -128,13 +128,15 @@ You do not write a script of steps. The system recomputes what comes next from t
 declaration after every change and gives the agent five lists:
 
 - **do**: agent transitions that are legal now, plus the setters for fields that a
-  transition *out of the current status* requires, each with that field's instruction.
+  transition *out of the current status* requires, while that field is empty, each with
+  that field's instruction.
 - **available**: each command on a field, listed once, in the first status it is legal
   in, whatever the field holds: setters for fields no transition requires, with that
   field's instruction, and the field's other commands - element transitions such as
-  `markStepDone`, edits, flags, removes and reorders - with a short description. Nothing
-  is offered while the page is on hold. It is sent when a page enters a status and by
-  every nextActions call, not on other writes.
+  `markStepDone`, edits, flags, removes and reorders - with a short description. Once a
+  field the current status's transitions require holds content, its setter moves here
+  from `do`, with its instruction. Nothing is offered while the page is on hold. It is
+  sent when a page enters a status and by every nextActions call, not on other writes.
 - **blocked**: agent transitions that can't fire yet, with the reason (missing fields,
   an unfinished child, the parent status still needed).
 - **humanGates**: human edges. The agent works up to them and stops.
@@ -148,6 +150,8 @@ What this means for your design:
   in the first status it is legal in, so give each a `legal_in` that starts at the stage
   it is used in; one left unset is listed in the page's first status. Work that isn't a
   field (writing code, running tests) belongs in the status guidance.
+- A required field leaves `do` once it holds content - a list after its first element -
+  so a list field's instruction must say how many elements the stage needs.
 - Element transitions, flag setters, removes and reorders never appear in `do`; they
   are listed under available in the first status they are legal in.
 - Field instructions and status guidance *are* the agent's instructions. Write them as

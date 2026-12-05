@@ -1084,10 +1084,11 @@ def test_field_edge_arguments_agree_with_describe_mutations(STORE):
             [n for n in every if n not in required]
 
 
-def test_next_actions_omits_populated_instructions_against_each_edges_own_page(STORE):
-    """With trimmed, each field edge is judged against the page it belongs to: the
-    parent's written parts drop their instruction while the pinned child's empty steps keep theirs,
-    until the child is written too. Without the flag every edge keeps its instruction."""
+def test_next_actions_moves_a_filled_stage_field_to_available_on_its_own_page(STORE):
+    """Each stage setter is judged against the page it belongs to: the parent's written parts
+    leave `do` for the parent's `available`, while the pinned child's empty steps stay in `do`,
+    until the child is written too. A trimmed payload has no `available`, so a filled field's
+    setter is in neither list there."""
     workspace = STORE.create_workspace("demo")
     result = STORE.create_page(workspace.id, "test-lifecycle", "F")
     parent, child = result.page, _child(result, "test-child")
@@ -1095,18 +1096,19 @@ def test_next_actions_omits_populated_instructions_against_each_edges_own_page(S
         {"command": "setSummary", "args": {"text": "S"}}, {"command": "beginPlanning"}])
     _mutate(STORE, workspace.id, parent.id, [{"command": "addPart", "args": {"name": "P"}}])
 
-    def field_edges(**flags):
-        do = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)["do"]
-        return {edge["command"]: edge for edge in do if edge["edge"] == "field"}
+    def setters(key, **flags):
+        actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)
+        return {(edge["pageId"], edge["command"]): edge
+                for edge in actions.get(key, []) if edge["edge"] == "field"}
 
-    trimmed = field_edges(trimmed=True)
-    assert "instruction" not in trimmed["addPart"]
-    assert trimmed["addStep"]["instruction"]
-    assert field_edges()["addPart"]["instruction"]
+    assert (parent.id, "addPart") not in setters("do")
+    assert setters("available")[(parent.id, "addPart")]["instruction"]
+    assert setters("do")[(child.id, "addStep")]["instruction"]
+    assert (parent.id, "addPart") not in setters("do", trimmed=True)
 
     _mutate(STORE, workspace.id, child.id, [{"command": "addStep", "args": {"text": "build"}}])
-    assert "instruction" not in field_edges(trimmed=True)["addStep"]
-    assert field_edges()["addStep"]["instruction"]
+    assert (child.id, "addStep") not in setters("do")
+    assert setters("available")[(child.id, "addStep")]["instruction"]
 
 
 def test_mutate_page_batch_reports_whether_the_status_moved(STORE):

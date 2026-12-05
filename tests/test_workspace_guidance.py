@@ -470,10 +470,6 @@ def test_a_whole_workspace_next_actions_records_nothing(mcp, event_cache):
     assert _guidance_is_due(event_cache, wid, pid)
 
 
-def _setter(result, command):
-    return next(edge for edge in result["next"]["do"] if edge["command"] == command)
-
-
 def _open_flow_page(mcp):
     wid, pid = _flow_page(mcp)
     _mutate_server(mcp, {"workspaceId": wid, "pageId": pid, "commands": [{"command": "open"}]})
@@ -490,8 +486,13 @@ def _lifecycle_page(mcp):
     return wid, call(mcp, "createPage", {"workspaceId": wid, "type": "test-lifecycle", "title": "F"})
 
 
+def _offered(result, command):
+    return next(edge for edge in result["next"]["available"] if edge["command"] == command)
+
+
 def _reopen_planning(mcp, wid, pid):
-    """A transition back to planning, where the populated parts field is in `do` again."""
+    """A transition back to planning, where the populated parts field's setter is under
+    `available` again."""
     return _mutate_server(mcp, {"workspaceId": wid, "pageId": pid,
                                 "commands": [{"command": "reopenPlanning"}]})
 
@@ -507,12 +508,13 @@ def test_a_lapsed_write_carries_no_stage_guidance(mcp, event_cache):
     assert not any(key.startswith("guidance") for key in _write_summary(mcp, wid, pid)["next"])
 
 
-def test_a_lapsed_write_leaves_populated_instructions_out(mcp, event_cache):
+def test_a_lapsed_write_leaves_a_written_fields_setter_out_of_do(mcp, event_cache):
     wid, page = _lifecycle_page(mcp)
     pid = page["id"]
     _write_summary(mcp, wid, pid)
     _lapse_guidance(event_cache, wid, pid)
-    assert "instruction" not in _setter(_write_summary(mcp, wid, pid), "setSummary")
+    result = _write_summary(mcp, wid, pid)
+    assert "setSummary" not in {edge["command"] for edge in result["next"]["do"]}
 
 
 def test_a_lapsed_write_carries_no_workspace_guidance_keys(mcp, event_cache):
@@ -524,7 +526,9 @@ def test_a_lapsed_write_carries_no_workspace_guidance_keys(mcp, event_cache):
 
 def test_a_transition_inside_the_window_carries_populated_instructions(mcp, event_cache):
     wid, pid = _building_lifecycle(mcp)
-    assert _setter(_reopen_planning(mcp, wid, pid), "addPart")["instruction"]
+    result = _reopen_planning(mcp, wid, pid)
+    assert _offered(result, "addPart")["instruction"]
+    assert "addPart" not in {edge["command"] for edge in result["next"]["do"]}
 
 
 def test_the_first_write_on_a_pinned_child_is_trimmed(mcp, event_cache):
@@ -560,7 +564,9 @@ def test_a_transition_counts_as_a_delivery(mcp, event_cache):
 
 def test_a_transition_with_the_cache_off_carries_populated_instructions(mcp):
     wid, pid = _building_lifecycle(mcp)
-    assert _setter(_reopen_planning(mcp, wid, pid), "addPart")["instruction"]
+    result = _reopen_planning(mcp, wid, pid)
+    assert _offered(result, "addPart")["instruction"]
+    assert "addPart" not in {edge["command"] for edge in result["next"]["do"]}
 
 
 def test_the_cache_stays_empty_in_test_mode(mcp):
