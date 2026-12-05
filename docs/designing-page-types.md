@@ -87,6 +87,10 @@ optionally the statuses it is allowed in. Names follow the field they write:
 
 - **Pinned children** are declared on the parent and created in the same step as the
   parent (a feature brief creates its spec, implementation plan and testing plan).
+  Give a pinned child's first status no guidance. The parent's creation answers with the
+  parent's guidance only, and the child never moves into its first status, so the text would
+  never be shown; loading the page types rejects it. Put that direction in the parent's
+  guidance for the status that releases the child, or in the child's field instructions.
 - **Ordinary children** are created later, as the work needs them.
 - A **child guard** holds a parent's transition until its direct children of a given type
   are in an accepted set of states (ship waits until every plan step is done or skipped
@@ -140,6 +144,11 @@ declaration after every change and gives the agent five lists:
 - **humanGates**: human edges. The agent works up to them and stops.
 - **attention**: list elements waiting on a person: each one in a state named `open`
   with its `needsHuman` flag set, such as an escalated open question.
+
+Status guidance and the workspace slots reach an agent only for the page they belong to:
+when that page is created, when a write moves it into a new status, and on nextActions for
+it. A parent never carries its children's guidance, not even in a status that waits on them;
+a child's guidance is read when the child itself moves.
 
 What this means for your design:
 - **The agent is told to fill a field in a stage (`do`) only if the transition leaving
