@@ -9,6 +9,7 @@ advertised surface a real client sees, since the fixtures are hidden from discov
 """
 
 import asyncio
+import json
 import logging
 import time
 
@@ -293,9 +294,13 @@ def test_flow_close_flow(mcp):
 
 
 # --- stage guidance carried inside `next` ------------------------------------
-# test-flow guides `open` only; test-child guides its initial `draft`.
+# test-flow guides `open` only; test-lifecycle guides its initial `draft`; its pinned test-child
+# guides only `ready`.
 FLOW_OPEN_GUIDANCE = ("open - the work is under way.\n"
                       "Record a commit with close when it is finished.")
+LIFECYCLE_DRAFT_GUIDANCE = "draft - write the summary and the parts, then begin planning."
+CHILD_READY_GUIDANCE = ("ready - the steps and checks are set. Mark each step done and "
+                        "each check passed as the build makes it true.")
 
 
 def _flow_page(mcp):
@@ -374,21 +379,43 @@ def test_two_transitions_in_one_batch_are_rejected(mcp):
     assert call(mcp, "getPage", {"workspaceId": workspace_id, "pageId": page_id})["status"] == "draft"
 
 
-def test_create_page_carries_initial_status_guidance_and_children_do_not(mcp):
-    workspace = call(mcp, "createWorkspace", {"name": "guidance"})
-    workspace_id = workspace["id"]
-
-    # A guided initial status rides `next`.
-    child = call(mcp, "createPage",
-                 {"workspaceId": workspace_id, "type": "test-child", "title": "Child"})
-    assert child["next"]["guidance"] == PAGE_STATUS_GUIDANCE + "draft - write the steps and checks here."
-
-    # An auto-pinned child gets no echo, even though it guides its initial status: `next` guides
-    # only the focused page, and the pinned child is not it.
+def test_a_parent_create_carries_its_own_initial_guidance_and_none_of_its_pinned_childs(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "guidance"})["id"]
     parent = call(mcp, "createPage",
                   {"workspaceId": workspace_id, "type": "test-lifecycle", "title": "Parent"})
     assert parent["children"]                                   # the pinned child was created
+    # `next` guides the focused page only: the parent's initial status, never the child's.
+    assert parent["next"]["guidance"] == PAGE_STATUS_GUIDANCE + LIFECYCLE_DRAFT_GUIDANCE
     assert all("guidance" not in entry for entry in parent["children"])
+    assert CHILD_READY_GUIDANCE not in json.dumps(parent)
+
+
+def test_a_parent_waiting_on_its_child_never_carries_the_childs_guidance(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "guidance"})["id"]
+    parent = call(mcp, "createPage",
+                  {"workspaceId": workspace_id, "type": "test-lifecycle", "title": "Parent"})
+    parent_id, child_id = parent["id"], parent["children"][0]["id"]
+    _mutate(mcp, {"workspaceId": workspace_id, "pageId": parent_id, "commands": [
+        {"command": "setSummary", "args": {"text": "S"}},
+        {"command": "addPart", "args": {"name": "P"}},
+        {"command": "beginPlanning"}]})
+
+    # In planning the parent waits on its child: beginImplementation needs test-child ready.
+    waiting = call(mcp, "nextActions", {"workspaceId": workspace_id, "pageId": parent_id})
+    assert any(edge["command"] == "beginImplementation" for edge in waiting["blocked"])
+    assert "guidance" not in waiting                             # planning is unguided
+    assert CHILD_READY_GUIDANCE not in json.dumps(waiting)
+
+    # The child's guidance arrives on the child's own transition.
+    ready = _mutate(mcp, {"workspaceId": workspace_id, "pageId": child_id, "commands": [
+        {"command": "addStep", "args": {"text": "build"}}, {"command": "markReady"}]})
+    assert ready["status"] == "ready"
+    assert ready["next"]["guidance"] == PAGE_STATUS_GUIDANCE + CHILD_READY_GUIDANCE
+
+    # And the parent still does not borrow it.
+    after = call(mcp, "nextActions", {"workspaceId": workspace_id, "pageId": parent_id})
+    assert "guidance" not in after
+    assert CHILD_READY_GUIDANCE not in json.dumps(after)
 
 
 def test_status_revision_surfaced_and_echoed_via_server(mcp):

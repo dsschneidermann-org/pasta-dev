@@ -32,6 +32,7 @@ from .specs import (
     TABLE_ALIGN,
     _ALIGN_VALUES,
     _MARKDOWN_TOKENS,
+    status_guidance,
 )
 
 
@@ -437,6 +438,37 @@ def validate_workspace_guidance(registry: Mapping[str, PageType]) -> list[str]:
     return errors
 
 
+def validate_pinned_child_guidance(registry: Mapping[str, PageType]) -> list[str]:
+    """A pinned child type's initial status carries no guidance: no status_guidance pair and no
+    workspace guidance slot names it.
+
+    The parent's createPage creates the child in that status and its `next` carries only the
+    parent's guidance, and the child never transitions into its initial status, so guidance there
+    would never be delivered. A child's guidance reaches an agent on the child's own transitions.
+    An auto-child whose type is not in `registry` is skipped: createPage reports an unknown
+    auto-child when it meets one.
+    """
+    errors: list[str] = []
+    for parent_tag, parent in registry.items():
+        for spec in parent.auto_children:
+            child = registry.get(spec.type)
+            if child is None:
+                continue
+            initial = child.fsm.initial
+            if status_guidance(child.fsm, initial) is not None:
+                errors.append(
+                    f"{spec.type}: stage guidance names initial status '{initial}', but "
+                    f"'{parent_tag}' pins this type and no createPage delivers a pinned "
+                    f"child's guidance.")
+            for slot in child.workspace_guidance:
+                if initial in slot.guidance_for:
+                    errors.append(
+                        f"{spec.type}: workspace guidance '{slot.field}' names initial status "
+                        f"'{initial}', but '{parent_tag}' pins this type and no createPage "
+                        f"delivers a pinned child's guidance.")
+    return errors
+
+
 def validate_page_types(registry: Mapping[str, PageType]) -> None:
     """Validate every page type in `registry` in one pass, collecting all errors.
 
@@ -448,6 +480,7 @@ def validate_page_types(registry: Mapping[str, PageType]) -> None:
     for page_type in registry.values():
         errors.extend(validate_page_type(page_type))
     errors.extend(validate_workspace_guidance(registry))
+    errors.extend(validate_pinned_child_guidance(registry))
     if errors:
         raise ValueError(
             "Invalid page-type declarations:\n" + "\n".join(f"- {error}" for error in errors))

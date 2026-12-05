@@ -88,7 +88,10 @@ class FSMSpec:
     `status_guidance` is the per-status stage instruction: what a page in that status is for and
     what the work in it consists of. It is a tuple of `(status, text)` pairs, not a mapping, which
     keeps the spec hashable and comparable by value. Leaving a status undeclared is the normal
-    case.
+    case. Guidance reaches only the page it is declared on, so a parent never carries a child's,
+    even in a status that waits on the child. A pinned child type therefore declares none on its
+    initial status - the parent's creation answers with the parent's guidance - and loading the
+    page types rejects one that does.
 
     `machine` and `machine_error` are filled in by the owning page type, which builds the machine
     as it is declared (see `PageType.__post_init__`). Being set after construction, they take no
@@ -234,7 +237,9 @@ class AutoChildSpec:
 
     `type` is the child page-type tag. Being an auto-child is what makes a page 'pinned' - it cannot
     be reparented, reordered, or archived/unarchived on its own (the store enforces this). The fact
-    lives here, on the parent type, and is never stored as a field on the child Page.
+    lives here, on the parent type, and is never stored as a field on the child Page. The child
+    type's initial status carries no stage or workspace guidance, which loading the page types
+    checks.
     """
     type: str
 
