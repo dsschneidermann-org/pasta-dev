@@ -76,9 +76,8 @@ BACKUP_DIRNAME = "backups"
 # Uvicorn's status logger, so a failed log append shows beside the server's own output.
 logger = logging.getLogger("uvicorn.error")
 
-# Who is calling, for the length of one MCP call: set only by the server's agent middleware and read
-# only where the store builds activity entries and lifecycle events. Outside a call - a web page
-# action, the cleanup sweep - it is None, and what those write names no agent.
+# Who is calling, for the length of one MCP call. Outside a call - a web page action, the cleanup
+# sweep - it is None, and what those write names no agent.
 CALLING_AGENT: ContextVar[str | None] = ContextVar("pasta_calling_agent", default=None)
 
 

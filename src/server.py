@@ -638,12 +638,12 @@ class _RefuseInvalidDeclarations(Middleware):
 class _IdentifyAgent(Middleware):
     """Who is calling. Every tool but UNCHECKED_TOOLS lists a required agentId, and a call is refused
     unless it carries one createSession handed out. The argument is taken off every call before the
-    tool sees it, and for the rest of the call its agent is the calling agent (CALLING_AGENT), which
-    the recorder and the store stamp on what the call leaves in the logs.
+    tool sees it, and for the rest of the call its agent is the calling agent, named on everything the
+    call leaves in the logs.
 
-    Hung on the server rather than on each tool, so a tool added later is covered, and the dev proxy,
-    which lists and calls through this server, gets the same schemas and the same check. Added after
-    _RefuseInvalidDeclarations, so a server refusing to serve says so before asking who is calling.
+    Hung on the server rather than on each tool, so a tool added later is covered and the dev proxy,
+    which lists and calls through this server, gets the same schemas and the same check. It runs
+    after the refusal of a server that cannot serve, so that refusal comes first.
     """
 
     @override
