@@ -760,6 +760,21 @@ def test_a_write_stamps_its_caller_on_its_link_and_lifecycle_events(mcp):
     assert {entry["agentId"] for entry in server.STORE.read_activity(workspace_id)} == {_AGENT["id"]}
 
 
+def test_archiving_and_a_batch_through_mcp_stamp_the_caller(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    a = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-flow", "title": "A"})["id"]
+    b = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-flow", "title": "B"})["id"]
+    _mutate(mcp, {"workspaceId": workspace_id, "pageId": a,
+                  "commands": [{"command": "addLink", "args": {"toId": b, "role": "relates-to"}}]})
+    call(mcp, "archivePage", {"workspaceId": workspace_id, "pageId": b})
+    call(mcp, "unarchivePage", {"workspaceId": workspace_id, "pageId": b})
+    events = server.STORE.read_events(workspace_id)
+    assert [event["event"] for event in events] == ["created", "created", "archived", "unarchived"]
+    assert {event["agentId"] for event in events} == {_AGENT["id"]}
+    [link] = [entry for entry in server.STORE.read_activity(workspace_id) if entry["kind"] == "link"]
+    assert link["agentId"] == _AGENT["id"]
+
+
 def test_a_call_comes_before_what_it_wrote_and_the_status_it_moved_comes_last(mcp):
     workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
     target = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-fields", "title": "Target"})

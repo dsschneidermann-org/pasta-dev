@@ -4,7 +4,7 @@ out, and the calling agent stamped on the activity entries and lifecycle events 
 import pytest
 
 from src.agent_session import parse_agent_ids
-from src.store import CALLING_AGENT, Store
+from src.store import Store
 
 
 def test_a_created_session_is_known_and_survives_a_new_store(tmp_path):
@@ -43,23 +43,22 @@ def test_a_registry_that_cannot_be_written_fails_the_session(tmp_path):
     assert not Store(tmp_path).has_agent_session("agent:fixed")
 
 
-def test_writes_inside_an_agent_call_stamp_the_agent_on_events_and_links(tmp_path):
+def test_writes_made_for_an_agent_stamp_it_on_events_and_links(tmp_path):
     store = Store(tmp_path)
     workspace = store.create_workspace("demo")
-    token = CALLING_AGENT.set("agent:x")
-    try:
-        a = store.create_page(workspace.id, "test-flow", "A").page
-        b = store.create_page(workspace.id, "test-flow", "B").page
-        _ = store.link_page(workspace.id, a.id, b.id, "relates-to")
-    finally:
-        CALLING_AGENT.reset(token)
+    a = store.create_page(workspace.id, "test-flow", "A", agent_id="agent:x").page
+    b = store.create_page(workspace.id, "test-flow", "B", agent_id="agent:x").page
+    _ = store.link_page(workspace.id, a.id, b.id, "relates-to", agent_id="agent:x")
+    _ = store.archive_page(workspace.id, b.id, agent_id="agent:x")
+    _ = store.unarchive_page(workspace.id, b.id, agent_id="agent:x")
     events = store.read_events(workspace.id)
-    assert events and all(event["agentId"] == "agent:x" for event in events)
+    assert [event["event"] for event in events] == ["created", "created", "archived", "unarchived"]
+    assert all(event["agentId"] == "agent:x" for event in events)
     [link] = store.read_activity(workspace.id)
     assert (link["kind"], link["agentId"]) == ("link", "agent:x")
 
 
-def test_writes_outside_an_agent_call_name_no_agent(tmp_path):
+def test_writes_made_for_no_agent_name_none(tmp_path):
     store = Store(tmp_path)
     workspace = store.create_workspace("demo")
     a = store.create_page(workspace.id, "test-flow", "A").page

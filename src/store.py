@@ -27,7 +27,6 @@ import os
 import threading
 import time
 from collections.abc import Collection, Iterable, Mapping
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,10 +74,6 @@ BACKUP_DIRNAME = "backups"
 
 # Uvicorn's status logger, so a failed log append shows beside the server's own output.
 logger = logging.getLogger("uvicorn.error")
-
-# Who is calling, for the length of one MCP call. Outside a call - a web page action, the cleanup
-# sweep - it is None, and what those write names no agent.
-CALLING_AGENT: ContextVar[str | None] = ContextVar("pasta_calling_agent", default=None)
 
 
 def _now() -> str:
@@ -226,15 +221,17 @@ class Store:
                 time.sleep(0.1)  # Permission error moving the tmp file can be retried.
                 os.replace(tmp, path)
 
-    def _touch_and_save(self, workspace: Workspace, before: Mapping[str, PageMark] | None = None) -> None:
+    def _touch_and_save(self, workspace: Workspace, before: Mapping[str, PageMark] | None = None,
+                        agent_id: str | None = None) -> None:
         """Save the workspace and, given the page marks it was loaded with, append the lifecycle
-        events the write produced - after the save and inside the caller's lock, so the log's
-        order is the commit order and a write that never saved logs nothing."""
+        events the write produced, naming the agent it was made for - after the save and inside the
+        caller's lock, so the log's order is the commit order and a write that never saved logs
+        nothing."""
         at = _now()
         workspace.updated_at = at
         self._write_file(self._path_for(workspace.id), workspace)
         if before is not None:
-            self._append_events(workspace.id, lifecycle_events(before, workspace, at, CALLING_AGENT.get()))
+            self._append_events(workspace.id, lifecycle_events(before, workspace, at, agent_id))
 
     # --- agent sessions ------------------------------------------------------
     def agents_path(self) -> Path:
@@ -459,7 +456,8 @@ class Store:
 
     # --- page write transactions --------------------------------------------
     def create_page(
-        self, workspace_id: str, type_tag: str, title: str, parent_id: str | None = None
+        self, workspace_id: str, type_tag: str, title: str, parent_id: str | None = None, *,
+        agent_id: str | None = None,
     ) -> CreatePageResult:
         page_type = get_page_type(type_tag)
         if page_type is None:
@@ -480,11 +478,11 @@ class Store:
                 workspace.pages[parent_id].child_ids.append(page.id)
             # Some types (feature-brief) create pinned children in the same commit.
             children = self._create_auto_children(workspace, page, page_type)
-            self._touch_and_save(workspace, before)
+            self._touch_and_save(workspace, before, agent_id)
             return CreatePageResult(page=page, children=children, workspace=workspace)
 
     def mutate_page_batch(
-        self, workspace_id: str, page_id: str, batch: list[dict[str, Any]]
+        self, workspace_id: str, page_id: str, batch: list[dict[str, Any]], *, agent_id: str | None = None
     ) -> MutatePageResult:
         """Apply an ordered batch of commands to a page as a single atomic commit.
 
@@ -556,8 +554,8 @@ class Store:
                     created_so_far.update(result.created_ids)
 
             workspace.pages[page_id] = working
-            self._touch_and_save(workspace, before)
-            self.append_activity(workspace_id, page_additions(page, working, workspace.updated_at, CALLING_AGENT.get()))
+            self._touch_and_save(workspace, before, agent_id)
+            self.append_activity(workspace_id, page_additions(page, working, workspace.updated_at, agent_id))
             return MutatePageResult(page=working, created_ids=created_ids,
                                     transitioned=working.status != page.status, workspace=workspace)
 
@@ -624,7 +622,7 @@ class Store:
     def _set_page_archive_state(
         self, workspace_id: str, page_id: str, *,
         archived: bool | None = None, delete_scheduled: bool | None = None, kept: bool | None = None,
-        now: datetime | None = None,
+        now: datetime | None = None, agent_id: str | None = None,
     ) -> Page:
         """Set any archive flag on a page, leaving a flag passed as None as it was.
 
@@ -663,7 +661,7 @@ class Store:
                 refile_at_top_level(workspace, page_id)
             if starts_countdown:
                 start_countdowns(workspace, [page_id], cleanup.expiry_for(now or datetime.now(timezone.utc)))
-            self._touch_and_save(workspace, before)
+            self._touch_and_save(workspace, before, agent_id)
             return page
 
     @staticmethod
@@ -680,15 +678,15 @@ class Store:
             if child is not None and is_auto_child_type(parent_type, child.type):
                 apply_archive_state(child, at, archived=archived, delete_scheduled=delete_scheduled, kept=kept)
 
-    def archive_page(self, workspace_id: str, page_id: str) -> Page:
-        return self._set_page_archive_state(workspace_id, page_id, archived=True)
+    def archive_page(self, workspace_id: str, page_id: str, *, agent_id: str | None = None) -> Page:
+        return self._set_page_archive_state(workspace_id, page_id, archived=True, agent_id=agent_id)
 
-    def unarchive_page(self, workspace_id: str, page_id: str) -> Page:
+    def unarchive_page(self, workspace_id: str, page_id: str, *, agent_id: str | None = None) -> Page:
         # Unarchiving is the rescue path (Restore), so it also calls off a scheduled deletion and
         # drops Keep: a page archived again later starts unkept. An orphan has nowhere else to go,
         # so it returns at the top level.
         return self._set_page_archive_state(workspace_id, page_id, archived=False, delete_scheduled=False,
-                                            kept=False)
+                                            kept=False, agent_id=agent_id)
 
     def schedule_page_deletion(self, workspace_id: str, page_id: str, now: datetime | None = None) -> Page:
         # Scheduling implies archiving, so a page queued for deletion is never left in a live view.
@@ -892,7 +890,7 @@ class Store:
         return role
 
     def link_page(
-        self, workspace_id: str, from_id: str, to_id: str, role: str
+        self, workspace_id: str, from_id: str, to_id: str, role: str, *, agent_id: str | None = None
     ) -> tuple[Page, list[dict[str, Any]]]:
         """Add a directed typed edge `from_id --role--> to_id` (a reference beyond the parent/child
         tree), stored on the source page. Rejects a missing endpoint, an archived source, a self-link,
@@ -909,7 +907,7 @@ class Store:
             before = source.copy()
             source.links.append({"to": to_id, "role": role})
             self._touch_and_save(workspace)
-            self.append_activity(workspace_id, page_additions(before, source, workspace.updated_at, CALLING_AGENT.get()))
+            self.append_activity(workspace_id, page_additions(before, source, workspace.updated_at, agent_id))
             return source, list(source.links)
 
     def unlink_page(

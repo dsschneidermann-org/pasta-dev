@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.utilities.lifespan import combine_lifespans
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -52,7 +52,7 @@ from .render_listing import render_archive_banner_html, render_board_html, rende
 from .render_overview import render_overview_html
 from .serialize import page_to_dict
 from .source_link import read_remote_url, to_source_link
-from .store import CALLING_AGENT, Store
+from .store import Store
 from .workspace_stats import WorkspaceFigures, WorkspaceStats, workspace_figures
 
 logger = logging.getLogger("uvicorn.error")
@@ -635,11 +635,20 @@ class _RefuseInvalidDeclarations(Middleware):
             "Fix the declaration and save; the reload restores the tools.")
 
 
+_AGENT_STATE = "agentId"   # the key the calling agent is kept under in fastmcp's request state
+
+
+async def _calling_agent(ctx: Context | None) -> str | None:
+    """The agent the current call was made by, or None outside an agent call."""
+    agent_id: object = await ctx.get_state(_AGENT_STATE) if ctx is not None else None
+    return agent_id if isinstance(agent_id, str) else None
+
+
 class _IdentifyAgent(Middleware):
     """Who is calling. Every tool but UNCHECKED_TOOLS lists a required agentId, and a call is refused
     unless it carries one createSession handed out. The argument is taken off every call before the
-    tool sees it, and for the rest of the call its agent is the calling agent, named on everything the
-    call leaves in the logs.
+    tool sees it, and the agent is kept in the call's request state, so everything the call leaves in
+    the logs can name it.
 
     Hung on the server rather than on each tool, so a tool added later is covered and the dev proxy,
     which lists and calls through this server, gets the same schemas and the same check. It runs
@@ -673,11 +682,11 @@ class _IdentifyAgent(Middleware):
         reason = refusal(agent_id, known)
         if reason is not None:
             raise _PastaToolError(reason)
-        token = CALLING_AGENT.set(str(agent_id))
-        try:
-            return await call_next(stripped)
-        finally:
-            CALLING_AGENT.reset(token)
+        if context.fastmcp_context is not None:
+            # Request-scoped: it lives for this call only, so agents sharing a connection never see
+            # each other's id.
+            await context.fastmcp_context.set_state(_AGENT_STATE, agent_id, serializable=False)
+        return await call_next(stripped)
 
 
 class _RecordActivity(Middleware):
@@ -692,16 +701,18 @@ class _RecordActivity(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         result = await call_next(context)
-        _record_call(context.message.name, context.message.arguments or {}, result, context.timestamp)
+        agent_id = await _calling_agent(context.fastmcp_context)
+        _record_call(context.message.name, context.message.arguments or {}, result, context.timestamp, agent_id)
         return result
 
 
-def _record_call(tool: str, arguments: dict[str, Any], result: ToolResult, received: datetime) -> None:
+def _record_call(tool: str, arguments: dict[str, Any], result: ToolResult, received: datetime,
+                 agent_id: str | None) -> None:
     """The call has already run, so a recording that fails is logged, never raised."""
     try:
         returned = sum(len(block.text.encode("utf-8")) for block in result.content
                        if isinstance(block, mt.TextContent))
-        recorded = call_entry(tool, arguments, returned, received.isoformat(), CALLING_AGENT.get())
+        recorded = call_entry(tool, arguments, returned, received.isoformat(), agent_id)
         if recorded is None:
             return
         workspace_id, entry = recorded
@@ -872,14 +883,15 @@ async def createWorkspace(name: str) -> dict[str, str]:
 
 
 @mcp.tool
-async def createPage(workspaceId: str, type: str, title: str, parentId: str | None = None) -> dict[str, Any]:
+async def createPage(workspaceId: str, type: str, title: str, parentId: str | None = None, *,
+                     ctx: Context) -> dict[str, Any]:
     """Create a new page of a registered type, optionally under a parent.
     If the type declares pinned children, they are auto-created in the same commit and returned
     under `children` - author into those, do not create your own. Returns the page id, status
     and next actions.
     """
     with _guard_tool():
-        result = STORE.create_page(workspaceId, type, title, parentId)
+        result = STORE.create_page(workspaceId, type, title, parentId, agent_id=await _calling_agent(ctx))
         page = result.page
         next_actions = store.next_actions(result.workspace, page.id)
         _record_guidance_emitted(workspaceId, page.id)
@@ -903,7 +915,7 @@ async def createPage(workspaceId: str, type: str, title: str, parentId: str | No
 
 @mcp.tool
 async def mutatePageBatch(
-    workspaceId: str, pageId: str, commands: list[dict[str, Any]]
+    workspaceId: str, pageId: str, commands: list[dict[str, Any]], ctx: Context
 ) -> dict[str, Any]:
     """Run an ordered batch of commands on a page as a single atomic commit (each `{command, args}`
     decided against the state left by the previous). Every command must carry the page's current
@@ -916,7 +928,7 @@ async def mutatePageBatch(
     stage guidance, every field instruction and the `available` list; any other write leaves out
     stage guidance, `available`, and the instruction of a field already populated on its page."""
     with _guard_tool():
-        result = STORE.mutate_page_batch(workspaceId, pageId, commands)
+        result = STORE.mutate_page_batch(workspaceId, pageId, commands, agent_id=await _calling_agent(ctx))
         page = result.page
         next_actions = store.next_actions(result.workspace, pageId,
                                           trimmed=not result.transitioned)
@@ -979,21 +991,21 @@ async def unarchiveWorkspace(workspaceId: str) -> dict[str, str]:
 
 
 @mcp.tool
-async def archivePage(workspaceId: str, pageId: str) -> dict[str, Any]:
+async def archivePage(workspaceId: str, pageId: str, ctx: Context) -> dict[str, Any]:
     """Archive a page - hide it (and its subtree) from default tree views. It cannot be mutated
     while archived (unarchive first). Reversible."""
     with _guard_tool():
-        page = STORE.archive_page(workspaceId, pageId)
+        page = STORE.archive_page(workspaceId, pageId, agent_id=await _calling_agent(ctx))
         await ws_reloader.update()
         events_publisher.schedule(workspaceId)
         return {"id": page.id, "archived": page.archived}
 
 
 @mcp.tool
-async def unarchivePage(workspaceId: str, pageId: str) -> dict[str, Any]:
+async def unarchivePage(workspaceId: str, pageId: str, ctx: Context) -> dict[str, Any]:
     """Unarchive a page - restore it to default tree views. Lifecycle status is unchanged."""
     with _guard_tool():
-        page = STORE.unarchive_page(workspaceId, pageId)
+        page = STORE.unarchive_page(workspaceId, pageId, agent_id=await _calling_agent(ctx))
         await ws_reloader.update()
         events_publisher.schedule(workspaceId)
         return {"id": page.id, "archived": page.archived}
@@ -1039,13 +1051,13 @@ async def renamePage(workspaceId: str, pageId: str, title: str) -> dict[str, Any
 
 # --- Page reference graph ----------------------------------------------------
 @mcp.tool
-async def link(workspaceId: str, fromId: str, toId: str, role: str) -> dict[str, Any]:
+async def link(workspaceId: str, fromId: str, toId: str, role: str, ctx: Context) -> dict[str, Any]:
     """Create a typed reference link `fromId --role--> toId`: a directed edge between two pages beyond
     the parent/child tree, listed in the source page's 'References' section. The source must be
     non-archived; the target may be archived. Rejects a self-link, an empty role, and a duplicate
     (toId, role) edge."""
     with _guard_tool():
-        page, links = STORE.link_page(workspaceId, fromId, toId, role)
+        page, links = STORE.link_page(workspaceId, fromId, toId, role, agent_id=await _calling_agent(ctx))
         await ws_reloader.update()
         return {"id": page.id, "links": links}
 
