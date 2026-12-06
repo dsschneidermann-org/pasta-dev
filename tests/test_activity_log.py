@@ -9,6 +9,7 @@ from pathlib import Path
 from src.activity_log import (
     WRITE_TOOLS,
     call_entry,
+    entry_agent,
     entry_seconds,
     named_page,
     needs_prune,
@@ -43,28 +44,55 @@ def test_sent_bytes_is_the_utf8_size_of_the_compact_arguments():
 
 
 def test_a_read_carries_the_bytes_returned_and_a_write_the_bytes_sent():
-    assert call_entry("getPage", {"workspaceId": "ws:a", "pageId": "p"}, 5321, AT) == (
+    assert call_entry("getPage", {"workspaceId": "ws:a", "pageId": "p"}, 5321, AT, None) == (
         "ws:a", {"at": AT, "kind": "call", "pageId": "p", "tool": "getPage", "write": False, "bytes": 5321})
     args = {"workspaceId": "ws:a", "pageId": "p", "commands": [{"command": "setSummary", "args": {"text": "hi"}}]}
-    assert call_entry("mutatePageBatch", args, 99999, AT) == (
+    assert call_entry("mutatePageBatch", args, 99999, AT, None) == (
         "ws:a", {"at": AT, "kind": "call", "pageId": "p", "tool": "mutatePageBatch", "write": True,
                  "bytes": sent_bytes(args)})
 
 
 def test_a_workspace_wide_call_names_no_page():
-    assert call_entry("search", {"workspaceId": "ws:a", "query": "x"}, 12, AT) == (
+    assert call_entry("search", {"workspaceId": "ws:a", "query": "x"}, 12, AT, None) == (
         "ws:a", {"at": AT, "kind": "call", "pageId": None, "tool": "search", "write": False, "bytes": 12})
 
 
 def test_a_create_page_call_is_not_recorded_though_it_is_a_write():
-    assert call_entry("createPage", {"workspaceId": "ws:a", "type": "x", "title": "T", "parentId": "p"}, 10, AT) is None
+    assert call_entry("createPage", {"workspaceId": "ws:a", "type": "x", "title": "T", "parentId": "p"}, 10, AT, None) is None
     assert "createPage" in WRITE_TOOLS
 
 
 def test_a_call_naming_no_workspace_is_not_recorded():
-    assert call_entry("listWorkspaces", {}, 40, AT) is None
-    assert call_entry("describePageType", {"type": "x"}, 40, AT) is None
-    assert call_entry("getPage", {"workspaceId": "", "pageId": "p"}, 40, AT) is None
+    assert call_entry("listWorkspaces", {}, 40, AT, None) is None
+    assert call_entry("describePageType", {"type": "x"}, 40, AT, None) is None
+    assert call_entry("getPage", {"workspaceId": "", "pageId": "p"}, 40, AT, None) is None
+
+
+def test_a_call_entry_carries_the_calling_agent_as_its_last_key():
+    recorded = call_entry("tree", {"workspaceId": "ws:a"}, 12, AT, "agent:x")
+    assert recorded is not None
+    workspace_id, entry = recorded
+    assert workspace_id == "ws:a"
+    assert entry == {"at": AT, "kind": "call", "pageId": None, "tool": "tree", "write": False,
+                     "bytes": 12, "agentId": "agent:x"}
+    assert list(entry)[-1] == "agentId"
+
+
+def test_a_call_entry_made_outside_an_agent_call_has_no_agent_key():
+    recorded = call_entry("tree", {"workspaceId": "ws:a"}, 12, AT, None)
+    assert recorded is not None and "agentId" not in recorded[1]
+
+
+def test_describe_page_type_naming_a_workspace_is_recorded_as_a_read():
+    assert call_entry("describePageType", {"workspaceId": "ws:a", "type": "x"}, 40, AT, "agent:x") == (
+        "ws:a", {"at": AT, "kind": "call", "pageId": None, "tool": "describePageType", "write": False,
+                 "bytes": 40, "agentId": "agent:x"})
+
+
+def test_entry_agent_reads_only_a_non_empty_string():
+    assert entry_agent({"agentId": "agent:x"}) == "agent:x"
+    assert entry_agent({}) is None and entry_agent({"agentId": ""}) is None
+    assert entry_agent({"agentId": 3}) is None
 
 
 def _tools_sending_update() -> set[str]:
@@ -103,7 +131,7 @@ def test_additions_name_new_links_then_first_mentioned_refs():
     after = _page(links=[{"to": "old", "role": "relates-to"}, {"to": "old", "role": "depends-on"},
                          {"to": "new", "role": "relates-to"}],
                   sections={"body": {"body": [{"kind": "paragraph", "inlines": [{"ref": "kept"}, {"ref": "fresh"}]}]}})
-    assert page_additions(before, after, AT) == [
+    assert page_additions(before, after, AT, None) == [
         {"at": AT, "kind": "link", "pageId": "doc", "to": "old", "role": "depends-on"},
         {"at": AT, "kind": "link", "pageId": "doc", "to": "new", "role": "relates-to"},
         {"at": AT, "kind": "ref", "pageId": "doc", "to": "fresh"},
@@ -113,7 +141,17 @@ def test_additions_name_new_links_then_first_mentioned_refs():
 def test_rewriting_text_that_already_held_a_ref_adds_nothing():
     before = _page(sections={"body": {"body": [{"kind": "paragraph", "inlines": ["a ", {"ref": "kept"}]}]}})
     after = _page(sections={"body": {"body": [{"kind": "paragraph", "inlines": ["b ", {"ref": "kept"}]}]}})
-    assert page_additions(before, after, AT) == []
+    assert page_additions(before, after, AT, None) == []
+
+
+def test_page_additions_carry_the_calling_agent():
+    before = _page(links=[{"to": "old", "role": "relates-to"}])
+    after = _page(links=[{"to": "old", "role": "relates-to"}, {"to": "new", "role": "relates-to"}],
+                  sections={"body": {"body": [{"kind": "paragraph", "inlines": [{"ref": "fresh"}]}]}})
+    assert page_additions(before, after, AT, "agent:x") == [
+        {"at": AT, "kind": "link", "pageId": "doc", "to": "new", "role": "relates-to", "agentId": "agent:x"},
+        {"at": AT, "kind": "ref", "pageId": "doc", "to": "fresh", "agentId": "agent:x"},
+    ]
 
 
 def test_entries_round_trip_through_jsonl():

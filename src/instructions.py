@@ -7,6 +7,7 @@ from typing import Any
 
 _PROSE = """A **structured wiki** as the main project documentation with a FSM driven workflows:
 
+- **Create a session first:** call `createSession` once when you start or pick up a workflow - a subagent creates its own - and pass the `agentId` it returns on every other pasta call; a call without it is refused.
 - **Find** the right workspace `listWorkspaces`; **inspect page types and authoring** with `describePageType` / `describeMutations`.
 - **Orient to the pasta MCP documentation:** `tree` to list the workspace contents, find the overall project document, read with `renderMarkdown`.
 - **Pasta is the main documentation:** `search` to find specific words by prefix, `renderMarkdown` to read entire pages. Always ground in existing documentation.

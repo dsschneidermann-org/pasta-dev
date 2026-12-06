@@ -6,7 +6,7 @@ import logging
 from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Any, override
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from pathlib import Path
 import time
 import traceback
@@ -21,7 +21,7 @@ from fastmcp import FastMCP
 from fastmcp.utilities.lifespan import combine_lifespans
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.tools import ToolResult
+from fastmcp.tools import Tool, ToolResult
 import mcp.types as mt
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
@@ -29,6 +29,7 @@ from starlette.responses import Response
 from . import cleanup, store
 from .activity_log import ActivityEntry, call_entry
 from .activity_timeline import build_activity_timeline
+from .agent_session import UNCHECKED_TOOLS, refusal, take_agent_arg, with_agent_arg
 from .describe import describe_mutations, describe_page_type
 from .errors import NotFoundError, PastaError
 from .event_cache import page_events
@@ -51,7 +52,7 @@ from .render_listing import render_archive_banner_html, render_board_html, rende
 from .render_overview import render_overview_html
 from .serialize import page_to_dict
 from .source_link import read_remote_url, to_source_link
-from .store import Store
+from .store import CALLING_AGENT, Store
 from .workspace_stats import WorkspaceFigures, WorkspaceStats, workspace_figures
 
 logger = logging.getLogger("uvicorn.error")
@@ -634,9 +635,55 @@ class _RefuseInvalidDeclarations(Middleware):
             "Fix the declaration and save; the reload restores the tools.")
 
 
+class _IdentifyAgent(Middleware):
+    """Who is calling. Every tool but UNCHECKED_TOOLS lists a required agentId, and a call is refused
+    unless it carries one createSession handed out. The argument is taken off every call before the
+    tool sees it, and for the rest of the call its agent is the calling agent (CALLING_AGENT), which
+    the recorder and the store stamp on what the call leaves in the logs.
+
+    Hung on the server rather than on each tool, so a tool added later is covered, and the dev proxy,
+    which lists and calls through this server, gets the same schemas and the same check. Added after
+    _RefuseInvalidDeclarations, so a server refusing to serve says so before asking who is calling.
+    """
+
+    @override
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
+        tools = await call_next(context)
+        return [tool if tool.name in UNCHECKED_TOOLS
+                else tool.model_copy(update={"parameters": with_agent_arg(tool.parameters)})
+                for tool in tools]
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        # Taken off every call, so an agent that passes its agentId to an unchecked tool out of habit
+        # is not refused for an argument the tool does not take.
+        agent_id, arguments = take_agent_arg(context.message.arguments or {})
+        stripped = context.copy(message=context.message.model_copy(update={"arguments": arguments}))
+        if context.message.name in UNCHECKED_TOOLS:
+            return await call_next(stripped)
+        known = isinstance(agent_id, str) and bool(agent_id) and STORE.has_agent_session(agent_id)
+        reason = refusal(agent_id, known)
+        if reason is not None:
+            raise _PastaToolError(reason)
+        token = CALLING_AGENT.set(str(agent_id))
+        try:
+            return await call_next(stripped)
+        finally:
+            CALLING_AGENT.reset(token)
+
+
 class _RecordActivity(Middleware):
     """Record each tool call for the activity timeline once it has returned, so a call that is refused
-    or fails records nothing. It is placed at the instant it was received, ahead of what it wrote."""
+    or fails records nothing. It is placed at the instant it was received, ahead of what it wrote, and
+    names the agent that made it."""
 
     @override
     async def on_call_tool(
@@ -654,7 +701,7 @@ def _record_call(tool: str, arguments: dict[str, Any], result: ToolResult, recei
     try:
         returned = sum(len(block.text.encode("utf-8")) for block in result.content
                        if isinstance(block, mt.TextContent))
-        recorded = call_entry(tool, arguments, returned, received.isoformat())
+        recorded = call_entry(tool, arguments, returned, received.isoformat(), CALLING_AGENT.get())
         if recorded is None:
             return
         workspace_id, entry = recorded
@@ -666,6 +713,7 @@ def _record_call(tool: str, arguments: dict[str, Any], result: ToolResult, recei
 
 mcp.add_middleware(_LogToolFailures())
 mcp.add_middleware(_RefuseInvalidDeclarations())
+mcp.add_middleware(_IdentifyAgent())
 mcp.add_middleware(_RecordActivity())
 
 
@@ -720,9 +768,10 @@ async def getPage(workspaceId: str, pageId: str) -> dict[str, Any]:
 
 
 @mcp.tool
-async def describePageType(type: str) -> dict[str, Any]:
+async def describePageType(workspaceId: str, type: str) -> dict[str, Any]:
     """Describe a page type's sections, fields, commands, and FSM."""
     with _guard_tool():
+        _ = STORE.load_workspace(workspaceId)   # an unknown workspace is refused, so nothing is recorded for it
         page_type = get_page_type(type)
         if page_type is None:
             raise _PastaToolError(
@@ -731,9 +780,10 @@ async def describePageType(type: str) -> dict[str, Any]:
 
 
 @mcp.tool
-async def listPageTypes() -> dict[str, list[str]]:
+async def listPageTypes(workspaceId: str) -> dict[str, list[str]]:
     """List the tags of every registered page type."""
     with _guard_tool():
+        _ = STORE.load_workspace(workspaceId)   # an unknown workspace is refused, so nothing is recorded for it
         return {"types": list(registered_pagetypes())}
 
 
@@ -804,6 +854,14 @@ async def attention(workspaceId: str) -> dict[str, Any]:
 
 
 # --- Writes ------------------------------------------------------------------
+@mcp.tool
+async def createSession() -> dict[str, str]:
+    """Create your agent session and return your agentId. Call it once when you start or pick up a
+    workflow - a subagent creates its own - and pass the agentId on every other pasta call."""
+    with _guard_tool():
+        return {"agentId": STORE.create_agent_session()}
+
+
 @mcp.tool
 async def createWorkspace(name: str) -> dict[str, str]:
     """Create a new workspace and return its id."""

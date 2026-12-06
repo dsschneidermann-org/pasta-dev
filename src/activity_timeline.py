@@ -2,8 +2,8 @@
 workspace replay's clock zoomed in until seconds apart are pixels apart.
 
 Marks come from the lifecycle log (creation, status changes, archiving) and the activity log (every
-MCP call, and the links and page refs a write added). Every layout number is decided here, so the
-browser only draws and animates.
+MCP call, and the links and page refs a write added). A call that names no page is drawn on a line of
+the agent that made it. Every layout number is decided here, so the browser only draws and animates.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from . import store
-from .activity_log import UNRECORDED_TOOLS, WINDOW_SECONDS, ActivityEntry, entry_seconds
+from .activity_log import UNRECORDED_TOOLS, WINDOW_SECONDS, ActivityEntry, entry_agent, entry_seconds
 from .event_log import Event
 from .event_timeline import LINE_TYPES, _round, _seconds, playback_segments, title_path, to_playback
 from .model import Workspace
@@ -52,6 +52,10 @@ def _line_meta(workspace: Workspace, line_id: str, logged: Event | None) -> dict
             "href": f"/{workspace.id}/page/{line_id}"}
 
 
+def _agent_meta(workspace: Workspace, agent_id: str) -> dict[str, Any]:
+    return {"id": agent_id, "title": agent_id, "colour": "agent", "path": [agent_id], "href": f"/{workspace.id}"}
+
+
 def _tree_order(workspace: Workspace) -> dict[str, int]:
     """Each page's position in the order the workspace tree shows it: depth first from the root pages
     through child_ids, each page once."""
@@ -76,6 +80,17 @@ def build_activity_timeline(entries: Sequence[ActivityEntry], events: Sequence[E
     members = (None if scope is None
                else store.descendants(workspace, scope) if scope in workspace.pages else {scope})
 
+    def in_scope(page_id: object) -> bool:
+        return isinstance(page_id, str) and (members is None or page_id in members)
+
+    # A call that names no page goes on the line of the agent that made it. On a page, such a call shows
+    # only for an agent that worked on the page or one beneath it in the window - any entry or lifecycle
+    # event there; None stands for the unattributed, whose calls keep the workspace line.
+    workers: set[str | None] | None = None if members is None else (
+        {entry_agent(entry) for entry in entries if entry_seconds(entry) >= since and in_scope(entry.get("pageId"))}
+        | {entry_agent(event) for event in events if _seconds(event["at"]) >= since and in_scope(event["pageId"])})
+    agent_lines: set[str] = set()
+
     # (time, entries before events, file order, line, mark, the event behind it). A batch's links, refs and
     # status share the instant of its save, and its transition is its last command.
     marks: list[tuple[float, int, int, str, dict[str, Any], Event | None]] = []
@@ -90,8 +105,13 @@ def build_activity_timeline(entries: Sequence[ActivityEntry], events: Sequence[E
         if at < since or mark is None:
             continue
         if page_id is None:
-            marks.append((at, 0, order, workspace.id, mark, None))
-        elif isinstance(page_id, str) and (members is None or page_id in members):
+            agent = entry_agent(entry)
+            if workers is not None and agent not in workers:
+                continue
+            if agent is not None:
+                agent_lines.add(agent)
+            marks.append((at, 0, order, agent or workspace.id, mark, None))
+        elif isinstance(page_id, str) and in_scope(page_id):
             marks.append((at, 0, order, page_id, mark, None))
     if not marks:
         return {"start": _round(now), "end": _round(now), "duration": 0, "baseRate": ACTIVITY_RATE,
@@ -117,11 +137,18 @@ def build_activity_timeline(entries: Sequence[ActivityEntry], events: Sequence[E
         if line_id in position:
             return (0, position[line_id], 0.0, "")
         if line_id == workspace.id:
-            return (2, 0, 0.0, "")                           # the server activity, under every page
+            return (3, 0, 0.0, "")                           # the unattributed activity, under every line
+        if line_id in agent_lines:
+            return (2, 0, by_line[line_id][0][0], line_id)   # the agents, under the pages, by first activity
         return (1, 0, by_line[line_id][0][0], line_id)       # outside the tree: by first activity
 
+    def line_meta(line_id: str) -> dict[str, Any]:
+        if line_id in agent_lines:
+            return _agent_meta(workspace, line_id)
+        return _line_meta(workspace, line_id, logged.get(line_id))
+
     lines: list[dict[str, Any]] = [
-        {**_line_meta(workspace, line_id, logged.get(line_id)), "lane": lane,
+        {**line_meta(line_id), "lane": lane,
          "p0": _round(to_playback(by_line[line_id][0][0], segments)),
          "p1": _round(to_playback(by_line[line_id][-1][0], segments)),
          "marks": [{"p": _round(to_playback(at, segments)), "at": _round(at), **mark}

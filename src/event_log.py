@@ -41,9 +41,10 @@ def _event(kind: str, page: Page, at: str) -> Event:
             "title": page.title, "status": page.status}
 
 
-def lifecycle_events(before: Mapping[str, PageMark], workspace: Workspace, at: str) -> list[Event]:
-    """The events that turn the marks `before` into `workspace`, in page order. A page that is
-    gone from the workspace produces nothing."""
+def lifecycle_events(before: Mapping[str, PageMark], workspace: Workspace, at: str,
+                     agent_id: str | None) -> list[Event]:
+    """The events that turn the marks `before` into `workspace`, in page order, each naming the
+    calling agent when there is one. A page that is gone from the workspace produces nothing."""
     events: list[Event] = []
     for page in workspace.pages.values():
         mark = before.get(page.id)
@@ -54,7 +55,7 @@ def lifecycle_events(before: Mapping[str, PageMark], workspace: Workspace, at: s
             events.append(_event("status", page, at) | {"from": mark.status})
         if page.archived != mark.archived:
             events.append(_event("archived" if page.archived else "unarchived", page, at))
-    return events
+    return events if agent_id is None else [event | {"agentId": agent_id} for event in events]
 
 
 def to_jsonl(events: Iterable[Event]) -> str:
