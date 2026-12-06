@@ -20,7 +20,7 @@ def _page(page_id: str, status: str = "draft", archived: bool = False) -> Page:
 
 def test_a_new_page_gives_one_created_event_with_its_current_status():
     workspace = _workspace(_page("a", status="open"))
-    assert lifecycle_events({}, workspace, AT) == [{
+    assert lifecycle_events({}, workspace, AT, None) == [{
         "at": AT, "event": "created", "pageId": "a", "type": "feature-brief",
         "title": "Title of a", "status": "open",
     }]
@@ -28,33 +28,50 @@ def test_a_new_page_gives_one_created_event_with_its_current_status():
 
 def test_a_moved_status_gives_a_status_event_naming_where_it_came_from():
     before = {"a": PageMark("draft", False)}
-    [event] = lifecycle_events(before, _workspace(_page("a", status="grounding")), AT)
+    [event] = lifecycle_events(before, _workspace(_page("a", status="grounding")), AT, None)
     assert event["event"] == "status"
     assert event["status"] == "grounding"
     assert event["from"] == "draft"
 
 
 def test_a_flipped_archive_flag_gives_archived_and_unarchived():
-    archived = lifecycle_events({"a": PageMark("draft", False)}, _workspace(_page("a", archived=True)), AT)
-    restored = lifecycle_events({"a": PageMark("draft", True)}, _workspace(_page("a")), AT)
+    archived = lifecycle_events({"a": PageMark("draft", False)}, _workspace(_page("a", archived=True)), AT, None)
+    restored = lifecycle_events({"a": PageMark("draft", True)}, _workspace(_page("a")), AT, None)
     assert [e["event"] for e in archived] == ["archived"]
     assert [e["event"] for e in restored] == ["unarchived"]
 
 
 def test_a_page_whose_status_and_flag_both_moved_lists_the_status_first():
     before = {"a": PageMark("draft", False)}
-    events = lifecycle_events(before, _workspace(_page("a", status="open", archived=True)), AT)
+    events = lifecycle_events(before, _workspace(_page("a", status="open", archived=True)), AT, None)
     assert [e["event"] for e in events] == ["status", "archived"]
 
 
 def test_an_unchanged_workspace_gives_no_events():
     workspace = _workspace(_page("a"), _page("b", status="open", archived=True))
-    assert lifecycle_events(page_marks(workspace), workspace, AT) == []
+    assert lifecycle_events(page_marks(workspace), workspace, AT, None) == []
 
 
 def test_a_page_gone_from_the_workspace_gives_no_event():
     before = {"a": PageMark("draft", False), "gone": PageMark("open", False)}
-    assert lifecycle_events(before, _workspace(_page("a")), AT) == []
+    assert lifecycle_events(before, _workspace(_page("a")), AT, None) == []
+
+
+def test_every_event_carries_the_calling_agent_when_there_is_one():
+    before = {"a": PageMark("draft", False)}
+    events = lifecycle_events(before, _workspace(_page("a", status="open", archived=True), _page("b")), AT, "agent:x")
+    assert [event["event"] for event in events] == ["status", "archived", "created"]
+    assert all(event["agentId"] == "agent:x" and list(event)[-1] == "agentId" for event in events)
+
+
+def test_an_event_made_outside_an_agent_call_has_no_agent_key():
+    [event] = lifecycle_events({}, _workspace(_page("a")), AT, None)
+    assert "agentId" not in event
+
+
+def test_an_agent_id_survives_the_log_round_trip():
+    events = lifecycle_events({}, _workspace(_page("a")), AT, "agent:x")
+    assert parse_jsonl(to_jsonl(events)) == events
 
 
 def test_page_marks_records_status_and_archived_per_page():

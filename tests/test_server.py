@@ -9,6 +9,7 @@ advertised surface a real client sees, since the fixtures are hidden from discov
 """
 
 import asyncio
+import json
 import logging
 import time
 
@@ -19,25 +20,53 @@ from fastmcp.exceptions import ToolError
 import src.server as server
 from src.activity_log import sent_bytes
 from src.activity_timeline import build_activity_timeline
+from src.agent_session import AGENT_ARG, UNCHECKED_TOOLS
 from src.hmr_server import _build_proxy, _mount
 from src.instructions import render_extras
 from src.pagetypes._stage_guidance import PAGE_STATUS_GUIDANCE
 from src.store import Store
 
+_AGENT: dict[str, str] = {}      # the agentId the current test's mcp fixture created
+
 
 @pytest.fixture
 def mcp(tmp_path):
     server.STORE = Store(tmp_path)   # tools resolve STORE from the module at call time
+    _AGENT["id"] = server.STORE.create_agent_session()
     return server.mcp
+
+
+def _as_agent(name, args):
+    """The arguments as an agent sends them: with its agentId, unless the tool is unchecked or the
+    caller named one."""
+    args = dict(args or {})
+    if name not in UNCHECKED_TOOLS:
+        args.setdefault(AGENT_ARG, _AGENT["id"])
+    return args
 
 
 def call(mcp, name, args=None):
     async def _run():
         async with Client(mcp) as client:
-            result = await client.call_tool(name, args or {})
+            result = await client.call_tool(name, _as_agent(name, args))
             return result.data
 
     return asyncio.run(_run())
+
+
+def _raw_call(mcp, name, args):
+    """A call with exactly these arguments - no agentId added."""
+    async def _run():
+        async with Client(mcp) as client:
+            result = await client.call_tool(name, args)
+            return result.data
+
+    return asyncio.run(_run())
+
+
+async def _tools(mcp):
+    async with Client(mcp) as client:
+        return await client.list_tools()
 
 
 def _mutate(mcp, args):
@@ -451,6 +480,19 @@ def test_a_refused_call_through_the_dev_proxy_is_logged_once_with_its_reason(
     assert fastmcp_lines == []
 
 
+def test_the_dev_proxy_lists_the_agent_id_and_checks_it(mcp):
+    proxy = _build_proxy(lambda: mcp, mcp)
+    _ = _mount(proxy, mcp)
+    tools = {tool.name: tool for tool in asyncio.run(_tools(proxy))}
+    assert "agentId" in tools["tree"].input_schema["required"]
+    assert "agentId" not in tools["createSession"].input_schema.get("properties", {})
+    workspace_id = call(proxy, "createWorkspace", {"name": "demo"})["id"]
+    call(proxy, "tree", {"workspaceId": workspace_id})
+    assert [entry["agentId"] for entry in server.STORE.read_activity(workspace_id)] == [_AGENT["id"]]
+    with pytest.raises(ToolError, match="This call needs your agentId"):
+        _raw_call(proxy, "tree", {"workspaceId": workspace_id})
+
+
 # --- Declaration quarantine --------------------------------------------------
 # The gate is asked per call rather than at load. These drive it through the real tool path.
 
@@ -515,35 +557,71 @@ def test_tool_calls_run_again_once_a_reload_succeeds(mcp, failed_reload):
 
 
 # --- describePageType requires a type ----------------------------------------
+def _demo_workspace(mcp) -> str:
+    return call(mcp, "createWorkspace", {"name": "demo"})["id"]
+
+
 def test_describe_page_type_requires_a_type(mcp):
     # The type argument is required; a call without it is rejected rather than treated as a listing.
     with pytest.raises(ToolError):
-        call(mcp, "describePageType", {})
+        call(mcp, "describePageType", {"workspaceId": _demo_workspace(mcp)})
 
 
 def test_describe_page_type_unknown_type_lists_registered(mcp):
     with pytest.raises(ToolError, match="Unknown page type"):
-        call(mcp, "describePageType", {"type": "nope"})
+        call(mcp, "describePageType", {"workspaceId": _demo_workspace(mcp), "type": "nope"})
 
 
 def test_describe_page_type_valid_type_returns_schema(mcp):
-    described = call(mcp, "describePageType", {"type": "test-flow"})
+    described = call(mcp, "describePageType", {"workspaceId": _demo_workspace(mcp), "type": "test-flow"})
     assert described["tag"] == "test-flow"
     assert "fsm" in described and "sections" in described and "commands" in described
 
 
 # --- listPageTypes -----------------------------------------------------------
 def test_list_page_types_returns_registered_fixtures(mcp):
-    result = call(mcp, "listPageTypes")
+    result = call(mcp, "listPageTypes", {"workspaceId": _demo_workspace(mcp)})
     assert "test-flow" in result["types"]
 
 
 def test_list_page_types_returns_production_types_in_production_mode(mcp, production_mode):
-    result = call(mcp, "listPageTypes")
+    result = call(mcp, "listPageTypes", {"workspaceId": _demo_workspace(mcp)})
     assert "feature-brief" in result["types"]
 
 
+# --- the page-type reads are workspace calls ----------------------------------
+def test_page_type_reads_are_recorded_in_the_workspace_they_name(mcp):
+    workspace_id = _demo_workspace(mcp)
+    call(mcp, "listPageTypes", {"workspaceId": workspace_id})
+    call(mcp, "describePageType", {"workspaceId": workspace_id, "type": "test-flow"})
+    entries = server.STORE.read_activity(workspace_id)
+    assert [(entry["tool"], entry["pageId"], entry["write"], entry["agentId"]) for entry in entries] == [
+        ("listPageTypes", None, False, _AGENT["id"]), ("describePageType", None, False, _AGENT["id"])]
+
+
+@pytest.mark.parametrize("name, args", [("listPageTypes", {}), ("describePageType", {"type": "test-flow"})])
+def test_page_type_reads_refuse_an_unknown_workspace_and_leave_no_log(mcp, name, args):
+    with pytest.raises(ToolError, match="Workspace 'ws:nope' not found"):
+        call(mcp, name, {"workspaceId": "ws:nope", **args})
+    assert not server.STORE.activity_path("ws:nope").exists()
+
+
 # --- instructions projects the request schemas and guidance setup ------------
+def test_instructions_say_to_create_a_session_and_list_its_schema(mcp):
+    text = call(mcp, "instructions")
+    assert "**Create a session first:** call `createSession`" in text
+    assert text.index("Create a session first") < text.index("**Find**")
+    assert '"name": "createSession"' in text
+
+
+def test_the_listed_schemas_carry_the_agent_id_but_create_sessions_does_not(mcp):
+    text = call(mcp, "instructions")
+    schemas = json.loads(text.split("```json\n", 1)[1].split("\n```", 1)[0])
+    by_name = {entry["name"]: entry["input_schema"] for entry in schemas}
+    assert "agentId" in by_name["mutatePageBatch"]["required"]
+    assert "agentId" not in by_name["createSession"].get("properties", {})
+
+
 def test_instructions_lists_named_request_tool_schemas(mcp):
     text = call(mcp, "instructions")
     assert "## Request tool schemas" in text
@@ -600,7 +678,7 @@ def test_an_mcp_write_updates_open_tabs_in_place_and_never_reloads_them(mcp, mon
 def _call_result(mcp, name, args):
     async def _run():
         async with Client(mcp) as client:
-            return await client.call_tool(name, args)
+            return await client.call_tool(name, _as_agent(name, args))
     return asyncio.run(_run())
 
 
@@ -615,7 +693,86 @@ def test_every_call_naming_a_workspace_is_recorded_with_its_bytes_but_create_pag
     assert [(entry["tool"], entry["pageId"], entry["write"]) for entry in entries] == [
         ("getPage", page_id, False), ("tree", None, False), ("renamePage", page_id, True)]
     assert entries[0]["bytes"] == sum(len(block.text.encode("utf-8")) for block in result.content)
-    assert entries[2]["bytes"] == sent_bytes(rename_args)
+    assert entries[2]["bytes"] == sent_bytes(rename_args)        # the agentId sent with it is not counted
+    assert all(entry["agentId"] == _AGENT["id"] for entry in entries)
+
+
+# --- Agent sessions ------------------------------------------------------------
+def test_create_session_hands_out_a_new_known_agent_id(mcp):
+    first = call(mcp, "createSession")["agentId"]
+    second = call(mcp, "createSession")["agentId"]
+    assert first.startswith("agent:") and first != second
+    assert server.STORE.has_agent_session(first) and server.STORE.has_agent_session(second)
+
+
+def test_every_tool_but_instructions_and_create_session_lists_a_required_agent_id(mcp):
+    for tool in asyncio.run(_tools(mcp)):
+        takes = "agentId" in tool.input_schema.get("properties", {})
+        assert takes == (tool.name not in UNCHECKED_TOOLS), tool.name
+        if takes:
+            assert "agentId" in tool.input_schema["required"], tool.name
+
+
+def test_a_call_without_an_agent_id_is_refused_runs_nothing_and_records_nothing(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    with pytest.raises(ToolError, match="This call needs your agentId"):
+        _raw_call(mcp, "renamePage", {"workspaceId": workspace_id, "pageId": "x", "title": "T"})
+    with pytest.raises(ToolError, match="This call needs your agentId"):
+        _raw_call(mcp, "listWorkspaces", {})
+    assert server.STORE.read_activity(workspace_id) == []
+
+
+def test_an_unknown_agent_id_is_refused_by_name(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    with pytest.raises(ToolError, match="agentId 'agent:nope' has no session"):
+        _raw_call(mcp, "tree", {"workspaceId": workspace_id, "agentId": "agent:nope"})
+    assert server.STORE.read_activity(workspace_id) == []
+
+
+def test_instructions_and_create_session_need_no_agent_id_and_ignore_one(mcp):
+    assert "## Request tool schemas" in _raw_call(mcp, "instructions", {})
+    assert "## Request tool schemas" in _raw_call(mcp, "instructions", {"agentId": _AGENT["id"]})
+    assert _raw_call(mcp, "createSession", {"agentId": "agent:whatever"})["agentId"].startswith("agent:")
+
+
+def test_a_refused_call_is_logged_once_with_its_reason(mcp, caplog, fastmcp_lines):
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"), pytest.raises(ToolError):
+        _raw_call(mcp, "listWorkspaces", {})
+    lines = _console_lines(caplog)
+    assert len(lines) == 1 and lines[0].startswith("[MCP] listWorkspaces failed: This call needs your agentId")
+    assert fastmcp_lines == []
+
+
+def test_each_call_is_recorded_with_its_caller_and_two_agents_are_told_apart(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    other = call(mcp, "createSession")["agentId"]
+    call(mcp, "tree", {"workspaceId": workspace_id})
+    call(mcp, "tree", {"workspaceId": workspace_id, "agentId": other})
+    assert [entry["agentId"] for entry in server.STORE.read_activity(workspace_id)] == [_AGENT["id"], other]
+
+
+def test_a_write_stamps_its_caller_on_its_link_and_lifecycle_events(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    a = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-flow", "title": "A"})["id"]
+    b = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-flow", "title": "B"})["id"]
+    call(mcp, "link", {"workspaceId": workspace_id, "fromId": a, "toId": b, "role": "relates-to"})
+    assert {event["agentId"] for event in server.STORE.read_events(workspace_id)} == {_AGENT["id"]}
+    assert {entry["agentId"] for entry in server.STORE.read_activity(workspace_id)} == {_AGENT["id"]}
+
+
+def test_archiving_and_a_batch_through_mcp_stamp_the_caller(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    a = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-flow", "title": "A"})["id"]
+    b = call(mcp, "createPage", {"workspaceId": workspace_id, "type": "test-flow", "title": "B"})["id"]
+    _mutate(mcp, {"workspaceId": workspace_id, "pageId": a,
+                  "commands": [{"command": "addLink", "args": {"toId": b, "role": "relates-to"}}]})
+    call(mcp, "archivePage", {"workspaceId": workspace_id, "pageId": b})
+    call(mcp, "unarchivePage", {"workspaceId": workspace_id, "pageId": b})
+    events = server.STORE.read_events(workspace_id)
+    assert [event["event"] for event in events] == ["created", "created", "archived", "unarchived"]
+    assert {event["agentId"] for event in events} == {_AGENT["id"]}
+    [link] = [entry for entry in server.STORE.read_activity(workspace_id) if entry["kind"] == "link"]
+    assert link["agentId"] == _AGENT["id"]
 
 
 def test_a_call_comes_before_what_it_wrote_and_the_status_it_moved_comes_last(mcp):

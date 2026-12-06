@@ -45,16 +45,23 @@ def sent_bytes(arguments: Mapping[str, JSONValue]) -> int:
     return len(json.dumps(dict(arguments), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
-def call_entry(tool: str, arguments: Mapping[str, JSONValue], returned_bytes: int,
-               at: str) -> tuple[str, ActivityEntry] | None:
+def _with_agent(entry: ActivityEntry, agent_id: str | None) -> ActivityEntry:
+    """The entry with the calling agent as its last key, or as it is outside an agent call."""
+    return entry if agent_id is None else {**entry, "agentId": agent_id}
+
+
+def call_entry(tool: str, arguments: Mapping[str, JSONValue], returned_bytes: int, at: str,
+               agent_id: str | None) -> tuple[str, ActivityEntry] | None:
     """The workspace a call named and its entry: a write carries the bytes it sent, a read the bytes
-    returned to it. A call naming no workspace, or one in UNRECORDED_TOOLS, is not recorded."""
+    returned to it, and both the agent that called. A call naming no workspace, or one in
+    UNRECORDED_TOOLS, is not recorded."""
     workspace_id = arguments.get("workspaceId")
     if not isinstance(workspace_id, str) or not workspace_id or tool in UNRECORDED_TOOLS:
         return None
     write = tool in WRITE_TOOLS
-    return workspace_id, {"at": at, "kind": "call", "pageId": named_page(arguments), "tool": tool,
-                          "write": write, "bytes": sent_bytes(arguments) if write else returned_bytes}
+    return workspace_id, _with_agent({"at": at, "kind": "call", "pageId": named_page(arguments), "tool": tool,
+                                      "write": write, "bytes": sent_bytes(arguments) if write else returned_bytes},
+                                     agent_id)
 
 
 def page_ref_ids(value: object) -> list[str]:
@@ -78,9 +85,9 @@ def page_ref_ids(value: object) -> list[str]:
     return list(found)
 
 
-def page_additions(before: Page, after: Page, at: str) -> list[ActivityEntry]:
+def page_additions(before: Page, after: Page, at: str, agent_id: str | None) -> list[ActivityEntry]:
     """What one write newly added to a page: each link whose (to, role) pair it did not have, then each
-    page ref none of its text held before."""
+    page ref none of its text held before - each naming the agent that wrote it, when there is one."""
     old_links = {(link.get("to"), link.get("role")) for link in before.links}
     entries: list[ActivityEntry] = [
         {"at": at, "kind": "link", "pageId": after.id, "to": link["to"], "role": link["role"]}
@@ -88,7 +95,13 @@ def page_additions(before: Page, after: Page, at: str) -> list[ActivityEntry]:
     old_refs = set(page_ref_ids(before.sections))
     refs: list[ActivityEntry] = [{"at": at, "kind": "ref", "pageId": after.id, "to": ref}
                                  for ref in page_ref_ids(after.sections) if ref not in old_refs]
-    return entries + refs
+    return [_with_agent(entry, agent_id) for entry in entries + refs]
+
+
+def entry_agent(entry: Mapping[str, object]) -> str | None:
+    """The agent an activity entry or a lifecycle event names, or None when it names none."""
+    agent = entry.get("agentId")
+    return agent if isinstance(agent, str) and agent else None
 
 
 def to_jsonl(entries: Iterable[ActivityEntry]) -> str:

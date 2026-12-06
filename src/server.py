@@ -6,7 +6,7 @@ import logging
 from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Any, override
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from pathlib import Path
 import time
 import traceback
@@ -17,11 +17,11 @@ from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.utilities.lifespan import combine_lifespans
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.tools import ToolResult
+from fastmcp.tools import Tool, ToolResult
 import mcp.types as mt
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
@@ -29,6 +29,7 @@ from starlette.responses import Response
 from . import cleanup, store
 from .activity_log import ActivityEntry, call_entry
 from .activity_timeline import build_activity_timeline
+from .agent_session import UNCHECKED_TOOLS, refusal, take_agent_arg, with_agent_arg
 from .describe import describe_mutations, describe_page_type
 from .errors import NotFoundError, PastaError
 from .event_cache import page_events
@@ -634,9 +635,64 @@ class _RefuseInvalidDeclarations(Middleware):
             "Fix the declaration and save; the reload restores the tools.")
 
 
+_AGENT_STATE = "agentId"   # the key the calling agent is kept under in fastmcp's request state
+
+
+async def _calling_agent(ctx: Context | None) -> str | None:
+    """The agent the current call was made by, or None outside an agent call."""
+    agent_id: object = await ctx.get_state(_AGENT_STATE) if ctx is not None else None
+    return agent_id if isinstance(agent_id, str) else None
+
+
+class _IdentifyAgent(Middleware):
+    """Who is calling. Every tool but UNCHECKED_TOOLS lists a required agentId, and a call is refused
+    unless it carries one createSession handed out. The argument is taken off every call before the
+    tool sees it, and the agent is kept in the call's request state, so everything the call leaves in
+    the logs can name it.
+
+    Hung on the server rather than on each tool, so a tool added later is covered and the dev proxy,
+    which lists and calls through this server, gets the same schemas and the same check. It runs
+    after the refusal of a server that cannot serve, so that refusal comes first.
+    """
+
+    @override
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
+        tools = await call_next(context)
+        return [tool if tool.name in UNCHECKED_TOOLS
+                else tool.model_copy(update={"parameters": with_agent_arg(tool.parameters)})
+                for tool in tools]
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        # Taken off every call, so an agent that passes its agentId to an unchecked tool out of habit
+        # is not refused for an argument the tool does not take.
+        agent_id, arguments = take_agent_arg(context.message.arguments or {})
+        stripped = context.copy(message=context.message.model_copy(update={"arguments": arguments}))
+        if context.message.name in UNCHECKED_TOOLS:
+            return await call_next(stripped)
+        known = isinstance(agent_id, str) and bool(agent_id) and STORE.has_agent_session(agent_id)
+        reason = refusal(agent_id, known)
+        if reason is not None:
+            raise _PastaToolError(reason)
+        if context.fastmcp_context is not None:
+            # Request-scoped: it lives for this call only, so agents sharing a connection never see
+            # each other's id.
+            await context.fastmcp_context.set_state(_AGENT_STATE, agent_id, serializable=False)
+        return await call_next(stripped)
+
+
 class _RecordActivity(Middleware):
     """Record each tool call for the activity timeline once it has returned, so a call that is refused
-    or fails records nothing. It is placed at the instant it was received, ahead of what it wrote."""
+    or fails records nothing. It is placed at the instant it was received, ahead of what it wrote, and
+    names the agent that made it."""
 
     @override
     async def on_call_tool(
@@ -645,16 +701,18 @@ class _RecordActivity(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         result = await call_next(context)
-        _record_call(context.message.name, context.message.arguments or {}, result, context.timestamp)
+        agent_id = await _calling_agent(context.fastmcp_context)
+        _record_call(context.message.name, context.message.arguments or {}, result, context.timestamp, agent_id)
         return result
 
 
-def _record_call(tool: str, arguments: dict[str, Any], result: ToolResult, received: datetime) -> None:
+def _record_call(tool: str, arguments: dict[str, Any], result: ToolResult, received: datetime,
+                 agent_id: str | None) -> None:
     """The call has already run, so a recording that fails is logged, never raised."""
     try:
         returned = sum(len(block.text.encode("utf-8")) for block in result.content
                        if isinstance(block, mt.TextContent))
-        recorded = call_entry(tool, arguments, returned, received.isoformat())
+        recorded = call_entry(tool, arguments, returned, received.isoformat(), agent_id)
         if recorded is None:
             return
         workspace_id, entry = recorded
@@ -666,6 +724,7 @@ def _record_call(tool: str, arguments: dict[str, Any], result: ToolResult, recei
 
 mcp.add_middleware(_LogToolFailures())
 mcp.add_middleware(_RefuseInvalidDeclarations())
+mcp.add_middleware(_IdentifyAgent())
 mcp.add_middleware(_RecordActivity())
 
 
@@ -720,9 +779,10 @@ async def getPage(workspaceId: str, pageId: str) -> dict[str, Any]:
 
 
 @mcp.tool
-async def describePageType(type: str) -> dict[str, Any]:
+async def describePageType(workspaceId: str, type: str) -> dict[str, Any]:
     """Describe a page type's sections, fields, commands, and FSM."""
     with _guard_tool():
+        _ = STORE.load_workspace(workspaceId)   # an unknown workspace is refused, so nothing is recorded for it
         page_type = get_page_type(type)
         if page_type is None:
             raise _PastaToolError(
@@ -731,9 +791,10 @@ async def describePageType(type: str) -> dict[str, Any]:
 
 
 @mcp.tool
-async def listPageTypes() -> dict[str, list[str]]:
+async def listPageTypes(workspaceId: str) -> dict[str, list[str]]:
     """List the tags of every registered page type."""
     with _guard_tool():
+        _ = STORE.load_workspace(workspaceId)   # an unknown workspace is refused, so nothing is recorded for it
         return {"types": list(registered_pagetypes())}
 
 
@@ -805,6 +866,14 @@ async def attention(workspaceId: str) -> dict[str, Any]:
 
 # --- Writes ------------------------------------------------------------------
 @mcp.tool
+async def createSession() -> dict[str, str]:
+    """Create your agent session and return your agentId. Call it once when you start or pick up a
+    workflow - a subagent creates its own - and pass the agentId on every other pasta call."""
+    with _guard_tool():
+        return {"agentId": STORE.create_agent_session()}
+
+
+@mcp.tool
 async def createWorkspace(name: str) -> dict[str, str]:
     """Create a new workspace and return its id."""
     with _guard_tool():
@@ -814,14 +883,15 @@ async def createWorkspace(name: str) -> dict[str, str]:
 
 
 @mcp.tool
-async def createPage(workspaceId: str, type: str, title: str, parentId: str | None = None) -> dict[str, Any]:
+async def createPage(workspaceId: str, type: str, title: str, parentId: str | None = None, *,
+                     ctx: Context) -> dict[str, Any]:
     """Create a new page of a registered type, optionally under a parent.
     If the type declares pinned children, they are auto-created in the same commit and returned
     under `children` - author into those, do not create your own. Returns the page id, status
     and next actions.
     """
     with _guard_tool():
-        result = STORE.create_page(workspaceId, type, title, parentId)
+        result = STORE.create_page(workspaceId, type, title, parentId, agent_id=await _calling_agent(ctx))
         page = result.page
         next_actions = store.next_actions(result.workspace, page.id)
         _record_guidance_emitted(workspaceId, page.id)
@@ -845,7 +915,7 @@ async def createPage(workspaceId: str, type: str, title: str, parentId: str | No
 
 @mcp.tool
 async def mutatePageBatch(
-    workspaceId: str, pageId: str, commands: list[dict[str, Any]]
+    workspaceId: str, pageId: str, commands: list[dict[str, Any]], ctx: Context
 ) -> dict[str, Any]:
     """Run an ordered batch of commands on a page as a single atomic commit (each `{command, args}`
     decided against the state left by the previous). Every command must carry the page's current
@@ -858,7 +928,7 @@ async def mutatePageBatch(
     stage guidance, every field instruction and the `available` list; any other write leaves out
     stage guidance, `available`, and the instruction of a field already populated on its page."""
     with _guard_tool():
-        result = STORE.mutate_page_batch(workspaceId, pageId, commands)
+        result = STORE.mutate_page_batch(workspaceId, pageId, commands, agent_id=await _calling_agent(ctx))
         page = result.page
         next_actions = store.next_actions(result.workspace, pageId,
                                           trimmed=not result.transitioned)
@@ -921,21 +991,21 @@ async def unarchiveWorkspace(workspaceId: str) -> dict[str, str]:
 
 
 @mcp.tool
-async def archivePage(workspaceId: str, pageId: str) -> dict[str, Any]:
+async def archivePage(workspaceId: str, pageId: str, ctx: Context) -> dict[str, Any]:
     """Archive a page - hide it (and its subtree) from default tree views. It cannot be mutated
     while archived (unarchive first). Reversible."""
     with _guard_tool():
-        page = STORE.archive_page(workspaceId, pageId)
+        page = STORE.archive_page(workspaceId, pageId, agent_id=await _calling_agent(ctx))
         await ws_reloader.update()
         events_publisher.schedule(workspaceId)
         return {"id": page.id, "archived": page.archived}
 
 
 @mcp.tool
-async def unarchivePage(workspaceId: str, pageId: str) -> dict[str, Any]:
+async def unarchivePage(workspaceId: str, pageId: str, ctx: Context) -> dict[str, Any]:
     """Unarchive a page - restore it to default tree views. Lifecycle status is unchanged."""
     with _guard_tool():
-        page = STORE.unarchive_page(workspaceId, pageId)
+        page = STORE.unarchive_page(workspaceId, pageId, agent_id=await _calling_agent(ctx))
         await ws_reloader.update()
         events_publisher.schedule(workspaceId)
         return {"id": page.id, "archived": page.archived}
@@ -981,13 +1051,13 @@ async def renamePage(workspaceId: str, pageId: str, title: str) -> dict[str, Any
 
 # --- Page reference graph ----------------------------------------------------
 @mcp.tool
-async def link(workspaceId: str, fromId: str, toId: str, role: str) -> dict[str, Any]:
+async def link(workspaceId: str, fromId: str, toId: str, role: str, ctx: Context) -> dict[str, Any]:
     """Create a typed reference link `fromId --role--> toId`: a directed edge between two pages beyond
     the parent/child tree, listed in the source page's 'References' section. The source must be
     non-archived; the target may be archived. Rejects a self-link, an empty role, and a duplicate
     (toId, role) edge."""
     with _guard_tool():
-        page, links = STORE.link_page(workspaceId, fromId, toId, role)
+        page, links = STORE.link_page(workspaceId, fromId, toId, role, agent_id=await _calling_agent(ctx))
         await ws_reloader.update()
         return {"id": page.id, "links": links}
 
