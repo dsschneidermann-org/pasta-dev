@@ -51,7 +51,7 @@ uv sync                      # Python 3.14
 uv run python main.py        # http://localhost:8000
 ```
 
-That serves the MCP endpoint at `/pasta/mcp` and the read-only web UI at `/` from one process. The web UI opens on a front page with a panel for each workspace (its approximate word count over its lifetime, size on disk, pages, archive and work in progress) and a prompt to give your agent for creating a workspace of your own. Leave a page open in the browser and it refreshes live as the agent writes. Every page, and the workspace's page index, opens with an **activity timeline** of the last 24 hours: each MCP call that touched the page or a page beneath it, with the bytes the agent sent or got back, each link and page reference it added, and each status change, playing on live as the agent works. Each workspace also has a **Timeline** (`/ws:<id>/timeline`), which replays how its work moved through the workflow from start to finish, and a **Guidance** page (`/ws:<id>/guidance`), which shows the rules the workspace has.
+That serves the MCP endpoint at `/pasta/mcp` and the read-only web UI at `/` from one process. The web UI opens on a front page with a panel for each workspace (its approximate word count over its lifetime, size on disk, pages, archive and work in progress) and a prompt to give your agent for creating a workspace of your own. Leave a page open in the browser and it refreshes live as the agent writes. Every page, and the workspace's page index, opens with an **activity timeline** of the last 24 hours: each MCP call that touched the page or a page beneath it, with the bytes the agent sent or got back, each link and page reference it added, and each status change, playing on live as the agent works. Below the pages, each agent that worked there gets a line of its own for the calls it made that named no page. Each workspace also has a **Timeline** (`/ws:<id>/timeline`), which replays how its work moved through the workflow from start to finish, and a **Guidance** page (`/ws:<id>/guidance`), which shows the rules the workspace has.
 
 Point your MCP client at it:
 
@@ -63,7 +63,7 @@ Point your MCP client at it:
 }
 ```
 
-Workspaces are plain JSON files under `./.pasta-data` (override with `PASTA_DATA_DIR`). One file per workspace, backed up before the hourly cleanup sweep ever deletes anything. Beside each one, `ws_<id>.events.jsonl` is an append-only log of every page's creation, status transitions and archiving, which the timeline replays, and `ws_<id>.activity.jsonl` keeps the last 24 hours of MCP calls, links and page references for the activity timelines.
+Workspaces are plain JSON files under `./.pasta-data` (override with `PASTA_DATA_DIR`). One file per workspace, backed up before the hourly cleanup sweep ever deletes anything. Beside each one, `ws_<id>.events.jsonl` is an append-only log of every page's creation, status transitions and archiving, which the timeline replays, and `ws_<id>.activity.jsonl` keeps the last 24 hours of MCP calls, links and page references for the activity timelines, each naming the agent that made it. `agents.jsonl` holds the agent sessions: an agent calls `createSession` when it starts or picks up a workflow, and passes the `agentId` it gets back on every other call.
 
 ### Give your agent the habit
 
@@ -73,7 +73,7 @@ An MCP server the agent *can* use isn't one it *will* use. Copy the bundled skil
 mkdir -p .claude/skills && cp -R path/to/pasta/.claude/skills/cook .claude/skills/
 ```
 
-The skill is three lines. All it does is tell the agent to call the servers instructions tool.
+The skill is three lines. All it does is tell the agent to call the servers instructions tool, which starts by having the agent create its session.
 
 **Now ask your agent to `/cook` a feature, a simple change, a bug report or some documentation.**
 
