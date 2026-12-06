@@ -779,6 +779,19 @@ def test_the_workspace_index_shows_every_page_and_the_calls_that_name_none(clien
     assert {line["id"]: line["colour"] for line in data["lines"]} == {page.id: "page", workspace.id: "workspace"}
 
 
+def test_a_page_view_shows_a_line_for_each_agent_that_worked_on_the_page_and_no_other(client):
+    workspace = server.STORE.create_workspace("demo")
+    page = server.STORE.create_page(workspace.id, "test-flow", "Page").page
+    other = server.STORE.create_page(workspace.id, "test-flow", "Other").page
+    server.STORE.append_activity(workspace.id, [
+        {**_recent_call(page.id), "agentId": "agent:a"}, {**_recent_call(None, "tree"), "agentId": "agent:a"},
+        {**_recent_call(other.id), "agentId": "agent:b"}, {**_recent_call(None, "search"), "agentId": "agent:b"}])
+    data, _ = _activity(client.get(f"/{workspace.id}/page/{page.id}").text)
+    assert {line["id"]: line["colour"] for line in data["lines"]} == {page.id: "page", "agent:a": "agent"}
+    data, _ = _activity(client.get(f"/{workspace.id}").text)
+    assert {"agent:a", "agent:b"} <= {line["id"] for line in data["lines"]}
+
+
 def test_the_page_view_and_the_index_carry_the_digest_of_their_activity_items(client):
     workspace = server.STORE.create_workspace("demo")
     page = server.STORE.create_page(workspace.id, "test-flow", "Page").page
@@ -819,7 +832,7 @@ def test_activity_colours_are_theme_tokens_defined_for_both_themes():
     for theme in ("body.light {", "body.dark {"):
         block = css[css.index(theme):]
         block = block[:block.index("}")]
-        assert "--line-page:" in block and "--line-workspace:" in block
+        assert "--line-page:" in block and "--line-workspace:" in block and "--line-agent:" in block
     section = css[css.index("/* Activity timeline"):]
     assert not re.search(r"#[0-9a-fA-F]{3,6}\b", section)
 

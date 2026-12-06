@@ -35,6 +35,15 @@ def _status(page_id, seconds_ago, status, page_type="feature-brief", title="Logg
             "title": title, "status": status, "from": "x"}
 
 
+def _agent_call(agent, page_id, seconds_ago, tool="getPage"):
+    return {**_call(page_id, seconds_ago, tool=tool), "agentId": agent}
+
+
+def _created(page_id, seconds_ago, agent):
+    return {"at": _at(seconds_ago), "event": "created", "pageId": page_id, "type": "feature-brief",
+            "title": "Logged", "status": "draft", "agentId": agent}
+
+
 def _ids(payload):
     return [line["id"] for line in payload["lines"]]
 
@@ -52,14 +61,47 @@ def test_a_page_missing_from_the_workspace_shows_only_its_own_activity():
     assert payload["lines"][0]["title"] == "gone"
 
 
-def test_every_timeline_draws_the_calls_that_name_no_page_on_the_workspace_line_at_the_bottom():
-    entries = [_call(None, 20, tool="search"), _call("feat", 10)]
-    for scope in ("feat", None):
-        lines = build_activity_timeline(entries, [], _workspace(), scope, NOW)["lines"]
-        assert [line["id"] for line in lines] == ["feat", "ws:w"]
-        workspace_line = lines[-1]
-        assert (workspace_line["title"], workspace_line["colour"], workspace_line["href"]) == ("Demo", "workspace", "/ws:w")
-        assert workspace_line["marks"][0]["tool"] == "search"
+def test_the_workspace_timeline_draws_each_agents_page_less_calls_on_a_line_of_its_own():
+    entries = [_agent_call("agent:a", None, 30, "search"), _agent_call("agent:b", None, 20, "tree"),
+               _agent_call("agent:a", "feat", 10)]
+    lines = build_activity_timeline(entries, [], _workspace(), None, NOW)["lines"]
+    assert [line["id"] for line in lines] == ["feat", "agent:a", "agent:b"]
+    agent = lines[1]
+    assert (agent["title"], agent["colour"], agent["path"], agent["href"]) == ("agent:a", "agent", ["agent:a"], "/ws:w")
+    assert [mark["tool"] for mark in agent["marks"]] == ["search"]
+
+
+def test_a_page_timeline_shows_only_the_agents_that_worked_on_it_or_beneath_it():
+    # a read the plan beneath feat (reads count), b only the sibling, c a status change on feat, d created feat
+    entries = [_agent_call("agent:a", None, 60, "search"), _agent_call("agent:b", None, 50, "tree"),
+               _agent_call("agent:c", None, 45, "tree"), _agent_call("agent:d", None, 42, "tree"),
+               _agent_call("agent:a", "plan", 30), _agent_call("agent:b", "other", 20)]
+    events = [{**_status("feat", 25, "building"), "agentId": "agent:c"}, _created("feat", 70, "agent:d")]
+    assert _ids(build_activity_timeline(entries, events, _workspace(), "feat", NOW)) == [
+        "feat", "plan", "agent:a", "agent:c", "agent:d"]
+    assert _ids(build_activity_timeline(entries, events, _workspace(), "other", NOW)) == ["other", "agent:b"]
+
+
+def test_a_link_or_ref_the_agent_added_counts_as_working_on_the_page():
+    link = {"at": _at(30), "kind": "link", "pageId": "other", "to": "feat", "role": "r", "agentId": "agent:a"}
+    entries = [link, _agent_call("agent:a", None, 20, "tree")]
+    assert _ids(build_activity_timeline(entries, [], _workspace(), "other", NOW)) == ["other", "agent:a"]
+
+
+def test_work_older_than_the_window_does_not_count():
+    entries = [_agent_call("agent:a", "feat", 25 * 3600), _agent_call("agent:a", None, 10, "tree")]
+    payload = build_activity_timeline(entries, [], _workspace(), "feat", NOW)
+    assert payload["lines"] == []
+
+
+def test_unattributed_page_less_calls_stay_on_the_workspace_line_and_are_filtered_alike():
+    entries = [_call(None, 40, tool="search"), _agent_call("agent:a", None, 30, "tree"),
+               _agent_call("agent:a", "feat", 20), _call("plan", 10)]
+    lines = build_activity_timeline(entries, [], _workspace(), None, NOW)["lines"]
+    assert [line["id"] for line in lines] == ["feat", "plan", "agent:a", "ws:w"]
+    assert (lines[-1]["title"], lines[-1]["colour"], lines[-1]["href"]) == ("Demo", "workspace", "/ws:w")
+    assert _ids(build_activity_timeline(entries, [], _workspace(), "plan", NOW)) == ["plan", "ws:w"]
+    assert _ids(build_activity_timeline(entries, [], _workspace(), "other", NOW)) == []
 
 
 def test_only_the_last_24_hours_are_shown_status_changes_included():
@@ -139,11 +181,12 @@ def test_lines_follow_the_page_hierarchy_each_on_its_own_lane():
     assert [(line["id"], line["lane"]) for line in lines] == [("feat", 0), ("plan", 1), ("other", 2)]
 
 
-def test_pages_outside_the_tree_come_after_it_and_the_workspace_line_last():
-    entries = [_call("gone-b", 40), _call("gone-a", 30), _call("plan", 20), _call(None, 10, tool="search")]
+def test_pages_outside_the_tree_then_agents_then_the_workspace_line_last():
+    entries = [_call("gone-b", 40), _agent_call("agent:z", None, 35, "tree"), _call("gone-a", 30),
+               _agent_call("agent:y", None, 25, "tree"), _call("plan", 20), _call(None, 10, tool="search")]
     payload = build_activity_timeline(entries, [], _workspace(), None, NOW)
-    assert [line["id"] for line in payload["lines"]] == ["plan", "gone-b", "gone-a", "ws:w"]
-    assert payload["lanes"] == 4
+    assert [line["id"] for line in payload["lines"]] == ["plan", "gone-b", "gone-a", "agent:z", "agent:y", "ws:w"]
+    assert payload["lanes"] == 6
 
 
 def test_the_feed_lists_every_mark_in_playback_order():

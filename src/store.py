@@ -27,12 +27,13 @@ import os
 import threading
 import time
 from collections.abc import Collection, Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, final
 
-from . import activity_log, cleanup, commands, fsm, render
+from . import activity_log, agent_session, cleanup, commands, fsm, render
 from .activity_log import ActivityEntry, page_additions
 from .archive_state import archive_state
 from .errors import ConflictError, PastaError, IllegalCommandError, NotFoundError, ValidationError
@@ -74,6 +75,11 @@ BACKUP_DIRNAME = "backups"
 
 # Uvicorn's status logger, so a failed log append shows beside the server's own output.
 logger = logging.getLogger("uvicorn.error")
+
+# Who is calling, for the length of one MCP call: set only by the server's agent middleware and read
+# only where the store builds activity entries and lifecycle events. Outside a call - a web page
+# action, the cleanup sweep - it is None, and what those write names no agent.
+CALLING_AGENT: ContextVar[str | None] = ContextVar("pasta_calling_agent", default=None)
 
 
 def _now() -> str:
@@ -155,6 +161,8 @@ class Store:
         self._rw_locks: dict[str, ReadWriteLock] = {}
         self._activity_locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
+        self._agent_lock = threading.Lock()
+        self._agent_ids: set[str] | None = None      # the agent session registry, read on first use
 
     def _next_revision(self, current: str | None) -> str:
         """A fresh status-revision token that differs from `current`, so a stale token a caller
@@ -227,7 +235,35 @@ class Store:
         workspace.updated_at = at
         self._write_file(self._path_for(workspace.id), workspace)
         if before is not None:
-            self._append_events(workspace.id, lifecycle_events(before, workspace, at))
+            self._append_events(workspace.id, lifecycle_events(before, workspace, at, CALLING_AGENT.get()))
+
+    # --- agent sessions ------------------------------------------------------
+    def agents_path(self) -> Path:
+        # One registry for the whole data dir; the '.jsonl' suffix keeps the listing from taking it for a workspace.
+        return self.root / agent_session.REGISTRY_NAME
+
+    def _known_agents(self) -> set[str]:
+        """The registry's agentIds, read from the file once. The caller holds the agent lock."""
+        if self._agent_ids is None:
+            path = self.agents_path()
+            self._agent_ids = (agent_session.parse_agent_ids(path.read_text(encoding="utf-8"))
+                               if path.exists() else set())
+        return self._agent_ids
+
+    def create_agent_session(self) -> str:
+        """Create an agentId and record it. A registry that cannot be written fails the call, so no
+        agent is handed an id the server will not know."""
+        agent_id = self._id_factory(agent_session.AGENT_PREFIX)
+        with self._agent_lock:
+            known = self._known_agents()
+            with open(self.agents_path(), "a", encoding="utf-8") as handle:
+                _ = handle.write(agent_session.session_line(agent_id, _now()))
+            known.add(agent_id)
+        return agent_id
+
+    def has_agent_session(self, agent_id: str) -> bool:
+        with self._agent_lock:
+            return agent_id in self._known_agents()
 
     # --- lifecycle event log -------------------------------------------------
     def events_path(self, workspace_id: str) -> Path:
@@ -522,7 +558,7 @@ class Store:
 
             workspace.pages[page_id] = working
             self._touch_and_save(workspace, before)
-            self.append_activity(workspace_id, page_additions(page, working, workspace.updated_at))
+            self.append_activity(workspace_id, page_additions(page, working, workspace.updated_at, CALLING_AGENT.get()))
             return MutatePageResult(page=working, created_ids=created_ids,
                                     transitioned=working.status != page.status, workspace=workspace)
 
@@ -874,7 +910,7 @@ class Store:
             before = source.copy()
             source.links.append({"to": to_id, "role": role})
             self._touch_and_save(workspace)
-            self.append_activity(workspace_id, page_additions(before, source, workspace.updated_at))
+            self.append_activity(workspace_id, page_additions(before, source, workspace.updated_at, CALLING_AGENT.get()))
             return source, list(source.links)
 
     def unlink_page(

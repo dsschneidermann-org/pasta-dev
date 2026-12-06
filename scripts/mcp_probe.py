@@ -6,8 +6,9 @@ verbatim. It is meant to be rerun at will while investigating server bugs (e.g.
 the "StreamableHTTPSessionManager task group was not initialized" error) - a
 failing step and *where* it fails are made obvious rather than swallowed.
 
-Steps: initialize -> notifications/initialized -> tools/list -> tools/call(listWorkspaces) ->
-tools/call(tree) -> tools/call(describeMutations, nextActions) on the first live page ->
+Steps: initialize -> notifications/initialized -> tools/list -> tools/call(createSession) ->
+tools/call(listWorkspaces) -> tools/call(tree) -> tools/call(describeMutations, nextActions) on the
+first live page ->
 tools/call(renderPage) on the first live toc, then a one-line summary of any failed step. The page
 ids come from the workspace's tree, so the probe never names a page that has since gone.
 
@@ -181,26 +182,30 @@ def run(url: str) -> list[str]:
                 failures.append(label)
             return body
 
-        def call_tool(name: str, arguments: dict):
-            return call(f"tools/call {name}", "tools/call", {"name": name, "arguments": arguments})
-
         # 3. tools/list - confirms the mounted tool set is reachable through this endpoint.
         call("tools/list", "tools/list")
 
-        # 4. listWorkspaces - a real, side-effect-free tool round-trip.
+        # 4. createSession - every later call carries the agentId it returns, or is refused.
+        agent = tool_payload(call("tools/call createSession", "tools/call", {"name": "createSession", "arguments": {}}))
+        agent_id = agent.get("agentId") if isinstance(agent, dict) else None
+
+        def call_tool(name: str, arguments: dict):
+            return call(f"tools/call {name}", "tools/call", {"name": name, "arguments": {**arguments, "agentId": agent_id}})
+
+        # 5. listWorkspaces - a real, side-effect-free tool round-trip.
         call_tool("listWorkspaces", {})
 
-        # 5. tree - the live pages the remaining steps read.
+        # 6. tree - the live pages the remaining steps read.
         toc_id, page_id = first_pages(tool_payload(call_tool("tree", {"workspaceId": WORKSPACE_ID})))
 
-        # 6. describeMutations and nextActions - a page's commands and its FSM state.
+        # 7. describeMutations and nextActions - a page's commands and its FSM state.
         if page_id is None:
             print(f"\nno live page in {WORKSPACE_ID} - skipping describeMutations and nextActions")
         else:
             call_tool("describeMutations", {"workspaceId": WORKSPACE_ID, "pageId": page_id})
             call_tool("nextActions", {"workspaceId": WORKSPACE_ID, "pageId": page_id})
 
-        # 7. renderPage on a toc - its child list, with archived children left out.
+        # 8. renderPage on a toc - its child list, with archived children left out.
         if toc_id is None:
             print(f"\nno live toc in {WORKSPACE_ID} - skipping renderPage")
         else:
