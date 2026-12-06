@@ -64,7 +64,7 @@ def test_a_create_page_call_is_not_recorded_though_it_is_a_write():
 
 def test_a_call_naming_no_workspace_is_not_recorded():
     assert call_entry("listWorkspaces", {}, 40, AT, None) is None
-    assert call_entry("describePageType", {"type": "x"}, 40, AT, None) is None
+    assert call_entry("createSession", {}, 40, AT, None) is None
     assert call_entry("getPage", {"workspaceId": "", "pageId": "p"}, 40, AT, None) is None
 
 
