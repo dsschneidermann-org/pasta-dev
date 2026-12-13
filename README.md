@@ -37,7 +37,7 @@ Every create and every write returns a `next` block. There is nothing else to co
 | bucket | what it means | who |
 | --- | --- | --- |
 | `do` | transitions that are legal, plus the setters for the still-empty fields the *current status* requires, each carrying its own authoring instruction | agent |
-| `available` | each command on a field, listed once in the first status it is legal in, whatever the field holds, plus those setters once their field is written; sent when a page enters a status and by `nextActions` | agent, when the work calls for it |
+| `available` | each command on a field, listed once in the first status it is legal in; sent when a page enters a status and by `nextActions` | agent, when the work calls for it |
 | `blocked` | an edge that isn't available yet; `reason` names the fix ("requires: steps.items (addStep)", or the parent status that hasn't unlocked it) | agent |
 | `humanGates` | sign-offs such as shipping a feature or closing a bug, listed whether or not their preconditions are met, so the agent can never silently drive past one | you |
 | `attention` | a question the agent escalated instead of guessing | you |
