@@ -13,7 +13,9 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 import src.server as server
+from src.agent_session import AGENT_ARG, AGENT_PREFIX, UNCHECKED_TOOLS
 from src.errors import NotFoundError, ValidationError
+from src.ids import new_id
 from src.model import Workspace
 from src.pagetypes._stage_guidance import PAGE_STATUS_GUIDANCE
 from src.pagetypes._workspace_guidance import (
@@ -51,16 +53,25 @@ def STORE(tmp_path):
     return Store(tmp_path)
 
 
+_AGENT: dict[str, str] = {}      # the agentId the current test's mcp fixture created
+
+
 @pytest.fixture
 def mcp(tmp_path):
     server.STORE = Store(tmp_path)   # tools resolve STORE from the module at call time
+    _AGENT["id"] = new_id(AGENT_PREFIX)
     return server.mcp
 
 
 def call(mcp, name, args=None):
+    """A call as an agent makes it: with the fixture's agentId, unless the tool is unchecked."""
+    args = dict(args or {})
+    if name not in UNCHECKED_TOOLS:
+        args.setdefault(AGENT_ARG, _AGENT["id"])
+
     async def _run():
         async with Client(mcp) as client:
-            result = await client.call_tool(name, args or {})
+            result = await client.call_tool(name, args)
             return result.data
 
     return asyncio.run(_run())

@@ -97,9 +97,11 @@ class Probe:
         self.workspace_id = workspace_id
         self.headers = dict(BASE_HEADERS)
         self._ids = itertools.count(1)
+        self.agent_id: str | None = None      # from createSession, sent on every later call
 
     def handshake(self) -> None:
-        """initialize -> notifications/initialized, carrying the session id onward."""
+        """initialize -> notifications/initialized, carrying the session id onward, then create the
+        probe's agent session, since every pasta call but instructions and createSession needs one."""
         init = self.client.post(self.url, headers=self.headers, json=rpc(
             next(self._ids), "initialize", {
                 "protocolVersion": PROTOCOL_VERSION,
@@ -112,9 +114,12 @@ class Probe:
         if session_id:
             self.headers["mcp-session-id"] = session_id
         self.client.post(self.url, headers=self.headers, json=rpc(None, "notifications/initialized"))
+        self.agent_id = self.call("createSession")["agentId"]
 
     def call(self, tool: str, **arguments: Any) -> Any:
         """One tools/call round-trip; returns the tool's decoded payload or raises ProbeError."""
+        if self.agent_id is not None:
+            arguments["agentId"] = self.agent_id
         response = self.client.post(self.url, headers=self.headers, json=rpc(
             next(self._ids), "tools/call", {"name": tool, "arguments": arguments}))
         message = _result_frame(parse_body(response))

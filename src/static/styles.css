@@ -29,6 +29,7 @@ body.light {
   --line-simple-change: #1baf7a;
   --line-page: #8a63c9;
   --line-workspace: #6b7785;
+  --line-agent: #6b7785;
   --status-todo: #5f6b7a;
   --status-progress: #b45309;
   --status-ended: #15803d;
@@ -44,6 +45,7 @@ body.dark {
   --line-simple-change: #199e70;
   --line-page: #a184e0;
   --line-workspace: #8d99a6;
+  --line-agent: #8d99a6;
   --status-todo: #9aa7b6;
   --status-progress: #f0a43a;
   --status-ended: #4ec27a;
