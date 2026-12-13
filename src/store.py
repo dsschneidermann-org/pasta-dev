@@ -229,7 +229,7 @@ class Store:
                 except Exception:
                     time.sleep(0.1)  # Permission error moving the tmp file can be retried.
                     os.replace(tmp, path)
-        except OSError as exc:  # the OS refusing the write is the environment, not a bug: an expected failure
+        except OSError as exc:
             with contextlib.suppress(OSError):  # a partial copy left on a full disk only fills it further
                 tmp.unlink(missing_ok=True)
             reason = exc.strerror or str(exc)
