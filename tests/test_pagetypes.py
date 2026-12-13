@@ -1249,7 +1249,8 @@ def test_validate_page_types_rejects_stage_guidance_on_a_pinned_childs_initial_s
         validate_page_types({LIFE.tag: LIFE, child.tag: child})
     message = str(exc.value)
     assert "test-child: stage guidance names initial status 'draft'" in message
-    assert "'test-lifecycle' pins this type" in message
+    assert ("'test-lifecycle' pins this type, and therefore createPage can never be called to "
+            "deliver its guidance") in message
 
 
 def test_validate_page_types_rejects_a_workspace_slot_on_a_pinned_childs_initial_status():
@@ -1259,7 +1260,8 @@ def test_validate_page_types_rejects_a_workspace_slot_on_a_pinned_childs_initial
         validate_page_types({LIFE.tag: LIFE, child.tag: child})
     message = str(exc.value)
     assert "test-child: workspace guidance 'childSlot' names initial status 'draft'" in message
-    assert "'test-lifecycle' pins this type" in message
+    assert ("'test-lifecycle' pins this type, and therefore createPage can never be called to "
+            "deliver its guidance") in message
 
 
 def test_validate_page_types_accepts_guidance_past_a_pinned_childs_initial_status():
