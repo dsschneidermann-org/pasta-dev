@@ -635,12 +635,12 @@ class _RefuseInvalidDeclarations(Middleware):
             "Fix the declaration and save; the reload restores the tools.")
 
 
-_AGENT_STATE = "agentId"   # the key the calling agent is kept under in fastmcp's request state
+_AGENT_ID_STATE_KEY = "agentId"
 
 
 async def _calling_agent(ctx: Context | None) -> str | None:
     """The agent the current call was made by, or None outside an agent call."""
-    agent_id: object = await ctx.get_state(_AGENT_STATE) if ctx is not None else None
+    agent_id: object = await ctx.get_state(_AGENT_ID_STATE_KEY) if ctx is not None else None
     return agent_id if isinstance(agent_id, str) else None
 
 
@@ -685,7 +685,7 @@ class _IdentifyAgent(Middleware):
         if context.fastmcp_context is not None:
             # Request-scoped: it lives for this call only, so agents sharing a connection never see
             # each other's id.
-            await context.fastmcp_context.set_state(_AGENT_STATE, agent_id, serializable=False)
+            await context.fastmcp_context.set_state(_AGENT_ID_STATE_KEY, agent_id, serializable=False)
         return await call_next(stripped)
 
 
