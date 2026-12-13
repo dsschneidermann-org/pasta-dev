@@ -31,7 +31,8 @@ role:
                          parent's questions, and a `markReady` gated on BOTH required content
                          (steps) and a hold on its parent - the pair behind parent-gated stage
                          exposure, where a child stays silent in `next_actions` until its parent
-                         reaches the stage that unlocks it.
+                         reaches the stage that unlocks it. Its only guided status is `ready`: a
+                         pinned child's first status carries no guidance.
 
 Tests assert against these fixtures so a production page type can be enriched freely without
 churning the suite; production types are trusted to reuse these same patterns and are verified only
@@ -363,10 +364,14 @@ TEST_LIFECYCLE = PageType(
         initial="draft",
         states=("draft", "planning", "building", "review", "done", "abandoned"),
         terminal_states=("done", "abandoned"),
-        status_guidance=(("review", """
+        # `draft` is the fixture for createPage's initial-status echo, on a type nobody pins.
+        status_guidance=(
+            ("draft", "draft - write the summary and the parts, then begin planning."),
+            ("review", """
             review - the build is done.
             Check the child steps and checks before the ship gate.
-            """),),
+            """),
+        ),
     ),
     # On createPage, create the pinned child in the same commit; author into it.
     auto_children=(AutoChildSpec("test-child"),),
@@ -483,8 +488,10 @@ TEST_CHILD = PageType(
         initial="draft",
         states=("draft", "ready"),
         terminal_states=("ready",),
-        # A guided initial status, which is what makes createPage's echo testable.
-        status_guidance=(("draft", "draft - write the steps and checks here."),),
+        # Only `ready` is guided: a pinned child's initial status cannot be, so the child's own
+        # markReady is what carries its guidance.
+        status_guidance=(("ready", "ready - the steps and checks are set. Mark each step done and "
+                                   "each check passed as the build makes it true."),),
     ),
 )
 
