@@ -63,7 +63,7 @@ Point your MCP client at it:
 }
 ```
 
-Workspaces are plain JSON files under `./.pasta-data` (override with `PASTA_DATA_DIR`). One file per workspace, backed up before the hourly cleanup sweep ever deletes anything. Beside each one, `ws_<id>.events.jsonl` is an append-only log of every page's creation, status transitions and archiving, which the timeline replays, and `ws_<id>.activity.jsonl` keeps the last 24 hours of MCP calls, links and page references for the activity timelines, each naming the agent that made it. `agents.jsonl` holds the agent sessions.
+Workspaces are plain JSON files under `./.pasta-data` (override with `PASTA_DATA_DIR`). One file per workspace, backed up before the hourly cleanup sweep ever deletes anything. Beside each one, `ws_<id>.events.jsonl` is an append-only log of every page's creation, status transitions and archiving, which the timeline replays, and `ws_<id>.activity.jsonl` keeps the last 24 hours of MCP calls, links and page references for the activity timelines, each naming the agent that made it.
 
 ### Give your agent the habit
 
