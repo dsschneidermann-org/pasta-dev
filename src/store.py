@@ -21,6 +21,8 @@ Concurrency is in-process.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import logging
 import os
@@ -218,14 +220,22 @@ class Store:
     def _write_file(self, path: Path, workspace: Workspace) -> None:
         text = json.dumps(workspace_to_dict(workspace), indent=2, ensure_ascii=False)
         tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
-        with open(tmp, "w", encoding="utf-8") as handle:
-            _ = handle.write(text)
-        with self._rw_lock_for(workspace.id).write():  # atomic replace but guarded with the lock
-            try:
-                os.replace(tmp, path)
-            except Exception:
-                time.sleep(0.1)  # Permission error moving the tmp file can be retried.
-                os.replace(tmp, path)
+        try:
+            with open(tmp, "w", encoding="utf-8") as handle:
+                _ = handle.write(text)
+            with self._rw_lock_for(workspace.id).write():  # atomic replace but guarded with the lock
+                try:
+                    os.replace(tmp, path)
+                except Exception:
+                    time.sleep(0.1)  # Permission error moving the tmp file can be retried.
+                    os.replace(tmp, path)
+        except OSError as exc:
+            with contextlib.suppress(OSError):  # a partial copy left on a full disk only fills it further
+                tmp.unlink(missing_ok=True)
+            reason = exc.strerror or str(exc)
+            hint = " Free some disk space and retry." if exc.errno == errno.ENOSPC else ""
+            message = f"Could not save workspace '{workspace.id}' to {path}: {reason}. Nothing was saved.{hint}"
+            raise PastaError(message) from exc
 
     def _touch_and_save(self, workspace: Workspace, before: Mapping[str, PageMark] | None = None,
                         agent_id: str | None = None) -> None:
@@ -620,7 +630,7 @@ class Store:
                 # Written before any mutation: a prune only happens on top of a backup.
                 try:
                     backup = str(self.write_backup(workspace, now))
-                except OSError as exc:
+                except (OSError, PastaError) as exc:
                     return cleanup.SweepReport(workspace_id, 0, 0, [], None, f"could not write the backup: {exc}")
 
             for page_id in sweep.clear:
