@@ -236,15 +236,16 @@ class Store:
 
     def _save(self, workspace: Workspace) -> None:
         """Write the workspace file. The OS refusing the write - a full disk, a read-only volume, a
-        denied permission - is the environment, not a bug, so it is an expected failure: a
-        PastaError the caller is told in one line, never an OSError that reaches it as a crash."""
+        denied permission - is the environment, not a bug, so it is an expected failure the caller
+        can act on."""
         path = self._path_for(workspace.id)
         try:
             self._write_file(path, workspace)
         except OSError as exc:
             reason = exc.strerror or str(exc)
             hint = " Free some disk space and retry." if exc.errno == errno.ENOSPC else ""
-            raise PastaError(f"Could not save workspace '{workspace.id}' to {path}: {reason}. Nothing was saved.{hint}") from exc
+            message = f"Could not save workspace '{workspace.id}' to {path}: {reason}. Nothing was saved.{hint}"
+            raise PastaError(message) from exc
 
     def _touch_and_save(self, workspace: Workspace, before: Mapping[str, PageMark] | None = None,
                         agent_id: str | None = None) -> None:
