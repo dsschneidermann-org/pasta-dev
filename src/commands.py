@@ -234,51 +234,6 @@ def legal_field_setters(page_type: PageType,
     return setters
 
 
-def stage_field_setters(page: Page, page_type: PageType,
-                        legal: dict[str, bool]) -> dict[tuple[str, str], CommandSpec]:
-    """(section, field) -> its setter legal now, for each field a status transition topologically
-    allowed from page.status requires - the stage's setters, given `legal` from legal_commands.
-    Empty when no transition out of the status requires a field."""
-    allowed = fsm.allowed_events(page_type.fsm, page.status)
-    required = {
-        section_field
-        for command in page_type.commands
-        if _is_status_transition(command) and command.event in allowed
-        for section_field in command.requires
-    }
-    if not required:
-        return {}
-    return {target: command for target, command in legal_field_setters(page_type, legal).items()
-            if target in required}
-
-
-def field_setter_edges(page: Page, page_type: PageType) -> list[dict[str, Any]]:
-    """The stage-relevant field-setter `do` edges for `page` in its current status (pure).
-
-    A field's setter belongs in `do` only when authoring that field is what advances the current
-    stage and is still to be done: its (section, field) is a required precondition (`requires`) of
-    a transition TOPOLOGICALLY legal from the current status, the setter is legal right now, AND
-    the field is empty on the page. Derived generically from the FSM - no per-page-type
-    knowledge - so a status-scoped setter surfaces only where its field is a stage requirement,
-    and the `legal_in=None` 'always legal' setters no longer add noise in statuses where their
-    field is not the goal (e.g. setSummary while building). Once the field holds content its
-    setter leaves `do` and `available_edges` lists it instead, so `do` shrinks as the stage's
-    fields are written.
-
-    Every entry has one shape: `edge='field'` with the (section, field), the instruction, the
-    single `command` that authors it, and that command's `requiredArgs` and `optionalArgs` (see
-    `_field_setter_edge`). A field is one edge naming one command, because a field's whole
-    authoring content is reachable in a single command - a blocks field takes its blocks as an
-    array, and a list field's add carries the blocks its element is created holding. remove,
-    reorder and the element-scoped block adds are never surfaced here; describeMutations reports
-    them.
-    """
-    setters = stage_field_setters(page, page_type, legal_commands(page, page_type))
-    return [_field_setter_edge(page, page_type, section, field, command)
-            for (section, field), command in setters.items()
-            if not _field_populated(page, section, field)]
-
-
 def _element_edge(page: Page, section: str, field: str, command: CommandSpec) -> dict[str, Any]:
     """One `available` element edge: a command on existing elements of the (section, field), with
     the command's own short description and its argument names."""
@@ -289,41 +244,44 @@ def _element_edge(page: Page, section: str, field: str, command: CommandSpec) ->
             "optionalArgs": optional, "statusRevisionToken": page.status_revision_token}
 
 
-def available_edges(page: Page, page_type: PageType) -> list[dict[str, Any]]:
-    """The `available` edges for `page` in its current status (pure): every command on a field
-    that is legal now and first legal in this status, whatever the field holds, plus the setter of
-    each field this status's transitions require once that field holds content - one edge per
-    command in declaration order.
+def field_command_edges(page: Page, page_type: PageType
+                        ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The `do` and `available` edges for `page`'s commands on fields, each in declaration
+    order (pure).
 
-    A setter gives a field edge, unless some status transition of the page type requires its
-    field. Such a setter is listed only as a stage setter (`stage_field_setters`): while its field
-    is empty it is `do` work, and once the field holds content it moves here, in every status
-    whose transitions require the field rather than only its first allowed status, so it can still
-    be edited. Every other command on a field - element transitions, edits, flags, removes,
-    reorders, element-scoped block commands - gives an element edge. A setter always carries its
-    field's instruction, because the list is only sent in full.
+    The setter of a field that a transition out of the current status requires is in `do` while
+    the field is empty and in `available` once it holds content, so `do` lists only the fields
+    still to write and the written ones stay editable. A setter of a field that only other
+    statuses' transitions require is in neither, so an always-legal setter adds no noise where its
+    field is not needed. Every other command on a field is in `available` in the first status it
+    is legal in, whatever the field holds: a setter as a field edge with the field's instruction,
+    anything else as an element edge with the command's description.
+
+    A page type has at most one setter per field, so each field is one edge naming the one
+    command that writes it: a blocks field takes its blocks as an array, and a list field's add
+    carries the blocks its element is created holding.
     """
-    required = {section_field
-                for command in page_type.commands if _is_status_transition(command)
-                for section_field in command.requires}
     legal = legal_commands(page, page_type)
-    stage = stage_field_setters(page, page_type, legal)
-    edges: list[dict[str, Any]] = []
+    allowed = fsm.allowed_events(page_type.fsm, page.status)
+    transitions = [command for command in page_type.commands if _is_status_transition(command)]
+    required = {target for command in transitions for target in command.requires}
+    required_in_status = {target for command in transitions if command.event in allowed
+                          for target in command.requires}
+    do: list[dict[str, Any]] = []
+    available: list[dict[str, Any]] = []
     for command in page_type.commands:
         if not isinstance(command, FieldCommand) or not legal.get(command.name):
             continue
         target = (command.section, command.field)
-        if stage.get(target) is command:
-            if _field_populated(page, *target):
-                edges.append(_field_setter_edge(page, page_type, *target, command))
-            continue
-        if first_allowed_status(page_type, command) != page.status:
-            continue
-        if not is_field_setter(command):
-            edges.append(_element_edge(page, command.section, command.field, command))
-        elif target not in required:
-            edges.append(_field_setter_edge(page, page_type, *target, command))
-    return edges
+        if is_field_setter(command) and target in required:
+            if target in required_in_status:
+                listed = available if _field_populated(page, *target) else do
+                listed.append(_field_setter_edge(page, page_type, *target, command))
+        elif first_allowed_status(page_type, command) == page.status:
+            available.append(_field_setter_edge(page, page_type, *target, command)
+                             if is_field_setter(command)
+                             else _element_edge(page, *target, command))
+    return do, available
 
 
 def batch_args(entry: dict[str, Any]) -> dict[str, Any]:

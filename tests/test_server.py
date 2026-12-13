@@ -161,13 +161,14 @@ def test_batch_and_next_actions_via_server(mcp):
     assert "beginImplementation" in {edge["command"] for edge in actions["do"]}
 
 
-def test_echoed_next_carries_stage_field_setters(mcp):
+def test_echoed_next_carries_the_required_fields_setters(mcp):
     wid = call(mcp, "createWorkspace", {"name": "demo"})["id"]
-    # createPage echoes `next`: a fresh draft feature surfaces its stage field setter (setSummary).
+    # createPage echoes `next`: a fresh draft feature surfaces its required field's setter
+    # (setSummary).
     created = call(mcp, "createPage", {"workspaceId": wid, "type": "test-lifecycle", "title": "F"})
     assert "setSummary" in {edge["command"] for edge in created["next"]["do"]}
-    # mutatePageBatch echoes the same rollup: after advancing to `planning`, the new stage's field
-    # setter (addPart) shows and the previous stage's setSummary drops out (stage-scoping).
+    # mutatePageBatch echoes the same rollup: after advancing to `planning`, the setter of the
+    # field planning requires (addPart) shows and draft's setSummary drops out.
     result = _mutate(mcp, {"workspaceId": wid, "pageId": created["id"], "commands": [
         {"command": "setSummary", "args": {"text": "S"}},
         {"command": "beginPlanning"},
