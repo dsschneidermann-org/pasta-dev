@@ -72,8 +72,8 @@ NON_SEARCH_CHARS = "`*_'\"‘’“”"
 # "*.json" non-recursively, so a backup there would be listed as a duplicate workspace.
 BACKUP_DIRNAME = "backups"
 
-# How every workspace file's name starts: _path_for names it for its "ws:" id. Any other "*.json" in
-# the data dir is no workspace, whatever it holds.
+# How every workspace file's name starts, named for its "ws:" id. Any other "*.json" in the data dir
+# is no workspace, whatever it holds.
 WORKSPACE_FILE_PREFIX = "ws_"
 NOT_NAMED_LIKE_A_WORKSPACE = f"it is not named {WORKSPACE_FILE_PREFIX}<id>.json"
 

@@ -54,7 +54,6 @@ def test_the_front_page_leaves_out_a_file_that_is_no_workspace(client, tmp_path)
 
 @pytest.mark.parametrize("name", ["ws_stray.json", "package.json"])
 def test_the_front_page_leaves_out_a_json_file_without_an_id(client, tmp_path, name):
-    # Was a 500: the front page took the file for a workspace and its load failed on data["id"].
     workspace = server.STORE.create_workspace("demo")
     _ = (tmp_path / name).write_text('{"name": "stray", "pages": {}}', encoding="utf-8")
     response = client.get("/")

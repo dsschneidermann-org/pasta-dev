@@ -316,7 +316,6 @@ def test_run_once_logs_a_failed_workspace_once_with_no_summary_line(tmp_path, ca
 
 
 def test_run_once_sweeps_past_a_stray_json_file_without_an_id(tmp_path, caplog):
-    # A stray JSON in the data dir used to fail the whole pass on the listing's data["id"].
     store = Store(tmp_path)
     workspace = _set_to_delete(store, "one")
     _ = (tmp_path / "ws_stray.json").write_text('{"name": "stray"}', encoding="utf-8")
