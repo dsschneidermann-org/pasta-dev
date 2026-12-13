@@ -63,7 +63,7 @@ Point your MCP client at it:
 }
 ```
 
-Workspaces are plain JSON files under `./.pasta-data` (override with `PASTA_DATA_DIR`). One file per workspace, backed up before the hourly cleanup sweep ever deletes anything. Beside each one, `ws_<id>.events.jsonl` is an append-only log of every page's creation, status transitions and archiving, which the timeline replays, and `ws_<id>.activity.jsonl` keeps the last 24 hours of MCP calls, links and page references for the activity timelines, each naming the agent that made it.
+Workspaces are plain JSON files under `./.pasta-data` (override with `PASTA_DATA_DIR`). One file per workspace, backed up before the hourly cleanup sweep ever deletes anything. Beside each one, `ws_<id>.events.jsonl` is an append-only log of every page's creation, status transitions and archiving, which the timeline replays, and `ws_<id>.activity.jsonl` keeps the last 24 hours of MCP calls, links and page references for the activity timelines.
 
 ### Give your agent the habit
 
@@ -73,7 +73,7 @@ An MCP server the agent *can* use isn't one it *will* use. Copy the bundled skil
 mkdir -p .claude/skills && cp -R path/to/pasta/.claude/skills/cook .claude/skills/
 ```
 
-The skill is short. All it does is start the workflow with the server's instructions tool.
+The skill is three lines. All it does is tell the agent to call the servers instructions tool.
 
 **Now ask your agent to `/cook` a feature, a simple change, a bug report or some documentation.**
 

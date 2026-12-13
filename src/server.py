@@ -782,7 +782,8 @@ async def getPage(workspaceId: str, pageId: str) -> dict[str, Any]:
 async def describePageType(workspaceId: str, type: str) -> dict[str, Any]:
     """Describe a page type's sections, fields, commands, and FSM."""
     with _guard_tool():
-        _ = STORE.load_workspace(workspaceId)   # an unknown workspace is refused, so nothing is recorded for it
+        # workspaceId picks the activity log this call is recorded in; an unknown workspace is refused
+        _ = STORE.load_workspace(workspaceId)
         page_type = get_page_type(type)
         if page_type is None:
             raise _PastaToolError(
@@ -794,7 +795,8 @@ async def describePageType(workspaceId: str, type: str) -> dict[str, Any]:
 async def listPageTypes(workspaceId: str) -> dict[str, list[str]]:
     """List the tags of every registered page type."""
     with _guard_tool():
-        _ = STORE.load_workspace(workspaceId)   # an unknown workspace is refused, so nothing is recorded for it
+        # workspaceId picks the activity log this call is recorded in; an unknown workspace is refused
+        _ = STORE.load_workspace(workspaceId)
         return {"types": list(registered_pagetypes())}
 
 
