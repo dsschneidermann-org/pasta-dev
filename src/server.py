@@ -788,9 +788,9 @@ async def nextActions(workspaceId: str, pageId: str | None = None) -> dict[str, 
     `available` (each command on a field, listed in the first status it is legal in - setters for
     fields no transition requires, and the field's other commands - plus the setter of each field
     this status requires once it holds content; use one when the work calls for it), `blocked`
-    (agent edges with the unmet precondition to fix), `humanGates`
-    (sign-off edges - stop), and `attention` (items awaiting a human). Always the full payload:
-    every field instruction, the `available` list and, for a focused page, its stage guidance."""
+    (agent edges with the unmet precondition to fix), `humanGates` (sign-off edges - stop), and
+    `attention` (items awaiting a human). Always the full payload: every field instruction, the
+    `available` list and, for a focused page, its stage guidance."""
     with _guard_tool():
         result = store.next_actions(STORE.load_workspace(workspaceId), pageId)
         if pageId is not None:
