@@ -14,9 +14,13 @@ process is the run. A test that needs the production types asks for the `product
 below.
 """
 
+import errno
 import logging
+import os
 import sys
-from typing import override
+from collections.abc import Callable
+from pathlib import Path
+from typing import IO, Self, override
 
 import pytest
 
@@ -106,3 +110,35 @@ def fastmcp_lines():
     fastmcp_logger.addHandler(collect)
     yield collect.lines
     fastmcp_logger.removeHandler(collect)
+
+
+class _FileOnAFullDisk:
+    """A file opened for writing on a full disk: the open succeeds, the write is refused."""
+
+    def __init__(self, handle: IO[str]) -> None:
+        self._handle: IO[str] = handle
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._handle.close()
+
+    def write(self, _text: str) -> int:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+
+@pytest.fixture
+def disk_full(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """Returns a function that fills the disk: from then on, writing the temp copy a workspace file
+    is saved through fails the way a full disk does, with ENOSPC. Reads and log appends still work."""
+    from src import store
+
+    def fill() -> None:
+        def open_on_a_full_disk(file: Path, mode: str = "r", encoding: str | None = None) -> IO[str] | _FileOnAFullDisk:
+            handle = open(file, mode, encoding=encoding)
+            return _FileOnAFullDisk(handle) if "w" in mode and ".tmp-" in file.name else handle
+
+        monkeypatch.setattr(store, "open", open_on_a_full_disk, raising=False)
+
+    return fill

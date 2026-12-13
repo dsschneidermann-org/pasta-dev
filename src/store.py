@@ -21,6 +21,8 @@ Concurrency is in-process.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import logging
 import os
@@ -218,14 +220,31 @@ class Store:
     def _write_file(self, path: Path, workspace: Workspace) -> None:
         text = json.dumps(workspace_to_dict(workspace), indent=2, ensure_ascii=False)
         tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
-        with open(tmp, "w", encoding="utf-8") as handle:
-            _ = handle.write(text)
-        with self._rw_lock_for(workspace.id).write():  # atomic replace but guarded with the lock
-            try:
-                os.replace(tmp, path)
-            except Exception:
-                time.sleep(0.1)  # Permission error moving the tmp file can be retried.
-                os.replace(tmp, path)
+        try:
+            with open(tmp, "w", encoding="utf-8") as handle:
+                _ = handle.write(text)
+            with self._rw_lock_for(workspace.id).write():  # atomic replace but guarded with the lock
+                try:
+                    os.replace(tmp, path)
+                except Exception:
+                    time.sleep(0.1)  # Permission error moving the tmp file can be retried.
+                    os.replace(tmp, path)
+        except OSError:
+            with contextlib.suppress(OSError):  # a partial copy left on a full disk only fills it further
+                tmp.unlink(missing_ok=True)
+            raise
+
+    def _save(self, workspace: Workspace) -> None:
+        """Write the workspace file. The OS refusing the write - a full disk, a read-only volume, a
+        denied permission - is the environment, not a bug, so it is an expected failure: a
+        PastaError the caller is told in one line, never an OSError that reaches it as a crash."""
+        path = self._path_for(workspace.id)
+        try:
+            self._write_file(path, workspace)
+        except OSError as exc:
+            reason = exc.strerror or str(exc)
+            hint = " Free some disk space and retry." if exc.errno == errno.ENOSPC else ""
+            raise PastaError(f"Could not save workspace '{workspace.id}' to {path}: {reason}. Nothing was saved.{hint}") from exc
 
     def _touch_and_save(self, workspace: Workspace, before: Mapping[str, PageMark] | None = None,
                         agent_id: str | None = None) -> None:
@@ -235,7 +254,7 @@ class Store:
         nothing."""
         at = _now()
         workspace.updated_at = at
-        self._write_file(self._path_for(workspace.id), workspace)
+        self._save(workspace)
         if before is not None:
             self._append_events(workspace.id, lifecycle_events(before, workspace, at, agent_id))
 
@@ -418,7 +437,7 @@ class Store:
             raise ValidationError("Workspace name must be a non-empty string.")
         workspace = Workspace(id=new_id("ws"), name=name, created_at=_now(), updated_at=_now())
         with self._transaction_lock_for(workspace.id):
-            self._write_file(self._path_for(workspace.id), workspace)
+            self._save(workspace)
         return workspace
 
     # --- page reads ----------------------------------------------------------
