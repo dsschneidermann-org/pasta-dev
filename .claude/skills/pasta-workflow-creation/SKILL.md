@@ -178,8 +178,7 @@ What this means for your design:
   in the first status it is legal in, so give each a `legal_in` that starts at the stage
   it is used in; one left unset is listed in the page's first status. Work that isn't a
   field (writing code, running tests) belongs in the status guidance.
-- A required field leaves `do` once it holds content - a list after its first element -
-  so a list field's instruction must say how many elements the stage needs.
+- A required field leaves `do` once it holds content, a list after its first element.
 - Element transitions, flag setters, removes and reorders never appear in `do`; they
   are listed under available in the first status they are legal in.
 - Field instructions and status guidance *are* the agent's instructions. Write them as
