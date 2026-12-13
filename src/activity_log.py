@@ -45,11 +45,6 @@ def sent_bytes(arguments: Mapping[str, JSONValue]) -> int:
     return len(json.dumps(dict(arguments), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
-def _with_agent(entry: ActivityEntry, agent_id: str | None) -> ActivityEntry:
-    """The entry with the calling agent as its last key, or as it is outside an agent call."""
-    return entry if agent_id is None else {**entry, "agentId": agent_id}
-
-
 def call_entry(tool: str, arguments: Mapping[str, JSONValue], returned_bytes: int, at: str,
                agent_id: str | None) -> tuple[str, ActivityEntry] | None:
     """The workspace a call named and its entry: a write carries the bytes it sent, a read the bytes
@@ -59,9 +54,9 @@ def call_entry(tool: str, arguments: Mapping[str, JSONValue], returned_bytes: in
     if not isinstance(workspace_id, str) or not workspace_id or tool in UNRECORDED_TOOLS:
         return None
     write = tool in WRITE_TOOLS
-    return workspace_id, _with_agent({"at": at, "kind": "call", "pageId": named_page(arguments), "tool": tool,
-                                      "write": write, "bytes": sent_bytes(arguments) if write else returned_bytes},
-                                     agent_id)
+    entry: ActivityEntry = {"at": at, "kind": "call", "pageId": named_page(arguments), "tool": tool,
+                            "write": write, "bytes": sent_bytes(arguments) if write else returned_bytes}
+    return workspace_id, (entry if agent_id is None else entry | {"agentId": agent_id})
 
 
 def page_ref_ids(value: object) -> list[str]:
@@ -95,7 +90,7 @@ def page_additions(before: Page, after: Page, at: str, agent_id: str | None) -> 
     old_refs = set(page_ref_ids(before.sections))
     refs: list[ActivityEntry] = [{"at": at, "kind": "ref", "pageId": after.id, "to": ref}
                                  for ref in page_ref_ids(after.sections) if ref not in old_refs]
-    return [_with_agent(entry, agent_id) for entry in entries + refs]
+    return entries + refs if agent_id is None else [entry | {"agentId": agent_id} for entry in entries + refs]
 
 
 def entry_agent(entry: Mapping[str, object]) -> str | None:
