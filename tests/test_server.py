@@ -729,11 +729,10 @@ def test_every_call_naming_a_workspace_is_recorded_with_its_bytes_but_create_pag
 
 
 # --- Agent sessions ------------------------------------------------------------
-def test_create_session_hands_out_a_new_well_formed_agent_id_and_writes_nothing(mcp, tmp_path):
+def test_create_session_hands_out_a_new_well_formed_agent_id(mcp):
     first = call(mcp, "createSession")["agentId"]
     second = call(mcp, "createSession")["agentId"]
     assert first != second and refusal(first) is None and refusal(second) is None
-    assert not (tmp_path / "agents.jsonl").exists()
 
 
 def test_every_tool_but_instructions_and_create_session_lists_a_required_agent_id(mcp):

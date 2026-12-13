@@ -15,7 +15,7 @@ from typing import Any
 AGENT_ARG = "agentId"
 AGENT_PREFIX = "agent"                       # ids look like agent:mxbr1a2b-3c4d5e (ids.new_id)
 UNCHECKED_TOOLS = frozenset({"instructions", "createSession"})   # the bootstrap read, and the id's source
-_AGENT_ID_SHAPE = re.compile(rf"{AGENT_PREFIX}:[0-9a-z]+-[0-9a-f]{{6}}")   # what ids.new_id(AGENT_PREFIX) creates
+_AGENT_ID_SHAPE = re.compile(rf"{AGENT_PREFIX}:[0-9a-z]+-[0-9a-f]{{6}}")   # every id createSession hands out
 _AGENT_SCHEMA = {"type": "string", "description": "Your agentId from createSession."}
 
 MISSING = ("This call needs your agentId. Call createSession once when you start or pick up a "
