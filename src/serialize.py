@@ -90,6 +90,36 @@ def _deleted_from(value: Any) -> Deleted:
     return Deleted(int(counts.get("pages", 0)), int(counts.get("bytes", 0)), int(counts.get("ended", 0)))
 
 
+# The JSON name of each type json.loads returns, for saying what a file holds instead of an object.
+_JSON_TYPE_NAMES: dict[type, str] = {
+    list: "array", str: "string", int: "number", float: "number", bool: "boolean", type(None): "null"}
+
+
+def workspace_data_problem(data: object, workspace_id: str) -> str | None:
+    """Why `data`, parsed from the file named for `workspace_id`, cannot be taken for that workspace,
+    or None when it can. A check of the top-level shape workspace_from_dict reads, not of every page."""
+    if not isinstance(data, dict):
+        return f"it holds a JSON {_JSON_TYPE_NAMES.get(type(data), type(data).__name__)}, not an object"
+    fields = cast(dict[str, Any], data)
+    if "id" not in fields:
+        return 'it has no "id"'
+    if not isinstance(fields["id"], str):
+        return 'its "id" is not a string'
+    if fields["id"] != workspace_id:      # a copy of a workspace file would otherwise list it twice
+        return f"it holds the workspace '{fields['id']}', not '{workspace_id}' its name stands for"
+    if not isinstance(fields.get("name"), str):
+        return 'it has no string "name"'
+    pages: object = fields.get("pages", {})
+    if not isinstance(pages, dict):
+        return 'its "pages" is not an object'
+    for page_id, page in cast(dict[str, object], pages).items():
+        if not isinstance(page, dict):
+            return f"its page '{page_id}' is not an object"
+    if not isinstance(fields.get("root_page_ids", []), list):
+        return 'its "root_page_ids" is not a list'
+    return None
+
+
 def workspace_from_dict(data: dict[str, Any]) -> Workspace:
     return Workspace(
         id=data["id"],

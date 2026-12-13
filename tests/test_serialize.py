@@ -1,9 +1,12 @@
 """Unit tests for pure serialization round-tripping."""
 
+import pytest
+
 from src.model import Deleted, Page, Workspace
 from src.serialize import (
     page_from_dict,
     page_to_dict,
+    workspace_data_problem,
     workspace_from_dict,
     workspace_to_dict,
 )
@@ -152,3 +155,22 @@ def test_workspace_deleted_defaults_to_nothing_deleted_for_legacy_files():
 
 def test_deleted_tallies_add_field_by_field():
     assert Deleted(1, 2, 3).plus(Deleted(10, 20, 30)) == Deleted(11, 22, 33)
+
+
+def test_a_written_workspace_passes_the_sanity_check():
+    workspace = _sample_workspace()
+    assert workspace_data_problem(workspace_to_dict(workspace), workspace.id) is None
+
+
+@pytest.mark.parametrize(("change", "mentions"), [
+    (lambda data: [data], "object"),
+    (lambda data: {key: value for key, value in data.items() if key != "id"}, "id"),
+    (lambda data: {**data, "id": "ws:2"}, "ws:2"),
+    (lambda data: {key: value for key, value in data.items() if key != "name"}, "name"),
+    (lambda data: {**data, "pages": []}, "pages"),
+    (lambda data: {**data, "pages": {"architecture:1": "page"}}, "architecture:1"),
+    (lambda data: {**data, "root_page_ids": "architecture:1"}, "root_page_ids"),
+])
+def test_the_sanity_check_names_what_keeps_a_file_from_holding_its_workspace(change, mentions):
+    problem = workspace_data_problem(change(workspace_to_dict(_sample_workspace())), "ws:1")
+    assert problem is not None and mentions in problem
