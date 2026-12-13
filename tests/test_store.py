@@ -1036,7 +1036,7 @@ def test_next_actions_ship_is_a_gated_human_gate(STORE):
     assert "ship" in gates and "blockedReason" in gates["ship"]               # blocked by the reopened step
 
 
-def test_next_actions_do_lists_stage_field_setters_with_shape(STORE):
+def test_next_actions_do_lists_required_field_setters_with_shape(STORE):
     workspace = STORE.create_workspace("demo")
     parent = STORE.create_page(workspace.id, "test-lifecycle", "F").page
     do = store.next_actions(STORE.load_workspace(workspace.id), parent.id)["do"]
@@ -1047,7 +1047,7 @@ def test_next_actions_do_lists_stage_field_setters_with_shape(STORE):
     by_edge: dict[str, list] = {}
     for edge in do:
         by_edge.setdefault(edge["edge"], []).append(edge)
-    # The stage-required prose field surfaces as a self-instructing field edge (edge='field', with
+    # The required prose field surfaces as a self-instructing field edge (edge='field', with
     # section/field/instruction/command inline).
     field_edges = {edge["command"]: edge for edge in by_edge.get("field", [])}
     assert "setSummary" in field_edges
@@ -1084,10 +1084,11 @@ def test_field_edge_arguments_agree_with_describe_mutations(STORE):
             [n for n in every if n not in required]
 
 
-def test_next_actions_omits_populated_instructions_against_each_edges_own_page(STORE):
-    """With trimmed, each field edge is judged against the page it belongs to: the
-    parent's written parts drop their instruction while the pinned child's empty steps keep theirs,
-    until the child is written too. Without the flag every edge keeps its instruction."""
+def test_next_actions_moves_a_filled_required_field_to_available_on_its_own_page(STORE):
+    """Each required field's setter is judged against the page it belongs to: the parent's written parts
+    leave `do` for the parent's `available`, while the pinned child's empty steps stay in `do`,
+    until the child is written too. A trimmed payload has no `available`, so a filled field's
+    setter is in neither list there."""
     workspace = STORE.create_workspace("demo")
     result = STORE.create_page(workspace.id, "test-lifecycle", "F")
     parent, child = result.page, _child(result, "test-child")
@@ -1095,18 +1096,19 @@ def test_next_actions_omits_populated_instructions_against_each_edges_own_page(S
         {"command": "setSummary", "args": {"text": "S"}}, {"command": "beginPlanning"}])
     _mutate(STORE, workspace.id, parent.id, [{"command": "addPart", "args": {"name": "P"}}])
 
-    def field_edges(**flags):
-        do = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)["do"]
-        return {edge["command"]: edge for edge in do if edge["edge"] == "field"}
+    def setters(key, **flags):
+        actions = store.next_actions(STORE.load_workspace(workspace.id), parent.id, **flags)
+        return {(edge["pageId"], edge["command"]): edge
+                for edge in actions.get(key, []) if edge["edge"] == "field"}
 
-    trimmed = field_edges(trimmed=True)
-    assert "instruction" not in trimmed["addPart"]
-    assert trimmed["addStep"]["instruction"]
-    assert field_edges()["addPart"]["instruction"]
+    assert (parent.id, "addPart") not in setters("do")
+    assert setters("available")[(parent.id, "addPart")]["instruction"]
+    assert setters("do")[(child.id, "addStep")]["instruction"]
+    assert (parent.id, "addPart") not in setters("do", trimmed=True)
 
     _mutate(STORE, workspace.id, child.id, [{"command": "addStep", "args": {"text": "build"}}])
-    assert "instruction" not in field_edges(trimmed=True)["addStep"]
-    assert field_edges()["addStep"]["instruction"]
+    assert (child.id, "addStep") not in setters("do")
+    assert setters("available")[(child.id, "addStep")]["instruction"]
 
 
 def test_mutate_page_batch_reports_whether_the_status_moved(STORE):
@@ -1147,7 +1149,7 @@ def test_next_actions_withholds_child_field_setters_until_parent_unlocks(STORE):
     assert [e for e in actions["do"] if e["pageId"] == child.id and e["edge"] == "field"] == []
     reason = {e["command"]: e["reason"] for e in actions["blocked"] if e["pageId"] == child.id}["markReady"]
     assert "planning or later" in reason and "steps.items" not in reason
-    # The PARENT's own stage setter is untouched - only the parent-gated child went quiet.
+    # The PARENT's own required-field setter is untouched - only the parent-gated child went quiet.
     assert "setSummary" in {e["command"] for e in actions["do"] if e["pageId"] == parent.id}
 
     # Reaching `planning` satisfies the guard: the child's addStep appears, and its blocked reason
@@ -1163,7 +1165,7 @@ def test_next_actions_withholds_child_field_setters_until_parent_unlocks(STORE):
 
 
 def test_next_actions_child_guard_does_not_withhold_field_setters(STORE):
-    """A failing CHILD-state guard must NOT silence the page's own stage setters.
+    """A failing CHILD-state guard must NOT silence the page's own required-field setters.
 
     The mirror of the parent-guard case: `beginImplementation` requires a part AND guards on the
     pinned child being `ready`. With the child unready that transition cannot fire, but authoring

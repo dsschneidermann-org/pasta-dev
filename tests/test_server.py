@@ -161,13 +161,14 @@ def test_batch_and_next_actions_via_server(mcp):
     assert "beginImplementation" in {edge["command"] for edge in actions["do"]}
 
 
-def test_echoed_next_carries_stage_field_setters(mcp):
+def test_echoed_next_carries_the_required_fields_setters(mcp):
     wid = call(mcp, "createWorkspace", {"name": "demo"})["id"]
-    # createPage echoes `next`: a fresh draft feature surfaces its stage field setter (setSummary).
+    # createPage echoes `next`: a fresh draft feature surfaces its required field's setter
+    # (setSummary).
     created = call(mcp, "createPage", {"workspaceId": wid, "type": "test-lifecycle", "title": "F"})
     assert "setSummary" in {edge["command"] for edge in created["next"]["do"]}
-    # mutatePageBatch echoes the same rollup: after advancing to `planning`, the new stage's field
-    # setter (addPart) shows and the previous stage's setSummary drops out (stage-scoping).
+    # mutatePageBatch echoes the same rollup: after advancing to `planning`, the setter of the
+    # field planning requires (addPart) shows and draft's setSummary drops out.
     result = _mutate(mcp, {"workspaceId": wid, "pageId": created["id"], "commands": [
         {"command": "setSummary", "args": {"text": "S"}},
         {"command": "beginPlanning"},
@@ -176,18 +177,21 @@ def test_echoed_next_carries_stage_field_setters(mcp):
     assert "addPart" in planning_do and "setSummary" not in planning_do
 
 
-def test_mutate_echo_omits_populated_instructions_but_next_actions_keeps_them(mcp):
-    """mutatePageBatch's echo drops the instruction of a field already written on its page, while
-    nextActions - used to resume work - and createPage keep every instruction."""
+def test_a_written_field_leaves_do_and_next_actions_offers_it_under_available(mcp):
+    """Once a required field is written its setter leaves `do`: mutatePageBatch's trimmed echo
+    carries it in neither list, and nextActions - used to resume work - offers it under
+    `available` with its instruction."""
     wid = call(mcp, "createWorkspace", {"name": "demo"})["id"]
     created = call(mcp, "createPage", {"workspaceId": wid, "type": "test-lifecycle", "title": "F"})
     assert next(e for e in created["next"]["do"] if e["command"] == "setSummary")["instruction"]
     result = _mutate(mcp, {"workspaceId": wid, "pageId": created["id"], "commands": [
         {"command": "setSummary", "args": {"text": "S"}}]})
-    echoed = next(e for e in result["next"]["do"] if e["command"] == "setSummary")
-    assert echoed["edge"] == "field" and "instruction" not in echoed
+    assert "setSummary" not in {e["command"] for e in result["next"]["do"]}
+    assert "available" not in result["next"]
     actions = call(mcp, "nextActions", {"workspaceId": wid, "pageId": created["id"]})
-    assert next(e for e in actions["do"] if e["command"] == "setSummary")["instruction"]
+    assert "setSummary" not in {e["command"] for e in actions["do"]}
+    offered = next(e for e in actions["available"] if e["command"] == "setSummary")
+    assert offered["edge"] == "field" and offered["instruction"]
 
 
 def test_archive_page_via_server(mcp):
