@@ -229,19 +229,9 @@ class Store:
                 except Exception:
                     time.sleep(0.1)  # Permission error moving the tmp file can be retried.
                     os.replace(tmp, path)
-        except OSError:
+        except OSError as exc:  # the OS refusing the write is the environment, not a bug: an expected failure
             with contextlib.suppress(OSError):  # a partial copy left on a full disk only fills it further
                 tmp.unlink(missing_ok=True)
-            raise
-
-    def _save(self, workspace: Workspace) -> None:
-        """Write the workspace file. The OS refusing the write - a full disk, a read-only volume, a
-        denied permission - is the environment, not a bug, so it is an expected failure the caller
-        can act on."""
-        path = self._path_for(workspace.id)
-        try:
-            self._write_file(path, workspace)
-        except OSError as exc:
             reason = exc.strerror or str(exc)
             hint = " Free some disk space and retry." if exc.errno == errno.ENOSPC else ""
             message = f"Could not save workspace '{workspace.id}' to {path}: {reason}. Nothing was saved.{hint}"
@@ -255,7 +245,7 @@ class Store:
         nothing."""
         at = _now()
         workspace.updated_at = at
-        self._save(workspace)
+        self._write_file(self._path_for(workspace.id), workspace)
         if before is not None:
             self._append_events(workspace.id, lifecycle_events(before, workspace, at, agent_id))
 
@@ -438,7 +428,7 @@ class Store:
             raise ValidationError("Workspace name must be a non-empty string.")
         workspace = Workspace(id=new_id("ws"), name=name, created_at=_now(), updated_at=_now())
         with self._transaction_lock_for(workspace.id):
-            self._save(workspace)
+            self._write_file(self._path_for(workspace.id), workspace)
         return workspace
 
     # --- page reads ----------------------------------------------------------
@@ -640,7 +630,7 @@ class Store:
                 # Written before any mutation: a prune only happens on top of a backup.
                 try:
                     backup = str(self.write_backup(workspace, now))
-                except OSError as exc:
+                except (OSError, PastaError) as exc:
                     return cleanup.SweepReport(workspace_id, 0, 0, [], None, f"could not write the backup: {exc}")
 
             for page_id in sweep.clear:

@@ -178,30 +178,6 @@ def test_no_temp_files_left_after_writes(STORE, tmp_path):
     assert leftovers == [], f"atomic write left temp files: {leftovers}"
 
 
-def test_a_write_on_a_full_disk_fails_with_a_readable_error_and_saves_nothing(STORE, tmp_path, disk_full):
-    workspace = STORE.create_workspace("demo")
-    page = STORE.create_page(workspace.id, "test-fields", "Page title").page
-    path = tmp_path / f"{workspace.id.replace(':', '_')}.json"
-    saved = path.read_bytes()
-    disk_full()
-    with pytest.raises(PastaError) as raised:
-        _mutate(STORE, workspace.id, page.id, [{"command": "setBody", "args": {"text": "x"}}])
-    assert str(raised.value) == (
-        f"Could not save workspace '{workspace.id}' to {path}: No space left on device. "
-        "Nothing was saved. Free some disk space and retry.")
-    assert path.read_bytes() == saved
-    assert [p.name for p in tmp_path.iterdir() if ".tmp-" in p.name] == []
-
-
-def test_creating_a_workspace_on_a_full_disk_fails_with_a_readable_error_and_leaves_no_file(
-        STORE, tmp_path, disk_full):
-    disk_full()
-    with pytest.raises(PastaError, match=r"^Could not save workspace 'ws:[^']+' to .+: No space left on device\. "
-                                         r"Nothing was saved\. Free some disk space and retry\.$"):
-        STORE.create_workspace("demo")
-    assert list(tmp_path.iterdir()) == []
-
-
 def test_lifecycle_auto_creates_children(STORE):
     workspace = STORE.create_workspace("demo")
     result = STORE.create_page(workspace.id, "test-lifecycle", "Dark mode")

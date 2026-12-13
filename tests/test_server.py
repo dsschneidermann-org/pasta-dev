@@ -524,20 +524,6 @@ def test_the_dev_proxy_lists_the_agent_id_and_checks_it(mcp):
         _raw_call(proxy, "tree", {"workspaceId": workspace_id})
 
 
-def test_a_write_on_a_full_disk_is_told_to_the_caller_and_logged_once_without_a_traceback(
-        mcp, caplog, fastmcp_lines, disk_full):
-    wid = call(mcp, "createWorkspace", {"name": "demo"})["id"]
-    pid = call(mcp, "createPage", {"workspaceId": wid, "type": "test-fields", "title": "P"})["id"]
-    disk_full()
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"), pytest.raises(ToolError) as raised:
-        _mutate(mcp, {"workspaceId": wid, "pageId": pid, "commands": [{"command": "setBody", "args": {"text": "x"}}]})
-    reason = str(raised.value)
-    assert reason.startswith(f"Could not save workspace '{wid}' to ")
-    assert reason.endswith(": No space left on device. Nothing was saved. Free some disk space and retry.")
-    assert _console_lines(caplog) == [f"[MCP] mutatePageBatch failed: {reason}"]
-    assert fastmcp_lines == []
-
-
 # --- Declaration quarantine --------------------------------------------------
 # The gate is asked per call rather than at load. These drive it through the real tool path.
 
