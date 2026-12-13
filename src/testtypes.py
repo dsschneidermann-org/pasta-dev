@@ -490,7 +490,7 @@ TEST_CHILD = PageType(
         terminal_states=("ready",),
         # Only `ready` is guided: a pinned child's initial status cannot be, so the child's own
         # markReady is what carries its guidance.
-        status_guidance=(("ready", "ready - the steps and checks are set. Mark each step done and "
+        status_guidance=(("ready", "ready - the steps and checks are set. Mark each step done and " +
                                    "each check passed as the build makes it true."),),
     ),
 )

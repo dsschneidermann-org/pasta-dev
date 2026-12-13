@@ -457,15 +457,15 @@ def validate_pinned_child_guidance(registry: Mapping[str, PageType]) -> list[str
             initial = child.fsm.initial
             if status_guidance(child.fsm, initial) is not None:
                 errors.append(
-                    f"{spec.type}: stage guidance names initial status '{initial}', but "
-                    f"'{parent_tag}' pins this type, and therefore createPage can never be "
-                    f"called to deliver its guidance.")
+                    f"{spec.type}: stage guidance names initial status '{initial}', but " +
+                    f"'{parent_tag}' pins this type, and therefore createPage can never be " +
+                    "called to deliver its guidance.")
             for slot in child.workspace_guidance:
                 if initial in slot.guidance_for:
                     errors.append(
-                        f"{spec.type}: workspace guidance '{slot.field}' names initial status "
-                        f"'{initial}', but '{parent_tag}' pins this type, and therefore createPage "
-                        f"can never be called to deliver its guidance.")
+                        f"{spec.type}: workspace guidance '{slot.field}' names initial status " +
+                        f"'{initial}', but '{parent_tag}' pins this type, and therefore createPage " +
+                        "can never be called to deliver its guidance.")
     return errors
 
 
