@@ -30,7 +30,7 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, final
+from typing import Any, cast, final
 
 from . import activity_log, cleanup, commands, fsm, render
 from .activity_log import ActivityEntry, page_additions
@@ -58,7 +58,7 @@ from .pagetypes._registry import (
 )
 from .render_listing import board_counts
 from .rwlock import ReadWriteLock
-from .serialize import page_file_bytes, workspace_from_dict, workspace_to_dict
+from .serialize import page_file_bytes, workspace_data_problem, workspace_from_dict, workspace_to_dict
 from .status_category import ENDED
 
 # The search prefix that switches a query from text matching to page-id resolution.
@@ -72,8 +72,26 @@ NON_SEARCH_CHARS = "`*_'\"‘’“”"
 # "*.json" non-recursively, so a backup there would be listed as a duplicate workspace.
 BACKUP_DIRNAME = "backups"
 
+# How every workspace file's name starts: _path_for names it for its "ws:" id. Any other "*.json" in
+# the data dir is no workspace, whatever it holds.
+WORKSPACE_FILE_PREFIX = "ws_"
+NOT_NAMED_LIKE_A_WORKSPACE = f"it is not named {WORKSPACE_FILE_PREFIX}<id>.json"
+
+# How the name of a data dir meant for pasta ends. Another is likely a project folder set by mistake.
+DATA_DIR_SUFFIX = ".pasta-data"
+
 # Uvicorn's status logger, so a failed log append shows beside the server's own output.
 logger = logging.getLogger("uvicorn.error")
+
+
+def sanity_warning(file_name: str, reason: str, data_dir: Path) -> str:
+    """The console line for a file in `data_dir`, already resolved, that failed the sanity check a
+    workspace file must pass before it is taken, with a hint when the dir is not named for pasta."""
+    line = f"[store] {file_name} in the data dir {data_dir} failed the sanity check: {reason}."
+    if not data_dir.name.endswith(DATA_DIR_SUFFIX):
+        line += (f" The data dir does not end with {DATA_DIR_SUFFIX}: check that PASTA_DATA_DIR points at "
+                 "pasta's data and not at a project folder.")
+    return line
 
 
 def _now() -> str:
@@ -316,34 +334,68 @@ class Store:
         self._write_file(path, workspace)
         return path
 
-    def load_workspace(self, workspace_id: str) -> Workspace:
+    # --- the sanity check -----------------------------------------------------
+    def _warn(self, path: Path, reason: str) -> None:
+        """Warn on the console that `path` failed the sanity check, each time it does."""
+        logger.warning("%s", sanity_warning(path.name, reason, self.root.resolve()))
+
+    def _refuse(self, workspace_id: str, reason: str) -> PastaError:
+        """Warn about the file of `workspace_id`, and the error that refuses it."""
+        path = self._path_for(workspace_id)
+        self._warn(path, reason)
+        return PastaError(f"Workspace '{workspace_id}' file {path.name} failed the sanity check: {reason}.")
+
+    def _read_workspace_data(self, workspace_id: str) -> dict[str, Any]:
+        """The parsed file of `workspace_id` once it passed the sanity check. Raises NotFoundError for no
+        file, and a PastaError, warned about on the console, for a file that fails the check."""
         path = self._path_for(workspace_id)
         with self._rw_lock_for(workspace_id).read():
             if not path.exists():
                 raise NotFoundError(f"Workspace '{workspace_id}' not found.")
+            if not path.name.startswith(WORKSPACE_FILE_PREFIX):
+                raise self._refuse(workspace_id, NOT_NAMED_LIKE_A_WORKSPACE)
             text = path.read_text(encoding="utf-8")
         try:
-            data = json.loads(text)
+            data: object = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise PastaError(f"Workspace '{workspace_id}' file is corrupt: {exc}") from exc
-        return workspace_from_dict(data)
+            raise self._refuse(workspace_id, f"it is not valid JSON ({exc})") from exc
+        if (problem := workspace_data_problem(data, workspace_id)) is not None:
+            raise self._refuse(workspace_id, problem)
+        return cast(dict[str, Any], data)
+
+    def load_workspace(self, workspace_id: str) -> Workspace:
+        data = self._read_workspace_data(workspace_id)
+        try:
+            return workspace_from_dict(data)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:     # deeper than the shape check
+            raise self._refuse(workspace_id, f"it cannot be read as a workspace ({type(exc).__name__}: {exc})"
+                               ) from exc
 
     # --- workspace operations ------------------------------------------------
+    def _workspace_paths(self) -> list[Path]:
+        """Every file in the data dir named like a workspace's, in file-name order. Any other "*.json" is
+        warned about and left out unread."""
+        paths: list[Path] = []
+        for path in sorted(self.root.glob("*.json")):
+            if path.name.startswith(WORKSPACE_FILE_PREFIX):
+                paths.append(path)
+            else:
+                self._warn(path, NOT_NAMED_LIKE_A_WORKSPACE)
+        return paths
+
     def list_workspaces(self) -> list[dict[str, str]]:
         result: list[dict[str, str]] = []
-        for path in sorted(self.root.glob("*.json")):
+        for path in self._workspace_paths():
             try:
-                with self._rw_lock_for(self._id_for_path(path)).read():
-                    text = path.read_text(encoding="utf-8")
-                data = json.loads(text)
-            except (json.JSONDecodeError, OSError):
-                continue  # skip unreadable/half-written files rather than fail the whole listing
+                data = self._read_workspace_data(self._id_for_path(path))
+            except (PastaError, OSError):
+                continue  # failed the check (already warned about), removed since the glob, or unreadable
             result.append({"id": data["id"], "name": data["name"], "status": data.get("status", "active")})
         return result
 
     def workspace_ids(self) -> list[str]:
         """The id of every workspace file in the data dir, in file-name order, without reading any."""
-        return [self._id_for_path(path) for path in sorted(self.root.glob("*.json"))]
+        return [self._id_for_path(path) for path in self._workspace_paths()]
 
     def disk_usage(self, workspace_id: str) -> DiskUsage:
         """The sizes of the workspace file and its two logs, and the file's last change. A missing log

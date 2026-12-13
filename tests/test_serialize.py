@@ -1,9 +1,12 @@
 """Unit tests for pure serialization round-tripping."""
 
+import pytest
+
 from src.model import Deleted, Page, Workspace
 from src.serialize import (
     page_from_dict,
     page_to_dict,
+    workspace_data_problem,
     workspace_from_dict,
     workspace_to_dict,
 )
@@ -152,3 +155,24 @@ def test_workspace_deleted_defaults_to_nothing_deleted_for_legacy_files():
 
 def test_deleted_tallies_add_field_by_field():
     assert Deleted(1, 2, 3).plus(Deleted(10, 20, 30)) == Deleted(11, 22, 33)
+
+
+def test_a_written_workspace_passes_the_sanity_check():
+    workspace = _sample_workspace()
+    assert workspace_data_problem(workspace_to_dict(workspace), workspace.id) is None
+
+
+@pytest.mark.parametrize(("change", "problem"), [
+    (lambda data: [data], "it holds a JSON array, not an object"),
+    (lambda data: None, "it holds a JSON null, not an object"),
+    (lambda data: {key: value for key, value in data.items() if key != "id"}, 'it has no "id"'),
+    (lambda data: {**data, "id": 1}, 'its "id" is not a string'),
+    (lambda data: {**data, "id": "ws:2"}, "it holds the workspace 'ws:2', not 'ws:1' its name stands for"),
+    (lambda data: {key: value for key, value in data.items() if key != "name"}, 'it has no string "name"'),
+    (lambda data: {**data, "name": ["demo"]}, 'it has no string "name"'),
+    (lambda data: {**data, "pages": []}, 'its "pages" is not an object'),
+    (lambda data: {**data, "pages": {"architecture:1": "page"}}, "its page 'architecture:1' is not an object"),
+    (lambda data: {**data, "root_page_ids": "architecture:1"}, 'its "root_page_ids" is not a list'),
+])
+def test_the_sanity_check_names_what_keeps_a_file_from_holding_its_workspace(change, problem):
+    assert workspace_data_problem(change(workspace_to_dict(_sample_workspace())), "ws:1") == problem

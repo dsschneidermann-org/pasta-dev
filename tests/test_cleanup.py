@@ -315,6 +315,20 @@ def test_run_once_logs_a_failed_workspace_once_with_no_summary_line(tmp_path, ca
     assert _cleanup_lines(caplog) == [("ERROR", f"[cleanup] {bad.id} failed")]
 
 
+def test_run_once_sweeps_past_a_stray_json_file_without_an_id(tmp_path, caplog):
+    # A stray JSON in the data dir used to fail the whole pass on the listing's data["id"].
+    store = Store(tmp_path)
+    workspace = _set_to_delete(store, "one")
+    _ = (tmp_path / "ws_stray.json").write_text('{"name": "stray"}', encoding="utf-8")
+    _ = (tmp_path / "settings.json").write_text('{"theme": "dark"}', encoding="utf-8")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        [report] = cleanup.run_once(store, now=NOW + timedelta(days=6))
+    assert report.workspace_id == workspace.id and report.error is None
+    warned = [record.getMessage().split(" in the data dir ")[0] for record in caplog.records
+              if record.getMessage().startswith("[store]")]
+    assert warned == ["[store] settings.json", "[store] ws_stray.json"]
+
+
 def test_start_scheduler_is_idempotent(tmp_path):
     store = Store(tmp_path)
 

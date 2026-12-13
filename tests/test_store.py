@@ -10,6 +10,7 @@ test-lifecycle/test-child family for auto-children, cross-page refs, guards, and
 """
 
 import json
+import logging
 import os
 import threading
 from datetime import datetime, timezone
@@ -2816,3 +2817,78 @@ def test_disk_usage_and_count_events_see_the_events_log(STORE):
 def test_disk_usage_of_an_unknown_workspace_raises(STORE):
     with pytest.raises(FileNotFoundError):
         STORE.disk_usage("ws:nope")
+
+
+# --- the sanity check a workspace file passes before it is taken --------------------------------
+
+
+def test_the_sanity_warning_names_the_file_the_data_dir_and_why():
+    data_dir = Path("C:/work/.pasta-data")
+    assert store.sanity_warning("ws_x.json", 'it has no "id"', data_dir) == (
+        f'[store] ws_x.json in the data dir {data_dir} failed the sanity check: it has no "id".')
+
+
+def test_the_sanity_warning_hints_at_a_data_dir_not_named_for_pasta():
+    data_dir = Path("C:/work/myproject")
+    assert store.sanity_warning("package.json", store.NOT_NAMED_LIKE_A_WORKSPACE, data_dir) == (
+        f"[store] package.json in the data dir {data_dir} failed the sanity check: it is not named "
+        "ws_<id>.json. The data dir does not end with .pasta-data: check that PASTA_DATA_DIR points at "
+        "pasta's data and not at a project folder.")
+
+
+def _sanity_warnings(caplog):
+    return [record.getMessage() for record in caplog.records
+            if record.levelname == "WARNING" and record.getMessage().startswith("[store]")]
+
+
+def test_a_file_without_an_id_is_refused_and_warned_about_each_time_it_is_loaded(STORE, tmp_path, caplog):
+    (tmp_path / "ws_stray.json").write_text('{"name": "stray"}', encoding="utf-8")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        for _ in range(2):
+            with pytest.raises(PastaError) as raised:
+                STORE.load_workspace("ws:stray")
+            assert str(raised.value) == (
+                "Workspace 'ws:stray' file ws_stray.json failed the sanity check: it has no \"id\".")
+    assert _sanity_warnings(caplog) == [
+        store.sanity_warning("ws_stray.json", 'it has no "id"', tmp_path.resolve())] * 2
+
+
+def test_a_file_that_is_not_json_is_refused(STORE, tmp_path):
+    (tmp_path / "ws_broken.json").write_text("{", encoding="utf-8")
+    with pytest.raises(PastaError, match=r"ws_broken\.json failed the sanity check: it is not valid JSON \("):
+        STORE.load_workspace("ws:broken")
+
+
+def test_a_file_whose_page_cannot_be_read_is_refused_not_crashed(STORE, tmp_path):
+    workspace = STORE.create_workspace("demo")
+    path = tmp_path / f"{workspace.id.replace(':', '_')}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["pages"] = {"architecture:1": {"id": "architecture:1"}}       # passes the shape check, has no "type"
+    _ = path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(PastaError, match=r"it cannot be read as a workspace \(KeyError"):
+        STORE.load_workspace(workspace.id)
+
+
+def test_a_workspace_with_no_file_is_not_found_and_not_warned_about(STORE, caplog):
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"), pytest.raises(NotFoundError):
+        STORE.load_workspace("ws:nope")
+    assert _sanity_warnings(caplog) == []
+
+
+def test_the_listing_leaves_out_and_warns_about_each_file_that_fails_the_check(STORE, tmp_path, caplog):
+    workspace = STORE.create_workspace("demo")
+    _ = (tmp_path / "ws_stray.json").write_text('{"name": "stray"}', encoding="utf-8")
+    _ = (tmp_path / "package.json").write_text('{"name": "pkg"}', encoding="utf-8")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        for _ in range(2):
+            assert [entry["id"] for entry in STORE.list_workspaces()] == [workspace.id]
+    data_dir = tmp_path.resolve()
+    assert _sanity_warnings(caplog) == [
+        store.sanity_warning("package.json", store.NOT_NAMED_LIKE_A_WORKSPACE, data_dir),
+        store.sanity_warning("ws_stray.json", 'it has no "id"', data_dir)] * 2
+
+
+def test_the_workspace_ids_leave_out_a_file_not_named_like_a_workspace(STORE, tmp_path):
+    workspace = STORE.create_workspace("demo")
+    _ = (tmp_path / "package.json").write_text('{"name": "pkg"}', encoding="utf-8")
+    assert STORE.workspace_ids() == [workspace.id]
