@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, final
 
-from . import activity_log, agent_session, cleanup, commands, fsm, render
+from . import activity_log, cleanup, commands, fsm, render
 from .activity_log import ActivityEntry, page_additions
 from .archive_state import archive_state
 from .errors import ConflictError, PastaError, IllegalCommandError, NotFoundError, ValidationError
@@ -155,8 +155,6 @@ class Store:
         self._rw_locks: dict[str, ReadWriteLock] = {}
         self._activity_locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
-        self._agent_lock = threading.Lock()
-        self._agent_ids: set[str] | None = None      # the agent session registry, read on first use
 
     def _next_revision(self, current: str | None) -> str:
         """A fresh status-revision token that differs from `current`, so a stale token a caller
@@ -232,34 +230,6 @@ class Store:
         self._write_file(self._path_for(workspace.id), workspace)
         if before is not None:
             self._append_events(workspace.id, lifecycle_events(before, workspace, at, agent_id))
-
-    # --- agent sessions ------------------------------------------------------
-    def agents_path(self) -> Path:
-        # One registry for the whole data dir; the '.jsonl' suffix keeps the listing from taking it for a workspace.
-        return self.root / agent_session.REGISTRY_NAME
-
-    def _known_agents(self) -> set[str]:
-        """The registry's agentIds, read from the file once. The caller holds the agent lock."""
-        if self._agent_ids is None:
-            path = self.agents_path()
-            self._agent_ids = (agent_session.parse_agent_ids(path.read_text(encoding="utf-8"))
-                               if path.exists() else set())
-        return self._agent_ids
-
-    def create_agent_session(self) -> str:
-        """Create an agentId and record it. A registry that cannot be written fails the call, so no
-        agent is handed an id the server will not know."""
-        agent_id = self._id_factory(agent_session.AGENT_PREFIX)
-        with self._agent_lock:
-            known = self._known_agents()
-            with open(self.agents_path(), "a", encoding="utf-8") as handle:
-                _ = handle.write(agent_session.session_line(agent_id, _now()))
-            known.add(agent_id)
-        return agent_id
-
-    def has_agent_session(self, agent_id: str) -> bool:
-        with self._agent_lock:
-            return agent_id in self._known_agents()
 
     # --- lifecycle event log -------------------------------------------------
     def events_path(self, workspace_id: str) -> Path:

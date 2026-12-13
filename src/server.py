@@ -29,12 +29,13 @@ from starlette.responses import Response
 from . import cleanup, store
 from .activity_log import ActivityEntry, call_entry
 from .activity_timeline import build_activity_timeline
-from .agent_session import UNCHECKED_TOOLS, refusal, take_agent_arg, with_agent_arg
+from .agent_session import AGENT_PREFIX, UNCHECKED_TOOLS, refusal, take_agent_arg, with_agent_arg
 from .describe import describe_mutations, describe_page_type
 from .errors import NotFoundError, PastaError
 from .event_cache import page_events
 from .event_log import Event
 from .event_timeline import build_event_timeline
+from .ids import new_id
 from .live_digest import items_digest
 from .live_publish import LivePublisher
 from .live_sockets import LiveConnectionManager, Scope, reload_failure, ws_activity, ws_events, ws_reloader
@@ -646,7 +647,7 @@ async def _calling_agent(ctx: Context | None) -> str | None:
 
 class _IdentifyAgent(Middleware):
     """Who is calling. Every tool but UNCHECKED_TOOLS lists a required agentId, and a call is refused
-    unless it carries one createSession handed out. The argument is taken off every call before the
+    unless it carries an agentId in the shape createSession hands out. The argument is taken off every call before the
     tool sees it, and the agent is kept in the call's request state, so everything the call leaves in
     the logs can name it.
 
@@ -678,8 +679,7 @@ class _IdentifyAgent(Middleware):
         stripped = context.copy(message=context.message.model_copy(update={"arguments": arguments}))
         if context.message.name in UNCHECKED_TOOLS:
             return await call_next(stripped)
-        known = isinstance(agent_id, str) and bool(agent_id) and STORE.has_agent_session(agent_id)
-        reason = refusal(agent_id, known)
+        reason = refusal(agent_id)
         if reason is not None:
             raise _PastaToolError(reason)
         if context.fastmcp_context is not None:
@@ -871,8 +871,7 @@ async def attention(workspaceId: str) -> dict[str, Any]:
 async def createSession() -> dict[str, str]:
     """Create your agent session and return your agentId. Call it once when you start or pick up a
     workflow - a subagent creates its own - and pass the agentId on every other pasta call."""
-    with _guard_tool():
-        return {"agentId": STORE.create_agent_session()}
+    return {"agentId": new_id(AGENT_PREFIX)}
 
 
 @mcp.tool

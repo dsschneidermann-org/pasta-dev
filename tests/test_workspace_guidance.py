@@ -13,8 +13,9 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 import src.server as server
-from src.agent_session import AGENT_ARG, UNCHECKED_TOOLS
+from src.agent_session import AGENT_ARG, AGENT_PREFIX, UNCHECKED_TOOLS
 from src.errors import NotFoundError, ValidationError
+from src.ids import new_id
 from src.model import Workspace
 from src.pagetypes._stage_guidance import PAGE_STATUS_GUIDANCE
 from src.pagetypes._workspace_guidance import (
@@ -58,7 +59,7 @@ _AGENT: dict[str, str] = {}      # the agentId the current test's mcp fixture cr
 @pytest.fixture
 def mcp(tmp_path):
     server.STORE = Store(tmp_path)   # tools resolve STORE from the module at call time
-    _AGENT["id"] = server.STORE.create_agent_session()
+    _AGENT["id"] = new_id(AGENT_PREFIX)
     return server.mcp
 
 

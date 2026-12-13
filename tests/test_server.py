@@ -20,8 +20,9 @@ from fastmcp.exceptions import ToolError
 import src.server as server
 from src.activity_log import sent_bytes
 from src.activity_timeline import build_activity_timeline
-from src.agent_session import AGENT_ARG, UNCHECKED_TOOLS
+from src.agent_session import AGENT_ARG, AGENT_PREFIX, UNCHECKED_TOOLS, refusal
 from src.hmr_server import _build_proxy, _mount
+from src.ids import new_id
 from src.instructions import render_extras
 from src.pagetypes._stage_guidance import PAGE_STATUS_GUIDANCE
 from src.store import Store
@@ -32,7 +33,7 @@ _AGENT: dict[str, str] = {}      # the agentId the current test's mcp fixture cr
 @pytest.fixture
 def mcp(tmp_path):
     server.STORE = Store(tmp_path)   # tools resolve STORE from the module at call time
-    _AGENT["id"] = server.STORE.create_agent_session()
+    _AGENT["id"] = new_id(AGENT_PREFIX)
     return server.mcp
 
 
@@ -728,11 +729,11 @@ def test_every_call_naming_a_workspace_is_recorded_with_its_bytes_but_create_pag
 
 
 # --- Agent sessions ------------------------------------------------------------
-def test_create_session_hands_out_a_new_known_agent_id(mcp):
+def test_create_session_hands_out_a_new_well_formed_agent_id_and_writes_nothing(mcp, tmp_path):
     first = call(mcp, "createSession")["agentId"]
     second = call(mcp, "createSession")["agentId"]
-    assert first.startswith("agent:") and first != second
-    assert server.STORE.has_agent_session(first) and server.STORE.has_agent_session(second)
+    assert first != second and refusal(first) is None and refusal(second) is None
+    assert not (tmp_path / "agents.jsonl").exists()
 
 
 def test_every_tool_but_instructions_and_create_session_lists_a_required_agent_id(mcp):
@@ -752,11 +753,17 @@ def test_a_call_without_an_agent_id_is_refused_runs_nothing_and_records_nothing(
     assert server.STORE.read_activity(workspace_id) == []
 
 
-def test_an_unknown_agent_id_is_refused_by_name(mcp):
+def test_a_malformed_agent_id_is_refused_by_name(mcp):
     workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
-    with pytest.raises(ToolError, match="agentId 'agent:nope' has no session"):
+    with pytest.raises(ToolError, match="agentId 'agent:nope' is not one createSession hands out"):
         _raw_call(mcp, "tree", {"workspaceId": workspace_id, "agentId": "agent:nope"})
     assert server.STORE.read_activity(workspace_id) == []
+
+
+def test_a_well_formed_agent_id_is_accepted_without_a_record_of_it(mcp):
+    workspace_id = call(mcp, "createWorkspace", {"name": "demo"})["id"]
+    _ = _raw_call(mcp, "tree", {"workspaceId": workspace_id, "agentId": "agent:mxbr1a2b-3c4d5e"})
+    assert [entry["agentId"] for entry in server.STORE.read_activity(workspace_id)] == ["agent:mxbr1a2b-3c4d5e"]
 
 
 def test_instructions_and_create_session_need_no_agent_id_and_ignore_one(mcp):
