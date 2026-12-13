@@ -84,16 +84,6 @@ DATA_DIR_SUFFIX = ".pasta-data"
 logger = logging.getLogger("uvicorn.error")
 
 
-def sanity_warning(file_name: str, reason: str, data_dir: Path) -> str:
-    """The console line for a file in `data_dir`, already resolved, that failed the sanity check a
-    workspace file must pass before it is taken, with a hint when the dir is not named for pasta."""
-    line = f"[store] {file_name} in the data dir {data_dir} failed the sanity check: {reason}."
-    if not data_dir.name.endswith(DATA_DIR_SUFFIX):
-        line += (f" The data dir does not end with {DATA_DIR_SUFFIX}: check that PASTA_DATA_DIR points at "
-                 "pasta's data and not at a project folder.")
-    return line
-
-
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -335,14 +325,20 @@ class Store:
         return path
 
     # --- the sanity check -----------------------------------------------------
-    def _warn(self, path: Path, reason: str) -> None:
-        """Warn on the console that `path` failed the sanity check, each time it does."""
-        logger.warning("%s", sanity_warning(path.name, reason, self.root.resolve()))
+    def _warn_failed_sanity(self, path: Path, reason: str) -> None:
+        """Warn on the console that `path` failed the sanity check, each time it does, with a hint when
+        the data dir is not named for pasta."""
+        data_dir = self.root.resolve()
+        line = f"[store] {path.name} in the data dir {data_dir} failed the sanity check: {reason}."
+        if not data_dir.name.endswith(DATA_DIR_SUFFIX):
+            line += (f" The data dir does not end with {DATA_DIR_SUFFIX}: check that PASTA_DATA_DIR points at "
+                     "pasta's data and not at a project folder.")
+        logger.warning("%s", line)
 
-    def _refuse(self, workspace_id: str, reason: str) -> PastaError:
+    def _refuse_failed_sanity(self, workspace_id: str, reason: str) -> PastaError:
         """Warn about the file of `workspace_id`, and the error that refuses it."""
         path = self._path_for(workspace_id)
-        self._warn(path, reason)
+        self._warn_failed_sanity(path, reason)
         return PastaError(f"Workspace '{workspace_id}' file {path.name} failed the sanity check: {reason}.")
 
     def _read_workspace_data(self, workspace_id: str) -> dict[str, Any]:
@@ -353,14 +349,14 @@ class Store:
             if not path.exists():
                 raise NotFoundError(f"Workspace '{workspace_id}' not found.")
             if not path.name.startswith(WORKSPACE_FILE_PREFIX):
-                raise self._refuse(workspace_id, NOT_NAMED_LIKE_A_WORKSPACE)
+                raise self._refuse_failed_sanity(workspace_id, NOT_NAMED_LIKE_A_WORKSPACE)
             text = path.read_text(encoding="utf-8")
         try:
             data: object = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise self._refuse(workspace_id, f"it is not valid JSON ({exc})") from exc
+            raise self._refuse_failed_sanity(workspace_id, f"it is not valid JSON ({exc})") from exc
         if (problem := workspace_data_problem(data, workspace_id)) is not None:
-            raise self._refuse(workspace_id, problem)
+            raise self._refuse_failed_sanity(workspace_id, problem)
         return cast(dict[str, Any], data)
 
     def load_workspace(self, workspace_id: str) -> Workspace:
@@ -368,7 +364,7 @@ class Store:
         try:
             return workspace_from_dict(data)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:     # deeper than the shape check
-            raise self._refuse(workspace_id, f"it cannot be read as a workspace ({type(exc).__name__}: {exc})"
+            raise self._refuse_failed_sanity(workspace_id, f"it cannot be read as a workspace ({type(exc).__name__}: {exc})"
                                ) from exc
 
     # --- workspace operations ------------------------------------------------
@@ -380,7 +376,7 @@ class Store:
             if path.name.startswith(WORKSPACE_FILE_PREFIX):
                 paths.append(path)
             else:
-                self._warn(path, NOT_NAMED_LIKE_A_WORKSPACE)
+                self._warn_failed_sanity(path, NOT_NAMED_LIKE_A_WORKSPACE)
         return paths
 
     def list_workspaces(self) -> list[dict[str, str]]:

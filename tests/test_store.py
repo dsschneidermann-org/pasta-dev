@@ -2822,23 +2822,33 @@ def test_disk_usage_of_an_unknown_workspace_raises(STORE):
 # --- the sanity check a workspace file passes before it is taken --------------------------------
 
 
-def test_the_sanity_warning_names_the_file_the_data_dir_and_why():
-    data_dir = Path("C:/work/.pasta-data")
-    assert store.sanity_warning("ws_x.json", 'it has no "id"', data_dir) == (
-        f'[store] ws_x.json in the data dir {data_dir} failed the sanity check: it has no "id".')
-
-
-def test_the_sanity_warning_hints_at_a_data_dir_not_named_for_pasta():
-    data_dir = Path("C:/work/myproject")
-    assert store.sanity_warning("package.json", store.NOT_NAMED_LIKE_A_WORKSPACE, data_dir) == (
-        f"[store] package.json in the data dir {data_dir} failed the sanity check: it is not named "
-        "ws_<id>.json. The data dir does not end with .pasta-data: check that PASTA_DATA_DIR points at "
-        "pasta's data and not at a project folder.")
+# What a warning adds for a data dir not named for pasta, as every tmp_path is.
+HINT = (" The data dir does not end with .pasta-data: check that PASTA_DATA_DIR points at pasta's data and "
+        "not at a project folder.")
 
 
 def _sanity_warnings(caplog):
     return [record.getMessage() for record in caplog.records
             if record.levelname == "WARNING" and record.getMessage().startswith("[store]")]
+
+
+def test_the_sanity_warning_names_the_file_the_data_dir_and_why(tmp_path, caplog):
+    data_dir = tmp_path / ".pasta-data"
+    pasta_store = Store(data_dir)
+    _ = (data_dir / "ws_x.json").write_text('{"name": "x"}', encoding="utf-8")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"), pytest.raises(PastaError):
+        pasta_store.load_workspace("ws:x")
+    assert _sanity_warnings(caplog) == [
+        f'[store] ws_x.json in the data dir {data_dir.resolve()} failed the sanity check: it has no "id".']
+
+
+def test_the_sanity_warning_hints_at_a_data_dir_not_named_for_pasta(STORE, tmp_path, caplog):
+    _ = (tmp_path / "package.json").write_text('{"name": "pkg"}', encoding="utf-8")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        _ = STORE.workspace_ids()
+    assert _sanity_warnings(caplog) == [
+        f"[store] package.json in the data dir {tmp_path.resolve()} failed the sanity check: it is not named "
+        f"ws_<id>.json.{HINT}"]
 
 
 def test_a_file_without_an_id_is_refused_and_warned_about_each_time_it_is_loaded(STORE, tmp_path, caplog):
@@ -2850,7 +2860,8 @@ def test_a_file_without_an_id_is_refused_and_warned_about_each_time_it_is_loaded
             assert str(raised.value) == (
                 "Workspace 'ws:stray' file ws_stray.json failed the sanity check: it has no \"id\".")
     assert _sanity_warnings(caplog) == [
-        store.sanity_warning("ws_stray.json", 'it has no "id"', tmp_path.resolve())] * 2
+        f'[store] ws_stray.json in the data dir {tmp_path.resolve()} failed the sanity check: it has no "id".{HINT}'
+    ] * 2
 
 
 def test_a_file_that_is_not_json_is_refused(STORE, tmp_path):
@@ -2884,8 +2895,8 @@ def test_the_listing_leaves_out_and_warns_about_each_file_that_fails_the_check(S
             assert [entry["id"] for entry in STORE.list_workspaces()] == [workspace.id]
     data_dir = tmp_path.resolve()
     assert _sanity_warnings(caplog) == [
-        store.sanity_warning("package.json", store.NOT_NAMED_LIKE_A_WORKSPACE, data_dir),
-        store.sanity_warning("ws_stray.json", 'it has no "id"', data_dir)] * 2
+        f"[store] package.json in the data dir {data_dir} failed the sanity check: it is not named ws_<id>.json.{HINT}",
+        f'[store] ws_stray.json in the data dir {data_dir} failed the sanity check: it has no "id".{HINT}'] * 2
 
 
 def test_the_workspace_ids_leave_out_a_file_not_named_like_a_workspace(STORE, tmp_path):
